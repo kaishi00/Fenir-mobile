@@ -94,10 +94,11 @@ final class Notices: NSObject {
         if case .takeAway(let names) = Arrival.of(payload, binding: Keychain.binding(), standing: await Center.standing()) { Center.takeAway(names) }
     }
 
-    private func buttons() {
+    private func buttons() { UNUserNotificationCenter.current().setNotificationCategories([question]) }
+    var question: UNNotificationCategory {
         let once = UNNotificationAction(identifier: "once", title: "Run once", options: unlockFirst ? [.authenticationRequired] : [])
         let no = UNNotificationAction(identifier: "declined", title: "Don’t run", options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: Center.question, actions: [once, no], intentIdentifiers: [])])
+        return UNNotificationCategory(identifier: Center.question, actions: [once, no], intentIdentifiers: [])
     }
 
     fileprivate func answered(_ said: String, _ notice: Notice) async {
