@@ -94,7 +94,6 @@ struct ComparisonTable: View {
                         Text(text)
                             .font(.fenir(at == 1 ? .strong : .text, at == 0 ? 13.5 : 15))
                             .foregroundStyle(at == 0 ? Color.quiet : .ink)
-                            .minimumScaleFactor(0.7)
                             .frame(maxWidth: column == 0 ? .infinity : nil, alignment: column == 0 ? .leading : .trailing)
                             .gridColumnAlignment(column == 0 ? .leading : .trailing)
                     }
@@ -103,6 +102,8 @@ struct ComparisonTable: View {
             }
         }
         .monospacedDigit()
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // four columns don't fit in more
         .padding(.vertical, 4)
     }
 }

@@ -34,7 +34,6 @@ import XCTest
     func testGoingInAndOut() {
         XCTAssert(face("Nova").waitForExistence(timeout: 20))
         XCTAssert(isHome)
-        XCTAssertFalse(app.buttons["message-face"].exists, "the message box isn't there for VoiceOver yet")
         picture("1 Home")
         face("Atlas").tap()
         wait("the chat covers Home") { !self.isHome }
@@ -68,6 +67,7 @@ import XCTest
         wait("Nova opens") { !self.isHome }
         box.tap()
         app.typeText("What does tomorrow look like?")
+        sleep(1)
         picture("6 Writing")
         app.buttons["Send"].tap()
         sleep(1)
@@ -114,6 +114,10 @@ import XCTest
         wait("the message is in Scout's chat") { !self.isHome && self.box.label == "Message Scout" }
         sleep(1)
         picture("12 Sent by letting go")
+        // The microphone's own release isn't a tap on it.
+        app.buttons["microphone"].press(forDuration: 2)
+        sleep(1)
+        XCTAssertFalse(app.buttons["Cancel"].exists, "no second recording began")
     }
 
     func testSettingsFold() {

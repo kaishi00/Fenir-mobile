@@ -24,6 +24,11 @@ struct ChatHeader: View {
     var body: some View {
         let bot = conversation.bot
         ZStack(alignment: .topLeading) {
+            // Words fade out before they reach the face.
+            LinearGradient(colors: [.page, .page.opacity(0)], startPoint: .init(x: 0.5, y: 0.4), endPoint: .bottom)
+                .frame(height: 32 + Self.overhang)
+                .offset(y: safeTop + Self.row - 32)
+                .allowsHitTesting(false)
             UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 30, topTrailingRadius: 0)
                 .fill(bot.color.color)
                 .frame(height: safeTop + Self.row)

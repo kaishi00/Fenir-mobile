@@ -74,6 +74,7 @@ final class RootController: UIViewController {
         touches.second = { [weak self] in
             if self?.model.dictation?.phase == .held { self?.model.interrupted() }
         }
+        touches.counted = { [weak model] in model?.fingers = $0 }
         touches.delegate = self
         view.addGestureRecognizer(touches)
         interruptions = Interruptions { [weak model] in model?.interrupted() }
@@ -322,7 +323,11 @@ final class RootController: UIViewController {
             for (id, chat) in chats where id != current { chat.view.isHidden = id != next }
             if let next, let conversation = model.conversation(next) {
                 let page = self.chat(conversation)
-                if page.view.isHidden { page.view.isHidden = false }
+                if page.view.isHidden {
+                    page.view.isHidden = false
+                    // What came in while nobody looked is there before the page is.
+                    page.willShow(enters: false)
+                }
                 page.setCovered(covered)
                 shift(page.view, x + (moved < 0 ? width : -width))
             }
@@ -454,6 +459,7 @@ extension UIHostingController: FreeOfSafeArea {
 /// Sees when another finger comes down. It never takes a touch from anyone.
 private final class TouchWatcher: UIGestureRecognizer {
     var second: () -> Void = {}
+    var counted: (Int) -> Void = { _ in }
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -462,15 +468,22 @@ private final class TouchWatcher: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        let down = event.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? []
-        if down.count > 1 { second() }
+        let down = self.down(event)
+        counted(down)
+        if down > 1 { second() }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { endIfLast(event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { endIfLast(event) }
 
+    private func down(_ event: UIEvent) -> Int {
+        event.allTouches?.count { $0.phase != .ended && $0.phase != .cancelled } ?? 0
+    }
+
     private func endIfLast(_ event: UIEvent) {
-        if event.allTouches?.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) ?? true { state = .failed }
+        let down = self.down(event)
+        counted(down)
+        if down == 0 { state = .failed }
     }
 
     override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }

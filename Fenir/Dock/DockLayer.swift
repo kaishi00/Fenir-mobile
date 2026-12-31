@@ -93,11 +93,11 @@ struct Dock: View {
                 .contentShape(.rect)
         }
         .buttonStyle(Press())
-        .gesture(Hold(talkTo: conversation.id, in: model))
+        .gesture(Hold(talkTo: conversation.id, model: model))
         .accessibilityLabel(conversation.bot.name)
         .accessibilityValue(conversation.activity.words(role: conversation.bot.role))
         .accessibilityHint("Opens the chat")
-        .accessibilityAction(named: "Talk to \(conversation.bot.name)") { model.talk(to: conversation.id, held: false) }
+        .accessibilityAction(named: "Talk to \(conversation.bot.name)") { model.talk(to: conversation.id) }
         .accessibilityHidden(!showsFaces || isTalking)
         .accessibilityIdentifier("face-\(conversation.id)")
         .scaleEffect(showsFaces ? 1 : isOpen ? Places.small / Places.face : 0.6)
@@ -160,7 +160,7 @@ struct Composer: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .gesture(Hold(talkTo: conversation?.id ?? "", in: model))
+            .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
             .accessibilityLabel("\(name). \(model.choosing ? "Hide" : "Show") all bots")
             .accessibilityIdentifier("message-face")
 
@@ -170,6 +170,8 @@ struct Composer: View {
                 .tint(.turn)
                 .lineLimit(1...5)
                 .focused(writes)
+                // As tall as its words. The bar follows it, not the other way round.
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 11)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -181,11 +183,11 @@ struct Composer: View {
                 .accessibilityLabel("Message \(name)")
                 .accessibilityIdentifier("message-box")
 
-            Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id, held: false) } } } label: {
+            Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id) } } } label: {
                 Image(systemName: "mic").font(.system(size: 20)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(Press())
-            .gesture(Hold(talkTo: conversation?.id ?? "", in: model))
+            .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
             .accessibilityLabel("Say it")
             .accessibilityIdentifier("microphone")
 
