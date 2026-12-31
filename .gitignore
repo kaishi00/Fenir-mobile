@@ -7,3 +7,16 @@
 !.env.example
 .claude/settings.local.json
 .claude/worktrees/
+
+# Made from project.yml, or by Xcode
+*.xcodeproj/
+build/
+DerivedData/
+*.xcresult/
+xcuserdata/
+
+# Signing. Never in this repository, which is public.
+*.p8
+*.p12
+*.cer
+*.mobileprovision
