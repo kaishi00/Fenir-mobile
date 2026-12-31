@@ -170,11 +170,12 @@ struct Composer: View {
                 .tint(.turn)
                 .lineLimit(1...5)
                 .focused(writes)
-                // As tall as its words. The bar follows it, not the other way round.
-                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 11)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                // As tall as its words. The bar follows it, not the other way round. It stands out here
+                // because a frame with only a least height takes what the bar offers, not what the words need.
+                .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     Motion.with(Motion.quick) { model.fieldHeight = height }
                 }
