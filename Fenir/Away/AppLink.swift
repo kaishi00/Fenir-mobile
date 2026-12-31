@@ -1,0 +1,36 @@
+import Foundation
+
+/// What a code that was scanned says: which Fenir, how to get there, and what for.
+/// The same as `appLink` in Fenir's packages/protocol/src/reach.ts.
+struct AppLink: Equatable, Codable, Sendable {
+    /// Who the server is, if it is reached without an address.
+    var key: String?
+    var relay: String?
+    /// Where it was reached straight when this was made.
+    var at: [String] = []
+    var address: String?
+    /// An invitation's or the set-up's code.
+    var code: String?
+
+    init?(_ typed: String) {
+        let link = typed.trimmingCharacters(in: .whitespacesAndNewlines), start = "fenir://open#"
+        guard link.hasPrefix(start) else { return nil }
+        for pair in link.dropFirst(start.count).split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2, let value = parts[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding else { continue }
+            switch parts[0] {
+            case "k": key = value
+            case "r": relay = value
+            case "a": at.append(value)
+            case "u": address = value
+            case "c": code = value
+            default: continue // from a newer Fenir
+            }
+        }
+        guard key != nil || address != nil else { return nil }
+        if let key, key.wholeMatch(of: /[0-9a-f]{64}/) == nil { return nil }
+        if let relay, URL(string: relay)?.scheme != "https" { return nil }
+        if let address, !["https", "http"].contains(URL(string: address)?.scheme) { return nil }
+        if !at.allSatisfy({ $0.wholeMatch(of: /(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}/) != nil }) { return nil }
+    }
+}
