@@ -195,7 +195,7 @@ jobs:
           # So does a file list that didn't load, so every reviewer runs.
           files=$(gh api --paginate "$repo/pulls/$PR_NUMBER/files" \
             --jq '.[] | .filename, (.previous_filename // empty)') || files=''
-          code_config='^\.github/|(^|/)(src|test|tests|skills|prompts|migrations)/|^opencode\.json$|(^|/)(CLAUDE|AGENTS|SKILL)\.md$|(^|/)(package(-lock)?\.json|[^/]*lock\.ya?ml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|(docker-)?compose[^/]*\.ya?ml)$'
+          code_config='^\.github/|(^|/)(src|test|tests|skills|prompts|migrations)/|^project\.yml$|^Fenir[^/]*/|^opencode\.json$|(^|/)(CLAUDE|AGENTS|SKILL)\.md$|(^|/)(package(-lock)?\.json|[^/]*lock\.ya?ml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|(docker-)?compose[^/]*\.ya?ml)$'
           if [ -z "$files" ] || grep -Eq "$code_config" <<<"$files" \
             || grep -Evq '\.(md|txt|json|ya?ml|toml)$' <<<"$files"; then
             pick "$ALL_REVIEWERS" "Reviewing with every reviewer."
@@ -836,7 +836,11 @@ jobs:
             - Security: secrets or sign-ins outside the phone's protected
               storage, or in logs; links and files from outside opened
               unchecked.
-            - Leaks: observers, timers, tasks and audio sessions left running.
+            - Swift: retain cycles, tasks, observers, timers and audio sessions
+              left running, work off or blocking the main actor, a forced
+              unwrap that outside data can reach.
+            - Signing: a key, certificate or profile in the repository, or a
+              signing secret that a pull request's run can reach, is critical.
 
             If you find no issues, say so explicitly. Don't summarize what you did
             or describe your process. Output only the review.

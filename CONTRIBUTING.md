@@ -1,8 +1,7 @@
 # Contributing to Fenir for phones
 
 This is the phone app for [Fenir](https://github.com/kaishi00/Fenir). The
-server, its API and the web app are there. The app isn't started yet, so this
-page has only the rules that hold whatever it is built with.
+server, its API and the web app are there.
 
 ## Rules every change keeps
 
@@ -26,6 +25,16 @@ page has only the rules that hold whatever it is built with.
   Fenir's API, not here. If the API is missing something, change it in Fenir
   first.
 
+## How it is built
+
+- **Native Swift and SwiftUI** (Eric, 2026-12-31), because the Lock Screen, the
+  Dynamic Island, widgets, calls and holding to talk are Apple's own features.
+  An Android app would be its own native app.
+- **The Xcode project is made from `project.yml`** with `xcodegen generate` and
+  isn't committed.
+- **Nothing about signing is ever committed.** This repository is public. CI
+  builds and tests without signing, so a pull request never needs a key.
+
 ## Behaviors
 
 What Fenir promises is listed once, in
@@ -42,6 +51,11 @@ repository. What clients are tested against is recorded from the real server, in
   the gate's `needs`, which makes it required.
 - Say in the PR what you tested and what you couldn't, and on which phone. An
   emulator never counts as a real phone.
+
+To run the tests on a Mac, after `xcodegen generate`, with an iPhone simulator
+that you have:
+
+    xcodebuild test -project Fenir.xcodeproj -scheme Fenir -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 
 To check the workflows before pushing:
 

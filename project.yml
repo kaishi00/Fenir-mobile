@@ -1,0 +1,44 @@
+# The Xcode project, made with: xcodegen generate
+# Fenir.xcodeproj isn't committed. Change this file instead.
+name: Fenir
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: U2TH557QA8 # the only signing setting here
+targets:
+  Fenir:
+    type: application
+    platform: iOS
+    sources: [Fenir]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.milim.fenir
+        TARGETED_DEVICE_FAMILY: "1" # iPhone. The iPad isn't designed yet.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+  FenirTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [FenirTests]
+    dependencies:
+      - target: Fenir
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.milim.fenir.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Fenir:
+    build:
+      targets:
+        Fenir: all
+        FenirTests: [test]
+    test:
+      targets: [FenirTests]

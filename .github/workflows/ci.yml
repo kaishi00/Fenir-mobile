@@ -34,10 +34,55 @@ jobs:
       - name: Check opencode.json
         run: jq -e '.provider | length > 0' opencode.json
 
+  # Unsigned, so no pull request ever needs a signing key.
+  app:
+    name: App
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The image's default Xcode can be older than the newest iOS simulator on it.
+      - name: Take the newest released Xcode
+        run: |
+          newest=$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1 || true)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
+          xcodebuild -version
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build and test
+        run: |
+          # Any iPhone on the newest iOS that this Xcode builds for.
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          phone=$(xcrun simctl list devices available --json | jq -r --arg v "$sdk" '
+            ($v | split(".") | map(tonumber)) as $max
+            | [.devices | to_entries[]
+                # Not iOS-27-3-iPhone19..., a runtime for some models only.
+                | select(.key | test("SimRuntime[.]iOS-[0-9-]+$"))
+                | (.key | sub(".*iOS-"; "") | split("-") | map(tonumber)) as $os
+                | select($os[0:2] <= $max[0:2])
+                | .value[] | select(.name | startswith("iPhone")) | {os: $os, udid}]
+            | sort_by(.os) | last.udid // empty')
+          if [ -z "$phone" ]; then
+            echo "::error::No iPhone simulator for iOS $sdk or older"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcodebuild test -project Fenir.xcodeproj -scheme Fenir \
+            -destination "platform=iOS Simulator,id=$phone" \
+            -resultBundlePath Fenir.xcresult CODE_SIGNING_ALLOWED=NO
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-results
+          path: Fenir.xcresult
+          if-no-files-found: ignore
+
   gate:
     name: CI Gate
     if: always()
-    needs: [config]
+    needs: [config, app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
