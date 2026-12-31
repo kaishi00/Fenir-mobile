@@ -1,7 +1,7 @@
 // Makes Fenir's distribution certificate and puts what signing needs into GitHub's secrets.
 // Run it on your own computer:  node scripts/setup-signing.mjs <Key ID> <Issuer ID> <Key ID of the notification key>
 // Needs Node, Git (for its openssl) and the GitHub CLI signed in as you (gh auth login).
-// Safe to run again: a certificate it already made is used again. It never prints a key.
+// Safe to run again: a certificate it already made is used again until its last 30 days. It never prints a key.
 import { createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { join } from 'node:path'
 
 const repo = 'kaishi00/fenir-mobile'
 const place = 'app-store' // the GitHub environment that holds the secrets, open to main only
-const apple = process.env.FENIR_ASC_URL ?? 'https://api.appstoreconnect.apple.com'
+const apple = process.env.ASC_URL ?? 'https://api.appstoreconnect.apple.com'
 const home = join(homedir(), 'fenir-apple-signing')
 const at = name => join(home, name)
 
@@ -88,7 +88,8 @@ async function ascCall(method, path, body) {
 const certs = await ascCall('GET', '/v1/certificates?limit=200')
 ok('Apple accepts the key')
 const madeBefore = existsSync(at('certificate.json')) && JSON.parse(readFileSync(at('certificate.json'), 'utf8'))
-const stillThere = madeBefore && certs.data.some(one => one.id === madeBefore.id && new Date(one.attributes.expirationDate) > new Date())
+const soon = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+const stillThere = madeBefore && certs.data.some(one => one.id === madeBefore.id && new Date(one.attributes.expirationDate) > soon)
 if (stillThere) {
   ok('the certificate from before is still good')
 } else {
