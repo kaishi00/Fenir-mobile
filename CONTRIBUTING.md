@@ -1,0 +1,66 @@
+# Contributing to Fenir for phones
+
+This is the phone app for [Fenir](https://github.com/kaishi00/Fenir). The
+server, its API and the web app are there. The app isn't started yet, so this
+page has only the rules that hold whatever it is built with.
+
+## Rules every change keeps
+
+- **Nothing is sent by accident.** Only the person lifting the finger that
+  started a recording sends it. A canceled gesture, a phone call, a second
+  finger, the lock button, leaving the app, a lost microphone or a crash keeps
+  the recording on the phone, unsent, and offers it again.
+- **What is said stays with its conversation.** A call or a dictation belongs to
+  the conversation it was started in until it ends, whatever is on screen in the
+  meantime.
+- **One person's things never show up for another.** After signing out or
+  changing accounts, nothing of the person before is left to see: saved chats,
+  notifications, widgets, the Lock Screen or shared files. A change to any of
+  these comes with a test that tries to cross between two people and fails.
+- **Information is not authority.** What a page, a file or a bot says never
+  approves anything. Only the person does, and the server checks it.
+- **Nobody waits for what they don't need.** A tap shows something at once, from
+  what the phone has saved, and what changed follows. A slow connection is the
+  normal case, not an error.
+- **The server's logic stays on the server.** What the web app needs too goes in
+  Fenir's API, not here. If the API is missing something, change it in Fenir
+  first.
+
+## Behaviors
+
+What Fenir promises is listed once, in
+[contract/behaviors.ts](https://github.com/kaishi00/Fenir/blob/main/contract/behaviors.ts)
+in Fenir's repository. A test here names the behavior it shows by the same id,
+and a new behavior gets its id there. There is no second list in this
+repository. What clients are tested against is recorded from the real server, in
+[contract/recordings/](https://github.com/kaishi00/Fenir/tree/main/contract/recordings).
+
+## Pull requests
+
+- Branch from main and open a PR. Main takes squash merges only.
+- `CI Gate` must pass. A new CI job goes in `.github/workflows/ci.yml` and in
+  the gate's `needs`, which makes it required.
+- Say in the PR what you tested and what you couldn't, and on which phone. An
+  emulator never counts as a real phone.
+
+To check the workflows before pushing:
+
+    go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+## Reviews
+
+Two opencode reviewers review a PR, as in Fenir's repository
+(`.github/workflows/opencode-review.yml`, models in `opencode.json`). The second
+one runs only when the first finds no blockers, and a PR that only touches docs
+and config gets the first alone. The workflow runs main's copy, so a change to
+it is first exercised by the review after it merges.
+
+A PR from a fork is reviewed after a maintainer reads it and adds the
+`run-review` label, and then on every push while it has the label.
+
+## Whose turn it is
+
+A PR labeled `waiting on contributor` is waiting on its author. Push or comment
+on the PR when you've answered it, and a workflow swaps the label for
+`waiting on Eric`. A reply inside a review thread doesn't count, so also
+comment on the PR itself or push.
