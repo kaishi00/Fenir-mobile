@@ -11,11 +11,18 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: U2TH557QA8 # the only signing setting here
+packages:
+  iroh: # reaches the server without an address
+    url: https://github.com/n0-computer/iroh-ffi
+    exactVersion: 2.0.0
 targets:
   Fenir:
     type: application
     platform: iOS
     sources: [Fenir]
+    dependencies:
+      - package: iroh
+        product: IrohLib
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.milim.fenir
