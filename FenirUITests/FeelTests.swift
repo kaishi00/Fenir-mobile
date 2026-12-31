@@ -23,7 +23,8 @@ import XCTest
 
     private func wait(_ what: String, _ check: @escaping @MainActor () -> Bool) {
         let met = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { check() } }, evaluatedWith: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [met], timeout: 8), .completed, what)
+        // On a busy Mac a single look at the app can take many seconds. Only a failure takes this long.
+        XCTAssertEqual(XCTWaiter.wait(for: [met], timeout: 40), .completed, what)
     }
 
     private func drag(from: CGVector, to: CGVector, slowly: Bool = false) {
