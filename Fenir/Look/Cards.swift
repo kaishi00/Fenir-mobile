@@ -1,0 +1,140 @@
+import SwiftUI
+
+/// What waits for the person: an approval or a question. At Home it stands on the bot's color, in a chat on its own surface.
+struct WaitingCard: View {
+    let message: Message
+    let bot: Bot
+    var atHome = false
+    var decide: (String, Bool) -> Void
+
+    var body: some View {
+        switch message.kind {
+        case .approval(let approval):
+            VStack(alignment: .leading, spacing: 12) {
+                title(approval.title)
+                Text(verbatim: approval.command)
+                    .font(.fenir(.mono, 13))
+                    .foregroundStyle(atHome ? Color(uiColor: UIColor(hex: 0xEEF2FF)) : .ink)
+                    .padding(.horizontal, 12).padding(.vertical, 11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(atHome ? Color(uiColor: Look.dark) : .page, in: .rect(cornerRadius: 10))
+                    .accessibilityLabel("Command: \(approval.command)")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { approvalButtons }
+                    VStack(alignment: .leading, spacing: 8) { approvalButtons }
+                }
+            }
+        case .question(let question):
+            VStack(alignment: .leading, spacing: 12) {
+                title(question.title)
+                if atHome {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { choices(question, .center) }
+                        VStack(spacing: 8) { choices(question, .center) }
+                    }
+                } else {
+                    VStack(spacing: 8) { choices(question, .leading) }
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text)
+            .font(atHome ? .fenir(.display, 25) : .fenir(.strong, 17))
+            .tracking(atHome ? -0.4 : 0)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var approvalButtons: some View {
+        CardButton(title: "Run once", bot: bot, atHome: atHome, main: true) { decide("Run once", true) }
+        CardButton(title: "Don’t run", bot: bot, atHome: atHome) { decide("Don’t run", false) }
+    }
+
+    private func choices(_ question: Question, _ alignment: Alignment) -> some View {
+        ForEach(question.choices, id: \.self) { choice in
+            CardButton(title: choice, bot: bot, atHome: atHome, wide: alignment) { decide(choice, true) }
+        }
+    }
+}
+
+struct CardButton: View {
+    let title: String
+    let bot: Bot
+    let atHome: Bool
+    var main = false
+    var wide: Alignment?
+    let press: () -> Void
+
+    var body: some View {
+        Button(action: press) {
+            Text(title)
+                .font(.fenir(.strong, 16))
+                .lineLimit(1)
+                .padding(.horizontal, 17)
+                .frame(maxWidth: wide == nil ? nil : .infinity, minHeight: 46, alignment: wide ?? .center)
+                .foregroundStyle(main ? (atHome ? bot.color.color : bot.color.words) : (atHome ? bot.color.words : .ink))
+                .background(main ? (atHome ? bot.color.words : bot.color.color) : (atHome ? bot.color.words.opacity(0.14) : .raisedMore), in: .rect(cornerRadius: 12))
+        }
+        .buttonStyle(Press())
+    }
+}
+
+struct ComparisonTable: View {
+    let rows: [[String]]
+
+    var body: some View {
+        Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 18) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { at, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, text in
+                        Text(text)
+                            .font(.fenir(at == 1 ? .strong : .text, at == 0 ? 13.5 : 15))
+                            .foregroundStyle(at == 0 ? Color.quiet : .ink)
+                            .minimumScaleFactor(0.7)
+                            .frame(maxWidth: column == 0 ? .infinity : nil, alignment: column == 0 ? .leading : .trailing)
+                            .gridColumnAlignment(column == 0 ? .leading : .trailing)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .monospacedDigit()
+        .padding(.vertical, 4)
+    }
+}
+
+struct GaugeCard: View {
+    let gauge: Gauge
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(gauge.value, format: .number.precision(.fractionLength(1))).font(.fenir(.display, 34)).foregroundStyle(Color.ink)
+                Text(gauge.unit).font(.fenir(.text, 16)).foregroundStyle(Color.quiet)
+            }
+            GeometryReader { space in
+                let width = space.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.raisedMore)
+                    Capsule().fill(Color(uiColor: UIColor(hex: 0x7FDCC4)))
+                        .frame(width: width * (share(gauge.normal.upperBound) - share(gauge.normal.lowerBound)))
+                        .offset(x: width * share(gauge.normal.lowerBound))
+                    Capsule().fill(Color.ink).frame(width: 3, height: 22).offset(x: width * share(gauge.value) - 1.5)
+                }
+            }
+            .frame(height: 10)
+            .padding(.vertical, 6)
+        }
+        .padding(15)
+        .background(Color.raised, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 18, topTrailingRadius: 5))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func share(_ value: Double) -> Double {
+        (value - gauge.scale.lowerBound) / (gauge.scale.upperBound - gauge.scale.lowerBound)
+    }
+}

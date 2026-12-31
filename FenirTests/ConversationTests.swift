@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+@testable import Fenir
+
+@MainActor struct ConversationTests {
+    private struct Says: Answering {
+        let words: [String]
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String> {
+            AsyncStream { stream in
+                words.forEach { stream.yield($0) }
+                stream.finish()
+            }
+        }
+    }
+
+    private func answers(_ conversation: Conversation) -> [Answer] {
+        conversation.messages.compactMap { if case .answer(let answer) = $0.kind { answer } else { nil } }
+    }
+
+    @Test func anAnswerComesWordByWord() async {
+        let talk = Conversation(bot: .sample("Nova"), messages: [], source: Says(words: ["Yes,", "tomorrow."]))
+        var changes: [Conversation.Change] = []
+        talk.changed = { changes.append($0) }
+        talk.send("Can you?")
+        #expect(talk.activity == .thinks)
+        while talk.isAnswering { await Task.yield() }
+        #expect(changes == [.began(answer: 2, mine: 1), .wrote(2), .wrote(2), .finished(2)])
+        #expect(answers(talk) == [Answer(text: "Yes, tomorrow.")])
+        // Nobody was looking, so it is new until the chat is opened.
+        #expect(talk.activity == .hasNews)
+        talk.isOpen = true
+        #expect(talk.activity == .rests)
+    }
+
+    @Test func stoppingEndsIt() {
+        let talk = Conversation(bot: .sample("Nova"), messages: [], source: Silent())
+        talk.isOpen = true
+        talk.send("Go")
+        talk.stop()
+        #expect(talk.activity == .rests)
+        #expect(answers(talk).first?.state == .done)
+    }
+
+    @Test func aDecisionIsTakenOnce() {
+        let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Silent())
+        #expect(talk.activity == .needsYou)
+        talk.decide(1, "Don’t run", allows: false)
+        talk.decide(1, "Run once")
+        #expect(talk.waiting == nil)
+        #expect(talk.messages.map(\.kind) == [.decided("Don’t run", stopped: true)])
+        #expect(!talk.isAnswering)
+    }
+}
+
+struct SwipeTests {
+    @Test func aSwipeFinishesWhenItIsFarOrFast() {
+        #expect(Swipe.finishes(distance: 150, speed: 0, width: 393))
+        #expect(!Swipe.finishes(distance: 120, speed: 0, width: 393))
+        #expect(Swipe.finishes(distance: 40, speed: 500, width: 393))
+        #expect(!Swipe.finishes(distance: 20, speed: 500, width: 393))
+        #expect(!Swipe.finishes(distance: 300, speed: -400, width: 393), "turned around")
+    }
+
+    @Test func settingsHeaderFoldsIntoTheCorner() {
+        let open = SettingsFold(scrolled: 0, top: 59, width: 393), folded = SettingsFold(scrolled: 300, top: 59, width: 393)
+        #expect(open.height == 219 && open.circle == 76 && open.circleCenter == CGPoint(x: 62, y: 155))
+        #expect(folded.height == 111 && folded.circle == 34 && folded.circleCenter == CGPoint(x: 363, y: 81))
+        #expect(SettingsFold.rest(for: 40) == 0)
+        #expect(SettingsFold.rest(for: 60) == 108)
+        #expect(SettingsFold.rest(for: 500) == 500)
+    }
+
+    @Test func aColorGetsWordsThatCanBeRead() {
+        #expect(BotColor(red: 0.93, green: 0.69, blue: 0.5).takesDarkWords)
+        #expect(!BotColor(red: 0.12, green: 0.25, blue: 0.3).takesDarkWords)
+        let red = BotColor(strongestIn: Array(repeating: [200, 30, 30, 255], count: 64).flatMap { $0 })
+        #expect(red.red > 0.9 && red.takesDarkWords)
+        #expect(BotColor(strongestIn: Array(repeating: [90, 90, 90, 255], count: 64).flatMap { $0 }) == .gray)
+    }
+}

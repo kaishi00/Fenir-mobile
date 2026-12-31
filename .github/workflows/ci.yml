@@ -69,9 +69,28 @@ jobs:
             xcrun simctl list devices available
             exit 1
           fi
-          xcodebuild test -project Fenir.xcodeproj -scheme Fenir \
-            -destination "platform=iOS Simulator,id=$phone" \
-            -resultBundlePath Fenir.xcresult CODE_SIGNING_ALLOWED=NO
+          xcodebuild build-for-testing -project Fenir.xcodeproj -scheme Fenir -derivedDataPath build \
+            -destination "platform=iOS Simulator,id=$phone" CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl ui "$phone" appearance dark
+          mkdir -p shown
+          xcrun simctl io "$phone" recordVideo --codec h264 --force shown/app.mp4 &
+          film=$!
+          result=0
+          xcodebuild test-without-building -project Fenir.xcodeproj -scheme Fenir -derivedDataPath build \
+            -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO \
+            -resultBundlePath Fenir.xcresult CODE_SIGNING_ALLOWED=NO || result=$?
+          kill -INT "$film" && wait "$film" || true
+          xcrun xcresulttool export attachments --path Fenir.xcresult --output-path shown || true
+          exit "$result"
+      # What the app looked like and how it moved, to look at before it goes on a phone.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shown
+          path: shown
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

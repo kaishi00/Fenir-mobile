@@ -1,0 +1,177 @@
+import Foundation
+import Observation
+
+struct Bot: Identifiable, Equatable, Sendable {
+    let id: String
+    var name: String
+    var role: String
+    var picture: String
+    var color: BotColor
+}
+
+struct Message: Identifiable, Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case mine(String, spokenSeconds: Int?)
+        case answer(Answer)
+        case approval(Approval)
+        case question(Question)
+        case decided(String, stopped: Bool)
+    }
+
+    let id: Int
+    var at: Date
+    var kind: Kind
+}
+
+struct Answer: Equatable, Sendable {
+    enum State: Equatable, Sendable { case thinking, writing, done }
+    var text: String
+    var state = State.done
+    var table: [[String]]?
+    var gauge: Gauge?
+}
+
+struct Gauge: Equatable, Sendable {
+    var value: Double
+    var normal: ClosedRange<Double>
+    var scale: ClosedRange<Double>
+    var unit: String
+}
+
+struct Approval: Equatable, Sendable {
+    var title: String
+    var about: String
+    var command: String
+}
+
+struct Question: Equatable, Sendable {
+    var title: String
+    var about: String
+    var choices: [String]
+}
+
+/// What a bot is doing, as its signs and its picture show it.
+enum Activity: Equatable, Sendable {
+    case rests, thinks, writes, works(String), needsYou, hasNews
+}
+
+/// Where answers come from. Made up for now, a server later.
+@MainActor protocol Answering {
+    /// The words of an answer as they come. Until the first one the bot is thinking.
+    func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String>
+}
+
+/// One conversation. The transcript on screen follows `changed`, so that a word that arrives redraws only
+/// its own answer. Everything else on screen reads the few observed values, which rarely change.
+@MainActor @Observable final class Conversation: Identifiable {
+    enum Change: Equatable {
+        case began(answer: Int, mine: Int?) // an answer starts, usually after what the person said
+        case wrote(Int)
+        case finished(Int)
+        case replaced
+    }
+
+    nonisolated let id: String
+    let bot: Bot
+    private(set) var activity: Activity = .rests
+    /// The approval or question that waits for the person.
+    private(set) var waiting: Message?
+    private(set) var hasNews: Bool
+
+    @ObservationIgnored private(set) var messages: [Message]
+    @ObservationIgnored var changed: ((Change) -> Void)?
+    /// Whether the person is looking at it now.
+    @ObservationIgnored var isOpen = false { didSet { if isOpen { hasNews = false; settle() } } }
+    @ObservationIgnored private let source: any Answering
+    @ObservationIgnored private let work: String?
+    @ObservationIgnored private var running: (answer: Int, task: Task<Void, Never>)?
+    @ObservationIgnored private var lastID: Int
+
+    init(bot: Bot, messages: [Message], hasNews: Bool = false, work: String? = nil, source: any Answering) {
+        id = bot.id
+        self.bot = bot
+        self.messages = messages
+        self.hasNews = hasNews
+        self.work = work
+        self.source = source
+        lastID = messages.map(\.id).max() ?? 0
+        settle()
+    }
+
+    var isAnswering: Bool { activity == .thinks || activity == .writes }
+
+    func send(_ text: String, spokenSeconds: Int? = nil) {
+        stop()
+        let mine = add(.mine(text, spokenSeconds: spokenSeconds))
+        begin(after: mine, said: text, spoken: spokenSeconds != nil)
+    }
+
+    /// The person decided about something that waited.
+    func decide(_ message: Int, _ choice: String, allows: Bool = true) {
+        guard let at = messages.firstIndex(where: { $0.id == message }), waiting?.id == message else { return }
+        messages[at].kind = .decided(choice, stopped: !allows)
+        settle()
+        changed?(.replaced)
+        if allows { begin(after: nil, said: choice, spoken: false) }
+    }
+
+    func stop() {
+        guard let running else { return }
+        running.task.cancel()
+        self.running = nil
+        update(running.answer) { if $0.text.isEmpty { $0.text = "You stopped this before it began." } }
+        finish(running.answer)
+    }
+
+    private func add(_ kind: Message.Kind) -> Int {
+        lastID += 1
+        messages.append(Message(id: lastID, at: .now, kind: kind))
+        return lastID
+    }
+
+    private func begin(after mine: Int?, said: String, spoken: Bool) {
+        let answer = add(.answer(Answer(text: "", state: .thinking)))
+        activity = .thinks
+        changed?(.began(answer: answer, mine: mine))
+        let words = source.answer(to: said, spoken: spoken, in: id)
+        running = (answer, Task { [weak self] in
+            for await word in words {
+                guard let self, !Task.isCancelled, self.running?.answer == answer else { return }
+                self.activity = .writes
+                self.update(answer) {
+                    $0.text += $0.text.isEmpty ? word : " " + word
+                    $0.state = .writing
+                }
+                self.changed?(.wrote(answer))
+            }
+            guard let self, !Task.isCancelled, self.running?.answer == answer else { return }
+            self.running = nil
+            self.finish(answer)
+        })
+    }
+
+    private func update(_ answer: Int, _ change: (inout Answer) -> Void) {
+        // It is nearly always the last one.
+        guard let at = messages.lastIndex(where: { $0.id == answer }), case .answer(var value) = messages[at].kind else { return }
+        change(&value)
+        messages[at].kind = .answer(value)
+    }
+
+    private func finish(_ answer: Int) {
+        update(answer) { $0.state = .done }
+        if !isOpen { hasNews = true }
+        settle()
+        changed?(.finished(answer))
+    }
+
+    private func settle() {
+        waiting = messages.last { message in
+            switch message.kind {
+            case .approval, .question: true
+            default: false
+            }
+        }
+        if running != nil { return }
+        activity = waiting != nil ? .needsYou : hasNews ? .hasNews : work.map(Activity.works) ?? .rests
+    }
+}
