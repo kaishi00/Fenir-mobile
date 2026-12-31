@@ -34,6 +34,11 @@ server, its API and the web app are there.
   isn't committed.
 - **Nothing about signing is ever committed.** This repository is public. CI
   builds and tests without signing, so a pull request never needs a key.
+- **TestFlight builds are started by hand**, on main, with the TestFlight
+  workflow. The secrets it signs with are in the GitHub environment `app-store`,
+  which only main can use. It makes fresh profiles for every target that ships
+  (`scripts/signing.mjs`), so a new extension needs its identifier registered
+  with Apple and nothing else. Entitlements go in the target's own file.
 
 ## Behaviors
 

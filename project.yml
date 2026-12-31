@@ -22,6 +22,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1" # iPhone. The iPad isn't designed yet.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO # only what iOS has, so TestFlight doesn't ask at every build
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
   FenirTests:

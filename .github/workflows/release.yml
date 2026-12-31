@@ -1,0 +1,80 @@
+name: TestFlight
+
+# Signs the app and uploads it to TestFlight. Started by hand, on main only:
+# the signing secrets are in the environment app-store, which no other branch
+# and no pull request can use.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: testflight
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Sign and upload
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: app-store
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Take the newest released Xcode
+        run: |
+          newest=$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1 || true)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
+          xcodebuild -version
+      - run: brew install xcodegen yq
+      - name: Unlock the certificate
+        env:
+          P12: ${{ secrets.DISTRIBUTION_P12 }}
+          P12_PASSWORD: ${{ secrets.DISTRIBUTION_PASSWORD }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          umask 077
+          cd "$RUNNER_TEMP"
+          printf '%s' "$ASC_KEY" > asc.p8
+          printf '%s' "$P12" | base64 --decode > signing.p12
+          openssl pkcs12 -in signing.p12 -passin env:P12_PASSWORD -clcerts -nokeys -out signing.pem
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" signing.keychain-db
+          security set-keychain-settings -lut 3600 signing.keychain-db
+          security unlock-keychain -p "$password" signing.keychain-db
+          security import signing.p12 -k signing.keychain-db -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" signing.keychain-db > /dev/null
+          security list-keychains -d user -s signing.keychain-db login.keychain-db
+          rm signing.p12
+          security find-identity -v -p codesigning signing.keychain-db | grep 'iPhone Distribution'
+      - name: Get fresh profiles from Apple
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          export ASC_KEY_FILE="$RUNNER_TEMP/asc.p8" CERTIFICATE_FILE="$RUNNER_TEMP/signing.pem"
+          yq -o json project.yml | node scripts/signing.mjs
+          xcodegen generate --spec release.yml
+      - name: Build
+        run: |
+          xcodebuild archive -project Fenir.xcodeproj -scheme Fenir -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Fenir.xcarchive" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Fenir.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/export" \
+            -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded build $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the keys
+        if: always()
+        run: |
+          security delete-keychain signing.keychain-db || true
+          rm -f "$RUNNER_TEMP"/asc.p8 "$RUNNER_TEMP"/signing.*
