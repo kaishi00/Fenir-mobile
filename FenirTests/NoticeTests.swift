@@ -143,7 +143,7 @@ private final class Server: @unchecked Sendable {
 
     private func say(_ said: String, _ server: Server, as binding: PhoneBinding? = ana) async throws -> [Notice] {
         var heard: [Notice] = []
-        await LockScreenAnswer(saved: saved) { heard.append($0) }.send(said, to: try shown(told(more: question)), household: binding.map { server.household($0) })
+        await LockScreenAnswer(saved: saved, device: { binding?.device }) { heard.append($0) }.send(said, to: try shown(told(more: question)), home: binding.map { server.household($0) })
         return heard
     }
 
@@ -163,6 +163,7 @@ private final class Server: @unchecked Sendable {
             let heard = try await say("once", server)
             #expect(heard.count == 1 && heard[0].body.contains(words), "\(reply)")
             #expect(heard[0].info.approval == nil && heard[0].info.chat == "c1")
+            #expect(heard[0].info.id != "n1", "it would go together with the question")
             #expect(server.asked.count == 1)
         }
         for (code, words) in [(URLError.Code.cannotConnectToHost, "Not sent"), (.notConnectedToInternet, "Not sent"), (.timedOut, "Nobody knows"), (.networkConnectionLost, "Nobody knows")] {
@@ -177,22 +178,53 @@ private final class Server: @unchecked Sendable {
     @Test(.tags(.householdIsolation)) func oneOnANotificationOfSomeoneBeforeIsNotSent() async throws {
         for binding in [PhoneBinding(server: ana.server, secret: "Ben’s secret"), nil] {
             let server = Server()
-            #expect(try await say("once", server, as: binding).first?.body.contains("wasn’t sent") == true)
+            let heard = try await say("once", server, as: binding)
+            #expect(heard.count == 1 && heard[0].body.contains("wasn’t sent") && heard[0].title == "Fenir" && heard[0].info.chat == nil)
             #expect(server.asked.isEmpty)
         }
     }
 
+    @Test(.tags(.householdIsolation)) func whatCameOfItIsNotToldToTheNextPerson() async throws {
+        for next in [UUID().uuidString, nil] {
+            var here: String? = ana.device, heard: [Notice] = []
+            let home = HomeServer(binding: ana) { _ in
+                await MainActor.run { here = next } // Ana signs out while it is on its way
+                throw URLError(.timedOut)
+            }
+            await LockScreenAnswer(saved: saved, device: { here }) { heard.append($0) }.send("once", to: try shown(told(more: question)), home: home)
+            #expect(heard.isEmpty)
+        }
+    }
+
+    @Test func aSecondAnswerDoesNotHideThatTheFirstIsStillOnItsWay() async throws {
+        let first = try shown(told(more: question)), second = try shown(told(more: question.replacingOccurrences(of: "8F1C11", with: "8F1C12")))
+        var heard: [Notice] = []
+        let answering = LockScreenAnswer(saved: saved, device: { ana.device }) { heard.append($0) }
+        let home = HomeServer(binding: ana) { request in
+            // While the first waits, the second is answered. Then iOS ends the app, and it starts anew.
+            if !request.url!.path.hasSuffix("12") {
+                await answering.send("once", to: second, home: HomeServer(binding: ana) { _ in throw URLError(.cannotFindHost) })
+                await answering.interrupted()
+            }
+            throw CancellationError()
+        }
+        await answering.send("once", to: first, home: home)
+        #expect(heard.count == 3 && heard[0].body.contains("Not sent") && heard[1].body.contains("Nobody knows"))
+    }
+
     @Test func oneThatWasInterruptedIsNotForgotten() throws {
         let info = try shown(told(more: question)).info
-        let leave = { saved.set(try JSONEncoder().encode(LockScreenAnswer.Pending(info: info, bot: "Fenir")), forKey: "notices.answering") }
+        let leave = { saved.set(try JSONEncoder().encode(["a": LockScreenAnswer.Pending(info: info, bot: "Fenir")]), forKey: "notices.answering") }
         var heard: [Notice] = []
-        let answering = LockScreenAnswer(saved: saved) { heard.append($0) }
+        var here = ana.device
+        let answering = LockScreenAnswer(saved: saved, device: { here }) { heard.append($0) }
         try leave()
-        answering.interrupted(binding: ana)
-        answering.interrupted(binding: ana)
+        answering.interrupted()
+        answering.interrupted()
         #expect(heard.count == 1 && heard[0].body.contains("Nobody knows"))
         try leave()
-        answering.interrupted(binding: PhoneBinding(server: ana.server, secret: "Ben’s secret"))
+        here = "Ben’s"
+        answering.interrupted()
         #expect(heard.count == 1)
     }
 }

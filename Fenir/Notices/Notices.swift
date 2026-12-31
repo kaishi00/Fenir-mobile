@@ -10,7 +10,8 @@ final class Notices: NSObject {
 
     private(set) var state = State.off
     private let saved = UserDefaults.standard
-    private lazy var answering = LockScreenAnswer { notice in
+    private var registering: Task<Void, Never>?
+    private lazy var answering = LockScreenAnswer(device: { Keychain.binding()?.device }) { notice in
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: Center.content(notice), trigger: nil))
     }
 
@@ -29,7 +30,7 @@ final class Notices: NSObject {
     func start() {
         UNUserNotificationCenter.current().delegate = self
         buttons()
-        answering.interrupted(binding: Keychain.binding())
+        answering.interrupted()
         // Apple can give a phone another address at any time, and the server drops one that failed.
         register()
     }
@@ -63,7 +64,14 @@ final class Notices: NSObject {
 
     private func register() { if Keychain.binding() != nil { UIApplication.shared.registerForRemoteNotifications() } }
 
+    /// One after the other, so that the last one to reach the server has what the person chose last.
     func got(token: Data) async {
+        let before = registering, mine = Task { await before?.value; await tellServer(token) }
+        registering = mine
+        await mine.value
+    }
+
+    private func tellServer(_ token: Data) async {
         guard let binding = Keychain.binding(), let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key) else { return }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         guard settings.authorizationStatus == .authorized else { return }
@@ -89,7 +97,7 @@ final class Notices: NSObject {
     }
 
     fileprivate func answered(_ said: String, _ notice: Notice) async {
-        await answering.send(said, to: notice, household: Keychain.binding().map { HomeServer(binding: $0) })
+        await answering.send(said, to: notice, home: Keychain.binding().map { HomeServer(binding: $0) })
     }
 }
 
