@@ -12,6 +12,7 @@ actor Far {
     private var own: Endpoint?
     private var now: Connection?
     private var opening: Task<Connection, Error>?
+    private var over = false
 
     init(link: AppLink, secret: Data) {
         self.link = link
@@ -35,15 +36,18 @@ actor Far {
         opening = task
         defer { opening = nil }
         let new = try await task.value
+        guard !over else { try? new.close(errorCode: 0, reason: Data()); throw Unreachable() }
         now = new
         return new
     }
 
     private func open() async throws -> Connection {
-        guard let key = link.key else { throw Unreachable() }
+        guard let key = link.key, !over else { throw Unreachable() }
         if own == nil {
             let relay = try link.relay.map { try RelayMode.customFromUrls(urls: [$0]) } ?? RelayMode.disabled()
-            own = try await Endpoint.bind(options: EndpointOptions(preset: presetMinimal(), secretKey: secret, relayMode: relay))
+            let new = try await Endpoint.bind(options: EndpointOptions(preset: presetMinimal(), secretKey: secret, relayMode: relay))
+            guard !over else { try? await new.close(); throw Unreachable() }
+            own = new
         }
         guard let own else { throw Unreachable() }
         return try await own.connect(addr: EndpointAddr(id: EndpointId.fromString(s: key), relayUrl: link.relay, addresses: link.at), alpn: Data("fenir/1".utf8))
@@ -88,5 +92,12 @@ actor Far {
         now = nil
         try? await own?.close()
         own = nil
+    }
+
+    /// For good: nothing that is still under way opens it again.
+    func end() async {
+        over = true
+        opening?.cancel()
+        await close()
     }
 }

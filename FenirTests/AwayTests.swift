@@ -23,4 +23,13 @@ struct AwayTests {
         #expect(Http.answer(Data(whole.dropLast().utf8)) == nil)
         #expect(Http.answer(Data(pieces.dropLast(6).utf8)) == nil)
     }
+
+    @Test(arguments: ["Transfer-Encoding: chunked\r\n\r\n7fffffffffffffff\r\nabc\r\n", "Transfer-Encoding: chunked\r\n\r\n-1\r\nabc\r\n", "Content-Length: -1\r\n\r\nhi", "Content-Length: 9223372036854775807\r\n\r\nhi"])
+    func aSizeThatCantBeIsRefused(_ rest: String) { #expect(Http.answer(Data("HTTP/1.1 200 OK\r\n\(rest)".utf8)) == nil) }
+
+    @Test func whatWasEndedNeverConnectsAgain() async throws {
+        let link = try #require(AppLink("fenir://open#k=\(key)&a=127.0.0.1%3A9")), far = Far(link: link, secret: Far.newSecret())
+        await far.end()
+        await #expect(throws: Far.Unreachable.self) { try await far.ask("GET", "/v1/me") }
+    }
 }

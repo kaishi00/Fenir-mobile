@@ -25,7 +25,7 @@ enum Http {
         }, uniquingKeysWith: { $1 })
         let rest = Data(all[cut.upperBound...])
         if headers["transfer-encoding"] == "chunked" { return pieces(rest).map { Answer(status: status, body: $0) } }
-        if let length = headers["content-length"].flatMap({ Int($0) }) { return rest.count < length ? nil : Answer(status: status, body: Data(rest.prefix(length))) }
+        if let length = headers["content-length"].flatMap({ Int($0) }) { return length < 0 || rest.count < length ? nil : Answer(status: status, body: Data(rest.prefix(length))) }
         return Answer(status: status, body: rest)
     }
 
@@ -35,7 +35,7 @@ enum Http {
         while let line = rest.range(of: end) {
             guard let size = Int(String(decoding: rest[..<line.lowerBound], as: UTF8.self).split(separator: ";").first ?? "", radix: 16), size >= 0 else { return nil }
             if size == 0 { return whole }
-            guard rest.distance(from: line.upperBound, to: rest.endIndex) >= size + 2 else { return nil }
+            guard rest.distance(from: line.upperBound, to: rest.endIndex) - 2 >= size else { return nil }
             let stop = rest.index(line.upperBound, offsetBy: size)
             whole += rest[line.upperBound..<stop]
             rest = rest[rest.index(stop, offsetBy: 2)...]
