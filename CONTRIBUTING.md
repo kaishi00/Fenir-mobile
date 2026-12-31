@@ -38,12 +38,18 @@ server, its API and the web app are there.
 - **No signing key, certificate, profile or password is ever committed.** This
   repository is public. The team ID in `project.yml` is public. CI builds and
   tests without signing, so a pull request never needs a key.
+- **Notifications are opened on the phone.** `NotificationService` runs before
+  iOS shows one, also while the phone is locked. `Shared/` is compiled into it
+  and the app. `FenirTests/iphone.json` is a copy of Fenir's
+  `contract/iphone.json`: both sides are tested with it, so it only changes there.
 - **TestFlight builds are started by hand**, on main, with the TestFlight
   workflow. The secrets it signs with are in the GitHub environment `app-store`,
   which only main can use. It makes fresh profiles for every target that ships
   (`scripts/signing.mjs`), so a new extension needs its identifier registered
-  with Apple and nothing else. Entitlements go in the target's own file. The
-  certificate ends on 2027-12-31. `scripts/setup-signing.mjs`, run by Eric on
+  with Apple, with what its entitlements name switched on there and the app group
+  `group.com.milim.fenir` assigned (all done for the names in use), and nothing
+  else. Entitlements go in the target's own file. The certificate ends on
+  2027-12-31. `scripts/setup-signing.mjs`, run by Eric on
   their own computer, makes a new one and stores the secrets.
 
 ## Behaviors
