@@ -15,7 +15,9 @@ struct ListRow<Picture: View>: View {
             HStack(spacing: 14) {
                 Image(systemName: sign).font(.system(size: 17)).foregroundStyle(Color.quiet).frame(width: 22)
                 Text(title).font(.fenir(.text, 17)).foregroundStyle(Color.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                    .multilineTextAlignment(.leading)
+                // Not a wide frame around the title: that would take half the row from the value.
+                Spacer(minLength: 0)
                 HStack(spacing: 10) {
                     picture()
                     if let value { Text(value).font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
