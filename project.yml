@@ -11,6 +11,10 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: U2TH557QA8 # the only signing setting here
+packages:
+  iroh: # reaches the server without an address
+    url: https://github.com/n0-computer/iroh-ffi
+    exactVersion: 2.0.0
 targets:
   Fenir:
     type: application
@@ -18,6 +22,8 @@ targets:
     sources: [Fenir, Shared]
     dependencies:
       - target: NotificationService
+      - package: iroh
+        product: IrohLib
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: Support/Fenir.entitlements
@@ -26,7 +32,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Support/Info.plist # adds to the generated one
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO # only what iOS has, also for opening notifications
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO # iOS's own and iroh's, both standard. Apple wants a French declaration for iroh's before the App Store in France, and nothing for TestFlight.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
   NotificationService: # opens notifications before iOS shows them

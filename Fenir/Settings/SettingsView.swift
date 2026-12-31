@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var scrolled: CGFloat = 0
     @State private var note = false
     @State private var noteCount = 0
+    @State private var triesAway = false
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -37,7 +38,7 @@ struct SettingsView: View {
                 }
                 section("Household & connection")
                 row("People", "person.2", value: "2")
-                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: "Automatic", line: true)
+                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: "Automatic", line: true, go: { triesAway = true }) { EmptyView() }
                 Color.clear.frame(height: 80)
             }
             .padding(.horizontal, 24)
@@ -65,6 +66,7 @@ struct SettingsView: View {
             if !Task.isCancelled { Motion.with(Motion.quick) { note = false } }
         }
         .accessibilityAction(.escape, close)
+        .sheet(isPresented: $triesAway) { AwayTrialView() }
     }
 
     private func header(_ fold: SettingsFold) -> some View {
@@ -122,8 +124,8 @@ struct SettingsView: View {
         row(title, sign, value: value, line: line) { EmptyView() }
     }
 
-    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, @ViewBuilder picture: () -> some View) -> some View {
-        Button { noteCount += 1 } label: {
+    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: () -> some View) -> some View {
+        Button { if let go { go() } else { noteCount += 1 } } label: {
             HStack(spacing: 14) {
                 Image(systemName: sign).font(.system(size: 17)).foregroundStyle(Color.quiet).frame(width: 22)
                 Text(title).font(.fenir(.text, 17)).foregroundStyle(Color.ink)

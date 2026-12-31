@@ -14,5 +14,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = RootController(model: model)
         window.makeKeyAndVisible()
         self.window = window
+        if AwayTrial.isUsed { Task { await AwayTrial.shared.opened() } }
     }
 }
