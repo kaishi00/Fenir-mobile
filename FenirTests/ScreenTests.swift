@@ -40,6 +40,21 @@ import UIKit
         while talk.isAnswering { try await Task.sleep(for: .milliseconds(5)) }
         #expect(abs(list.contentOffset.y - read) < 1)
 
+        // Both ends are one tap away, however far.
+        func button(_ name: String) throws -> UIButton { try #require(chat.view.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == name }) }
+        list.contentOffset.y = end - 3000
+        #expect(try button("to-top").alpha == 1 && button("to-end").alpha == 1)
+        try button("to-top").sendActions(for: .primaryActionTriggered)
+        try await Task.sleep(for: .seconds(1))
+        #expect(abs(list.contentOffset.y + list.contentInset.top) < 1)
+        #expect(try button("to-top").alpha == 0 && button("to-end").alpha == 1)
+        try button("to-end").sendActions(for: .primaryActionTriggered)
+        try await Task.sleep(for: .seconds(1))
+        #expect(abs(list.contentOffset.y - (list.contentSize.height + list.contentInset.bottom - list.bounds.height)) < 1)
+        #expect(try button("to-end").alpha == 0)
+        _ = chat.scrollViewShouldScrollToTop(list)
+        list.contentOffset.y = end - 3000
+
         // Their own message takes them to the end.
         talk.send("Thanks")
         while talk.isAnswering { try await Task.sleep(for: .milliseconds(5)) }

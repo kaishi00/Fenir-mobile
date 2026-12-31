@@ -81,6 +81,15 @@ import XCTest
         app.swipeDown(velocity: .fast)
         sleep(1)
         picture("9 Reading back")
+        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        wait("far from the end, both ends are offered") { self.app.buttons["to-top"].isHittable && self.app.buttons["to-end"].isHittable }
+        app.buttons["to-top"].tap()
+        wait("at the top there is only the way down") { !self.app.buttons["to-top"].isHittable && self.app.buttons["to-end"].isHittable }
+        sleep(1)
+        picture("9 At the top")
+        app.buttons["to-end"].tap()
+        wait("at the end there is neither") { !self.app.buttons["to-top"].isHittable && !self.app.buttons["to-end"].isHittable }
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Nova: Your morning is free'")).firstMatch.isHittable)
         // The second thing Scout is asked, it looks up.
         app.buttons["message-face"].tap()
         face("Scout").tap()
