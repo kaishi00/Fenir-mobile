@@ -99,16 +99,30 @@ struct DictationPanel: View {
             .font(.fenir(.medium, 15))
             .transition(.opacity)
         } else {
-            HStack(spacing: 8) {
-                button("Cancel", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.endDictation() } }
-                Spacer(minLength: 0)
-                if !dictation.words.isEmpty {
-                    button("Edit", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.editDictation() } }
-                    button("Send", words, bot.color.color) { Motion.with(.easeOut(duration: 0.17)) { model.sendDictation() } }
+            // Next to each other where they fit, which longer words or larger text may not.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    cancel(words)
+                    Spacer(minLength: 0)
+                    if !dictation.words.isEmpty { goOn(words) }
                 }
+                VStack(alignment: .leading, spacing: 8) {
+                    if !dictation.words.isEmpty { goOn(words) }
+                    cancel(words)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .transition(.opacity.combined(with: .offset(y: 8)))
         }
+    }
+
+    private func cancel(_ words: Color) -> some View {
+        button("Cancel", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.endDictation() } }
+    }
+
+    @ViewBuilder private func goOn(_ words: Color) -> some View {
+        button("Edit", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.editDictation() } }
+        button("Send", words, bot.color.color) { Motion.with(.easeOut(duration: 0.17)) { model.sendDictation() } }
     }
 
     private func button(_ title: LocalizedStringResource, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {
