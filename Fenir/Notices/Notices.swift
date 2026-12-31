@@ -30,6 +30,7 @@ final class Notices: NSObject {
 
     /// As the app starts, which can also be in the background, for a tap on a button.
     func start() {
+        Wording.leave()
         UNUserNotificationCenter.current().delegate = self
         buttons()
         answering.interrupted()

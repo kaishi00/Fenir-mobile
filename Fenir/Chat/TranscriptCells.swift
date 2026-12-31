@@ -204,7 +204,7 @@ final class AnswerCell: UICollectionViewCell {
     /// The bot does the next thing.
     func work(on answer: Answer) {
         work.steps = answer.steps
-        accessibilityLabel = "\(bot?.name ?? ""): \(answer.steps.last?.purpose ?? String(localized: "Thinking"))"
+        accessibilityLabel = "\(bot?.name ?? ""): \(answer.steps.last?.purpose ?? String(localized: .thinking))"
     }
 
     /// The text grew, or is done. What wasn't there before comes up.

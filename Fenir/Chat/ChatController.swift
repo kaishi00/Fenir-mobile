@@ -594,7 +594,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         }
         return UIContextMenuConfiguration(actionProvider: { _ in
             UIMenu(title: TranscriptRow.time(row.at), children: [
-                UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
+                UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
             ])
         })
     }

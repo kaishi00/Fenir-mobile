@@ -1,0 +1,36 @@
+import Foundation
+
+/// The texts of one word. A word means different things: "Open" on a button and as the state of a task. So each has a key
+/// that says what it is, and gets a translation of its own. Two with the same word are two texts.
+extension LocalizedStringResource {
+    static let back = LocalizedStringResource("Back // a button that leads to the page before", defaultValue: "Back")
+    static let close = LocalizedStringResource("Close // a button that closes a panel", defaultValue: "Close")
+    static let home = LocalizedStringResource("Home // a button that leads to the first page", defaultValue: "Home")
+    static let send = LocalizedStringResource("Send // a button that sends a message", defaultValue: "Send")
+    static let cancel = LocalizedStringResource("Cancel // a button that throws a dictation away", defaultValue: "Cancel")
+    static let edit = LocalizedStringResource("Edit // a button to change what was dictated", defaultValue: "Edit")
+    static let copy = LocalizedStringResource("Copy // a button that copies a message", defaultValue: "Copy")
+    static let listening = LocalizedStringResource("Listening // while someone dictates", defaultValue: "Listening")
+    static let thinking = LocalizedStringResource("Thinking // what a bot does now", defaultValue: "Thinking")
+    static let writing = LocalizedStringResource("Writing // what a bot does now", defaultValue: "Writing")
+    static let searching = LocalizedStringResource("Searching // what a bot does now, on the web", defaultValue: "Searching")
+    static let reading = LocalizedStringResource("Reading // what a bot does now, with a page", defaultValue: "Reading")
+    static let running = LocalizedStringResource("Running // what a bot does now, with a command", defaultValue: "Running")
+    static let new = LocalizedStringResource("New // chats with answers that weren't read", defaultValue: "New")
+    static let picture = LocalizedStringResource("Picture // of a bot", defaultValue: "Picture")
+    static let color = LocalizedStringResource("Color // of a bot", defaultValue: "Color")
+    static let model = LocalizedStringResource("Model // the AI model of a bot", defaultValue: "Model")
+    static let tasks = LocalizedStringResource("Tasks // of a bot", defaultValue: "Tasks")
+    static let sessions = LocalizedStringResource("Sessions // a bot's other chats", defaultValue: "Sessions")
+    static let files = LocalizedStringResource("Files // of a bot", defaultValue: "Files")
+    static let settings = LocalizedStringResource("Settings // the title of the page", defaultValue: "Settings")
+    static let preferences = LocalizedStringResource("Preferences // a part of the settings", defaultValue: "Preferences")
+    static let notifications = LocalizedStringResource("Notifications // in the settings", defaultValue: "Notifications")
+    static let notificationsOn = LocalizedStringResource("On // notifications are turned on", defaultValue: "On")
+    static let appearance = LocalizedStringResource("Appearance // light or dark, in the settings", defaultValue: "Appearance")
+    static let automaticLook = LocalizedStringResource("Automatic // light or dark as the phone is", defaultValue: "Automatic")
+    static let language = LocalizedStringResource("Language // of the app", defaultValue: "Language")
+    static let steer = LocalizedStringResource("Steer // what sending does while a bot works: it changes course", defaultValue: "Steer")
+    static let people = LocalizedStringResource("People // of the household", defaultValue: "People")
+    static let automaticAccess = LocalizedStringResource("Automatic // how the phone reaches Fenir from elsewhere", defaultValue: "Automatic")
+}

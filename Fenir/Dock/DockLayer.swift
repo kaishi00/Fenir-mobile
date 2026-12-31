@@ -119,7 +119,7 @@ struct Dock: View {
                 .frame(width: places.slotWidth, height: 58).contentShape(.rect)
         }
         .buttonStyle(Press())
-        .accessibilityLabel("Home")
+        .accessibilityLabel(Text(.home))
         .position(places.slot(0))
         .opacity(model.choosing ? 1 : 0)
         .scaleEffect(model.choosing ? 1 : 0.8)
@@ -193,7 +193,7 @@ struct Composer: View {
             .accessibilityIdentifier("microphone")
 
             if model.canSend {
-                action("arrow.up", "Send", conversation?.bot.color.color ?? .turn, conversation?.bot.color.words ?? .page) { model.send() }
+                action("arrow.up", .send, conversation?.bot.color.color ?? .turn, conversation?.bot.color.words ?? .page) { model.send() }
             } else if conversation?.isAnswering == true {
                 action("stop.fill", "Stop the answer", Color(uiColor: Look.ice), Color(uiColor: Look.dark)) { conversation?.stop() }
             }

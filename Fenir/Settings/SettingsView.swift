@@ -23,18 +23,18 @@ struct SettingsView: View {
                 Color.clear.frame(height: model.safeTop + 160 + 12)
                 row("About you", "person")
                 row("Devices & password", "iphone", value: Text(3, format: .number), line: true)
-                section("Preferences")
-                row("Notifications", "bell", value: Text("On"))
-                row("Appearance", "circle.lefthalf.filled", value: Text("Automatic"), line: true) {
+                section(.preferences)
+                row(.notifications, "bell", value: Text(.notificationsOn))
+                row(.appearance, "circle.lefthalf.filled", value: Text(.automaticLook), line: true) {
                     HStack(spacing: -5) {
                         Cut().fill(Color(uiColor: Look.iris)).frame(width: 16, height: 16).offset(y: -2)
                         Cut().fill(Color(uiColor: Look.ice)).frame(width: 16, height: 16).offset(y: 3)
                     }
                 }
                 if languages.count > 1 {
-                    row("Language", "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
+                    row(.language, "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
                 }
-                row("Default send action", "arrow.up", value: Text("Steer"), line: true)
+                row("Default send action", "arrow.up", value: Text(.steer), line: true)
                 section("AI & usage")
                 broken
                 row("Web search", "globe", value: Text(verbatim: "Parallel"))
@@ -46,8 +46,8 @@ struct SettingsView: View {
                     }
                 }
                 section("Household & connection")
-                row("People", "person.2", value: Text(2, format: .number))
-                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: Text("Automatic"), line: true, go: { triesAway = true }) { EmptyView() }
+                row(.people, "person.2", value: Text(2, format: .number))
+                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: Text(.automaticAccess), line: true, go: { triesAway = true }) { EmptyView() }
                 Color.clear.frame(height: 80)
             }
             .padding(.horizontal, 24)
@@ -85,7 +85,7 @@ struct SettingsView: View {
                 .position(calm ? CGPoint(x: 62, y: fold.top + 96 - fold.scrolled) : fold.circleCenter)
                 .opacity(calm ? max(0, 1 - fold.share * 1.6) : 1)
                 .accessibilityHidden(true)
-            Text("Settings").font(.fenir(.strong, 17)).foregroundStyle(Color.ink)
+            Text(.settings).font(.fenir(.strong, 17)).foregroundStyle(Color.ink)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: fold.width, height: 44)
                 .offset(y: fold.top)
@@ -100,7 +100,7 @@ struct SettingsView: View {
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(Press())
-            .accessibilityLabel("Back")
+            .accessibilityLabel(Text(.back))
             .accessibilityIdentifier("settings-back")
             .padding(.leading, 8)
             .padding(.top, fold.top)

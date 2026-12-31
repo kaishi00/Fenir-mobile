@@ -61,6 +61,12 @@ from the right. English is the only language for now.
   `LocalizedStringResource` for a parameter, `String(localized: "…")` in UIKit
   and for VoiceOver. Never put one together from pieces. What someone wrote is
   `Text(verbatim:)` or a plain `String`.
+- **A text of one word says what it is.** "Open" on a button and as the state of a
+  task are two texts. They are in `Shared/OneWord.swift`, each with its own key.
+- **Notifications say in the phone's own words what happened,** also when
+  previews are off or one can't be opened. The words are in `Wording`, which has
+  the app's language in the extension too. A new kind gets its label there and a
+  case in `NoticeTests`.
 - **Plurals** are in `Shared/Localizable.xcstrings`. Dates, numbers and lists go
   through `formatted`.
 - **A shown text is never a value.** Nothing compares, saves or sends one.

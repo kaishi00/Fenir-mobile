@@ -23,7 +23,7 @@ struct DictationPanel: View {
             }
             Group {
                 if dictation.words.isEmpty {
-                    Text("Listening").opacity(0.6)
+                    Text(.listening).opacity(0.6)
                 } else {
                     Words(spacing: 6, line: 2) {
                         ForEach(Array(dictation.words.enumerated()), id: \.offset) { _, word in
@@ -119,12 +119,12 @@ struct DictationPanel: View {
     }
 
     private func cancel(_ words: Color) -> some View {
-        button("Cancel", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.endDictation() } }
+        button(.cancel, words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.endDictation() } }
     }
 
     @ViewBuilder private func goOn(_ words: Color) -> some View {
-        button("Edit", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.editDictation() } }
-        button("Send", words, bot.color.color) { Motion.with(.easeOut(duration: 0.17)) { model.sendDictation() } }
+        button(.edit, words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.editDictation() } }
+        button(.send, words, bot.color.color) { Motion.with(.easeOut(duration: 0.17)) { model.sendDictation() } }
     }
 
     private func button(_ title: LocalizedStringResource, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {

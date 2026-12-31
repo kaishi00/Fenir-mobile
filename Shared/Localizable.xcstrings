@@ -69,6 +69,18 @@
           }
         }
       }
+    },
+    "There is something new.": {
+      "comment": "Fenir's relay names this text by its key, so nothing in the code may change it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is something new."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -37,7 +37,7 @@ struct HomeView: View {
                     }
                 }
                 if !news.isEmpty {
-                    section("New")
+                    section(.new)
                     ForEach(news) { conversation in
                         row(conversation, title: conversation.bot.name, isNew: true) {
                             Text(lastWords(conversation)).font(.fenir(.text, 16)).foregroundStyle(Color.ink).lineLimit(3)

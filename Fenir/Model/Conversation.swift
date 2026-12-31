@@ -78,9 +78,9 @@ struct Step: Equatable, Sendable {
         /// The same in one word, for places without room.
         var doing: String {
             switch self {
-            case .search: String(localized: "Searching")
-            case .read: String(localized: "Reading")
-            case .run: String(localized: "Running")
+            case .search: String(localized: .searching)
+            case .read: String(localized: .reading)
+            case .run: String(localized: .running)
             }
         }
 

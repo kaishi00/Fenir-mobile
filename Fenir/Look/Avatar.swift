@@ -116,11 +116,11 @@ extension Activity {
     func words(role: String) -> String {
         switch self {
         case .rests: role
-        case .thinks: String(localized: "Thinking")
-        case .writes: String(localized: "Writing")
+        case .thinks: String(localized: .thinking)
+        case .writes: String(localized: .writing)
         case .works(let what): what
         case .needsYou: String(localized: "Needs you")
-        case .hasNews: String(localized: "New")
+        case .hasNews: String(localized: .new)
         }
     }
 }
