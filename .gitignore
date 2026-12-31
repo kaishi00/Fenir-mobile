@@ -14,6 +14,8 @@ build/
 DerivedData/
 *.xcresult/
 xcuserdata/
+/release.yml
+/ExportOptions.plist
 
 # Signing. Never in this repository, which is public.
 *.p8
