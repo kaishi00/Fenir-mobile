@@ -1,0 +1,500 @@
+import SwiftUI
+import UIKit
+
+/// Holds the pages, and the one thing at the bottom that all of them share.
+///
+/// Home lies at the back. A chat comes in over it from the right and goes back the same way, also under a finger.
+/// Pages are moved by the system's own animations, so they stay smooth whatever else the app is doing.
+final class RootController: UIViewController {
+    private let model: AppModel
+    private let pages = UIView()
+    private let home: UIHostingController<HomeView>
+    private var chats: [String: ChatController] = [:]
+    private let dockSpace = PassingView()
+    private let dock: UIHostingController<DockLayer>
+    private var dockBottom: NSLayoutConstraint?
+    private var settings: UIHostingController<SettingsView>?
+    private let touches = TouchWatcher()
+    private var interruptions: Interruptions?
+    private let lightTick = UIImpactFeedbackGenerator(style: .light)
+    private let strongTick = UIImpactFeedbackGenerator(style: .medium)
+
+    private var movement: UIViewPropertyAnimator?
+    private var whenMoved: (() -> Void)?
+    private var pull: Pull?
+
+    /// A swipe under way, and the pages it moves.
+    private enum Pull {
+        case back(top: UIView, under: UIView, from: CGFloat)
+        case side(CGFloat)
+    }
+
+    private let backPan = UIPanGestureRecognizer()
+    private let sidePan = UIPanGestureRecognizer()
+
+    init(model: AppModel) {
+        self.model = model
+        home = UIHostingController(rootView: HomeView(model: model))
+        dock = UIHostingController(rootView: DockLayer(model: model))
+        super.init(nibName: nil, bundle: nil)
+        model.stage = self
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Look.page
+        view.addSubview(pages)
+        add(home, to: pages)
+
+        dockSpace.takes = { [weak self] in self?.dockTakes($0) ?? false }
+        dockSpace.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(dockSpace)
+        add(dock, to: dockSpace)
+        dock.view.backgroundColor = .clear
+        view.keyboardLayoutGuide.usesBottomSafeArea = false
+        let bottom = dockSpace.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        dockBottom = bottom
+        NSLayoutConstraint.activate([
+            bottom,
+            dockSpace.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            dockSpace.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            dockSpace.heightAnchor.constraint(equalToConstant: 620),
+        ])
+
+        backPan.addTarget(self, action: #selector(pulledBack))
+        sidePan.addTarget(self, action: #selector(pulledAside))
+        for pan in [backPan, sidePan] {
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+        }
+        view.addGestureRecognizer(backPan)
+        dockSpace.addGestureRecognizer(sidePan)
+        touches.second = { [weak self] in
+            if self?.model.dictation?.phase == .held { self?.model.interrupted() }
+        }
+        touches.counted = { [weak model] in model?.fingers = $0 }
+        touches.delegate = self
+        view.addGestureRecognizer(touches)
+        interruptions = Interruptions { [weak model] in model?.interrupted() }
+
+        for (name, shows) in [(UIResponder.keyboardWillShowNotification, true), (UIResponder.keyboardWillHideNotification, false)] {
+            NotificationCenter.default.addObserver(self, selector: shows ? #selector(keyboardComes) : #selector(keyboardGoes), name: name, object: nil)
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Each chat is ready before it is first opened, one at a time so that nothing waits for it.
+        for (at, conversation) in model.conversations.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25 + Double(at) * 0.12) { [weak self] in
+                guard let self else { return }
+                let chat = self.chat(conversation)
+                if self.model.current != conversation.id, self.movement == nil { chat.view.layoutIfNeeded() }
+            }
+        }
+    }
+
+    private func add(_ child: UIViewController, to space: UIView) {
+        (child as? any FreeOfSafeArea)?.leaveSafeAreaToModel()
+        addChild(child)
+        space.addSubview(child.view)
+        child.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size
+        if model.width != size.width { model.width = size.width }
+        if model.safeTop != view.safeAreaInsets.top { model.safeTop = view.safeAreaInsets.top }
+        place(pages, in: view.bounds)
+        place(home.view, in: view.bounds)
+        chats.values.forEach { place($0.view, in: view.bounds); $0.setSafeTop(view.safeAreaInsets.top) }
+        if let settings { place(settings.view, in: view.bounds) }
+        dock.view.frame = dockSpace.bounds
+        if !keyboardIsUp { dockBottom?.constant = -max(12, view.safeAreaInsets.bottom - 8) }
+        if let current = model.current { chats[current]?.setCovered(covered) }
+    }
+
+    /// Pages are moved with their transform, so their place is set without touching it.
+    private func place(_ page: UIView, in bounds: CGRect) {
+        page.bounds.size = bounds.size
+        page.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    private var covered: CGFloat { view.bounds.height - dockSpace.frame.maxY + chatDockHeight }
+    /// The message box, also while the bar at the bottom still is something else.
+    private var chatDockHeight: CGFloat { model.current == nil ? model.composerHeight : model.dockHeight }
+
+    private func dockTakes(_ point: CGPoint) -> Bool {
+        let height = model.dictation == nil ? model.dockHeight : max(model.dockHeight, model.panelHeight)
+        return point.y > dockSpace.bounds.height - height
+    }
+
+    // MARK: Keyboard
+
+    private var keyboardIsUp = false
+    @objc private func keyboardComes(_ note: Notification) { keyboard(note, up: true) }
+    @objc private func keyboardGoes(_ note: Notification) { keyboard(note, up: false) }
+
+    private func keyboard(_ note: Notification, up: Bool) {
+        keyboardIsUp = up
+        dockBottom?.constant = up ? -8 : -max(12, view.safeAreaInsets.bottom - 8)
+        let time = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval ?? 0.25
+        let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7
+        UIView.animate(withDuration: time, delay: 0, options: [UIView.AnimationOptions(rawValue: curve << 16), .allowUserInteraction]) {
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    // MARK: Pages
+
+    private var width: CGFloat { view.bounds.width }
+
+    private func chat(_ conversation: Conversation) -> ChatController {
+        if let chat = chats[conversation.id] { return chat }
+        let chat = ChatController(conversation: conversation) { [weak self] in self?.model.open(nil) }
+        chats[conversation.id] = chat
+        chat.view.isHidden = true
+        add(chat, to: pages)
+        place(chat.view, in: view.bounds)
+        chat.setSafeTop(view.safeAreaInsets.top)
+        chat.setCovered(covered)
+        chat.messageBox = { [weak self] spoken in
+            guard let self else { return nil }
+            // Where the last line in the message box starts, at its lower edge. What was said starts at the box's own edge.
+            return CGPoint(x: spoken ? 12 + 20 : 12 + 6 + 46 + 6, y: self.dockSpace.frame.maxY - 6 - 11)
+        }
+        return chat
+    }
+
+    private func page(_ id: String?) -> UIView? { id.flatMap { chats[$0]?.view } }
+
+    private func shift(_ page: UIView, _ x: CGFloat) { page.transform = CGAffineTransform(translationX: x, y: 0) }
+
+    /// Moves pages to their places, from wherever they are, at the speed the finger left them.
+    private func move(_ places: [(UIView, CGFloat)], over time: TimeInterval, speed: CGFloat = 0, then: @escaping () -> Void) {
+        whenMoved = then
+        guard !Motion.isCalm, let first = places.first else {
+            places.forEach { shift($0.0, $0.1) }
+            finishMoving()
+            return
+        }
+        let left = first.1 - first.0.transform.tx
+        let spring = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: abs(left) > 1 ? max(-30, min(30, speed / left)) : 0, dy: 0))
+        let movement = UIViewPropertyAnimator(duration: time, timingParameters: spring)
+        movement.isUserInteractionEnabled = true
+        movement.addAnimations {
+            places.forEach { self.shift($0.0, $0.1) }
+            self.setNeedsStatusBarAppearanceUpdate()
+        }
+        movement.addCompletion { [weak self] _ in self?.finishMoving() }
+        self.movement = movement
+        movement.startAnimation()
+    }
+
+    private func finishMoving() {
+        movement = nil
+        let done = whenMoved
+        whenMoved = nil
+        done?()
+        setNeedsStatusBarAppearanceUpdate()
+    }
+
+    /// Something new begins while pages still move: they are where they were going.
+    private func settle() {
+        guard let movement else { return }
+        movement.stopAnimation(false)
+        movement.finishAnimation(at: .end)
+    }
+
+    /// Only what can be seen is drawn, and only that is there for VoiceOver.
+    private func hideTheRest() {
+        guard pull == nil, movement == nil else { return }
+        home.view.isHidden = model.current != nil
+        for (id, chat) in chats {
+            chat.view.isHidden = id != model.current
+            if chat.view.isHidden { chat.view.transform = .identity }
+        }
+        shift(home.view, model.current == nil ? 0 : Swipe.under(share: 0, width: width))
+        UIAccessibility.post(notification: .screenChanged, argument: page(model.current) ?? home.view)
+    }
+
+    private func go(to id: String?, speed: CGFloat = 0, pulled: Bool = false) {
+        if !pulled { settle() }
+        let was = model.current
+        guard was != id else { return }
+        let old = page(was)
+        if let id, let conversation = model.conversation(id) {
+            let chat = self.chat(conversation)
+            chat.view.isHidden = false
+            Motion.with(Motion.panel) { model.went(to: id) }
+            chat.setCovered(covered)
+            chat.view.layoutIfNeeded()
+            chat.willShow(enters: was == nil)
+            if let old {
+                let ahead: CGFloat = position(id) > position(was) ? 1 : -1
+                if !pulled { shift(chat.view, ahead * width) }
+                move([(chat.view, 0), (old, -ahead * width)], over: 0.32, speed: speed) { [weak self] in self?.hideTheRest() }
+            } else {
+                pages.bringSubviewToFront(chat.view)
+                home.view.isHidden = false
+                shift(chat.view, width)
+                move([(chat.view, 0), (home.view, Swipe.under(share: 0, width: width))], over: 0.36) { [weak self] in self?.hideTheRest() }
+            }
+        } else {
+            view.endEditing(true)
+            Motion.with(Motion.panel) { model.went(to: nil) }
+            home.view.isHidden = false
+            guard let old else { return }
+            move([(old, width), (home.view, 0)], over: 0.32, speed: speed) { [weak self] in self?.hideTheRest() }
+        }
+    }
+
+    private func position(_ id: String?) -> Int { model.conversations.firstIndex { $0.id == id } ?? -1 }
+
+    // MARK: Swipes
+
+    @objc private func pulledBack(_ pan: UIPanGestureRecognizer) {
+        let moved = pan.translation(in: view).x
+        switch pan.state {
+        case .began:
+            // Caught on its way in, the page stays under the finger where it is.
+            if let movement {
+                movement.stopAnimation(true)
+                self.movement = nil
+                whenMoved = nil
+            }
+            if let settings {
+                pull = .back(top: settings.view, under: pages, from: settings.view.transform.tx)
+                pages.isHidden = false
+                dockSpace.isHidden = false
+            } else if let top = page(model.current) {
+                home.view.isHidden = false
+                pull = .back(top: top, under: home.view, from: top.transform.tx)
+            }
+            pan.setTranslation(.zero, in: view)
+        case .changed:
+            guard case .back(let top, let under, let from) = pull else { return }
+            let x = max(0, from + moved)
+            shift(top, x)
+            shift(under, Swipe.under(share: x / width, width: width))
+            if (x > Self.clock) != clockIsFree {
+                clockIsFree.toggle()
+                setNeedsStatusBarAppearanceUpdate()
+            }
+        case .ended:
+            endBack(finishes: Swipe.finishes(distance: page(pull), speed: pan.velocity(in: view).x, width: width), speed: pan.velocity(in: view).x)
+        case .cancelled, .failed:
+            // Taken away by a call or the system: it goes back to where it was.
+            endBack(finishes: false, speed: 0)
+        default: break
+        }
+    }
+
+    private func page(_ pull: Pull?) -> CGFloat {
+        if case .back(let top, _, _) = pull { top.transform.tx } else { 0 }
+    }
+
+    private func endBack(finishes: Bool, speed: CGFloat) {
+        guard case .back(let top, let under, _) = pull else { return }
+        pull = nil
+        clockIsFree = false
+        if finishes {
+            if settings != nil { leaveSettings(speed: speed) } else { go(to: nil, speed: speed, pulled: true) }
+        } else {
+            move([(top, 0), (under, Swipe.under(share: 0, width: width))], over: 0.25, speed: speed) { [weak self] in
+                guard let self else { return }
+                if self.settings == nil { self.hideTheRest() } else { self.pages.isHidden = true; self.dockSpace.isHidden = true }
+            }
+        }
+    }
+
+    @objc private func pulledAside(_ pan: UIPanGestureRecognizer) {
+        guard let current = model.current, let top = page(current) else { return }
+        let moved = pan.translation(in: view).x
+        let next = model.neighbor(moved < 0 ? 1 : -1)
+        switch pan.state {
+        case .began:
+            settle()
+            pan.setTranslation(.zero, in: view)
+            pull = .side(0)
+        case .changed:
+            guard case .side = pull else { return }
+            let x = next == nil ? Swipe.resisted(moved) : moved
+            pull = .side(x)
+            shift(top, x)
+            for (id, chat) in chats where id != current && id != next { chat.view.isHidden = true }
+            if let next, let conversation = model.conversation(next) {
+                let page = self.chat(conversation)
+                if page.view.isHidden {
+                    page.view.isHidden = false
+                    // What came in while nobody looked is there before the page is.
+                    page.willShow(enters: false)
+                }
+                page.setCovered(covered)
+                shift(page.view, x + (moved < 0 ? width : -width))
+            }
+        case .ended, .cancelled, .failed:
+            guard case .side(let x) = pull else { return }
+            pull = nil
+            let speed = pan.velocity(in: view).x, side: CGFloat = x < 0 ? -1 : 1
+            if pan.state == .ended, let next, Swipe.finishes(distance: abs(x), speed: speed * side, width: width) {
+                go(to: next, speed: speed, pulled: true)
+            } else {
+                var places = [(top, CGFloat(0))]
+                if let page = page(next) { places.append((page, x < 0 ? width : -width)) }
+                move(places, over: 0.25, speed: pan.state == .ended ? speed : 0) { [weak self] in self?.hideTheRest() }
+            }
+        default: break
+        }
+    }
+
+    // MARK: Settings
+
+    private func leaveSettings(speed: CGFloat = 0) {
+        guard let settings else { return }
+        pages.isHidden = false
+        move([(settings.view, width), (pages, 0)], over: 0.28, speed: speed) { [weak self] in
+            settings.willMove(toParent: nil)
+            settings.view.removeFromSuperview()
+            settings.removeFromParent()
+            self?.settings = nil
+            self?.dockSpace.isHidden = false
+            self?.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
+    /// How far a chat has to be pulled aside until the clock stands on what is under it.
+    private static let clock: CGFloat = 70
+    private var clockIsFree = false
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        if settings == nil, !clockIsFree, let open = model.openConversation { return open.bot.color.takesDarkWords ? .darkContent : .lightContent }
+        return .default
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        if settings != nil { closeSettings() } else if model.current != nil { model.open(nil) } else { return false }
+        return true
+    }
+}
+
+extension RootController: Stage {
+    func open(_ conversation: String?) { go(to: conversation) }
+
+    func openSettings() {
+        settle()
+        guard settings == nil else { return }
+        let settings = UIHostingController(rootView: SettingsView(model: model) { [weak self] in self?.closeSettings() })
+        self.settings = settings
+        add(settings, to: view)
+        settings.view.backgroundColor = Look.page
+        place(settings.view, in: view.bounds)
+        settings.view.layoutIfNeeded()
+        shift(settings.view, width)
+        move([(settings.view, 0), (pages, Swipe.under(share: 0, width: width))], over: 0.34) { [weak self] in
+            self?.pages.isHidden = true
+            self?.dockSpace.isHidden = true
+            UIAccessibility.post(notification: .screenChanged, argument: settings.view)
+        }
+    }
+
+    func closeSettings() {
+        settle()
+        dockSpace.isHidden = false
+        leaveSettings()
+    }
+
+    func dockChanged() {
+        guard let current = model.current, let chat = chats[current] else { return }
+        // Not while the page is still on its way: it has its place already.
+        if movement != nil {
+            chat.setCovered(covered)
+        } else {
+            Motion.animate(0.3) { chat.setCovered(self.covered) }
+        }
+    }
+
+    func buzz(strong: Bool) {
+        (strong ? strongTick : lightTick).impactOccurred()
+        strongTick.prepare()
+    }
+}
+
+extension RootController: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+        // A page can't leave under a finger that is talking.
+        if model.dictation?.phase == .held { return false }
+        let speed = pan.velocity(in: view)
+        guard abs(speed.x) > abs(speed.y) else { return false }
+        if pan === sidePan {
+            let y = pan.location(in: dockSpace).y
+            return model.current != nil && !model.isWriting && !model.choosing && model.dictation == nil && y > dockSpace.bounds.height - model.composerHeight
+        }
+        guard speed.x > 0, settings != nil || model.current != nil else { return false }
+        let at = pan.location(in: view)
+        return settings != nil || !dockTakes(view.convert(at, to: dockSpace)) && !scrollsLeft(at)
+    }
+
+    /// A wide table or a line of code scrolls first.
+    private func scrollsLeft(_ point: CGPoint) -> Bool {
+        var under = view.hitTest(point, with: nil)
+        while let view = under {
+            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1, scroll.contentOffset.x > 0 { return true }
+            under = view.superview
+        }
+        return false
+    }
+
+    /// Scrolling waits until it is clear that the finger doesn't go sideways. Both decide after the same few points.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        recognizer === backPan && other is UIPanGestureRecognizer && other.view is UIScrollView
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        recognizer === touches || other === touches
+    }
+}
+
+/// Hosted screens get the safe area from the model, so that a page doesn't change its layout while it moves.
+@MainActor private protocol FreeOfSafeArea { func leaveSafeAreaToModel() }
+extension UIHostingController: FreeOfSafeArea {
+    fileprivate func leaveSafeAreaToModel() { safeAreaRegions = [] }
+}
+
+/// Sees when another finger comes down. It never takes a touch from anyone.
+private final class TouchWatcher: UIGestureRecognizer {
+    var second: () -> Void = {}
+    var counted: (Int) -> Void = { _ in }
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        let down = self.down(event)
+        counted(down)
+        if down > 1 { second() }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { endIfLast(event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { endIfLast(event) }
+
+    private func down(_ event: UIEvent) -> Int {
+        event.allTouches?.count { $0.phase != .ended && $0.phase != .cancelled } ?? 0
+    }
+
+    private func endIfLast(_ event: UIEvent) {
+        let down = self.down(event)
+        counted(down)
+        if down == 0 { state = .failed }
+    }
+
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+}

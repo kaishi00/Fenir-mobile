@@ -22,6 +22,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1" # iPhone. The iPad isn't designed yet.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Support/Info.plist # adds to the generated one
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO # only what iOS has. Look again when notifications are encrypted.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -35,11 +36,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.milim.fenir.tests
         GENERATE_INFOPLIST_FILE: YES
+  FenirUITests: # a finger on the real app, with pictures of what it shows
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [FenirUITests]
+    dependencies:
+      - target: Fenir
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.milim.fenir.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Fenir:
     build:
       targets:
         Fenir: all
         FenirTests: [test]
+        FenirUITests: [test]
     test:
-      targets: [FenirTests]
+      targets: [FenirTests, FenirUITests]

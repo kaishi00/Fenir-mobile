@@ -1,0 +1,76 @@
+import Observation
+import SwiftUI
+
+@MainActor @Observable final class ChatHeaderState {
+    /// Someone reads back, so the face makes room.
+    var tucked = false
+    /// The chat has come in, so the face is in its place.
+    var arrived = true
+    /// Counts the messages that landed. The face takes note of each.
+    var landed = 0
+}
+
+/// The bot's place: one slim row in its color, with its face over the lower edge.
+struct ChatHeader: View {
+    static let row: CGFloat = 46
+    static let overhang: CGFloat = 26
+
+    let conversation: Conversation
+    let state: ChatHeaderState
+    let safeTop: CGFloat
+    let goHome: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let bot = conversation.bot
+        ZStack(alignment: .topLeading) {
+            // Words are gone before they reach the middle of the face. With the face tucked in, only the edge is soft.
+            LinearGradient(stops: [.init(color: .page, location: 0.66), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 32 + (state.tucked ? 10 : Self.overhang + 16))
+                .offset(y: safeTop + Self.row - 32)
+                .animation(.easeOut(duration: 0.28), value: state.tucked)
+                .allowsHitTesting(false)
+            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 30, topTrailingRadius: 0)
+                .fill(bot.color.color)
+                .frame(height: safeTop + Self.row)
+            HStack(spacing: 2) {
+                Button(action: goHome) {
+                    Image(systemName: "house").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(Press())
+                .accessibilityLabel("Home")
+                Color.clear.frame(width: 76, height: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(bot.name).font(.fenir(.display, 21)).tracking(-0.2)
+                    HStack(spacing: 6) {
+                        Sign(activity: conversation.activity, size: 14, tint: bot.color.words)
+                        Text(conversation.activity.words(role: bot.role)).font(.fenir(.medium, 13.5))
+                            .id(conversation.activity.words(role: bot.role))
+                            // One word leaves before the next one comes, or they stand on each other.
+                            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.08))))
+                    }
+                    .animation(.easeOut(duration: 0.2), value: conversation.activity)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(height: 44)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 16)
+            }
+            .foregroundStyle(bot.color.words)
+            .padding(.leading, 8)
+            .padding(.top, safeTop - 4)
+            Avatar(bot: bot, size: 70, activity: conversation.activity, awake: true)
+                .background { Cut().fill(Color.page).padding(state.tucked ? 0 : -4) }
+                .scaleEffect(state.tucked ? 0.6 : state.arrived ? 1 : 0.6, anchor: .top)
+                .offset(x: 54, y: safeTop - 2 + (state.tucked ? -1 : state.arrived ? 0 : -22))
+                .animation(.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.28), value: state.tucked)
+                .phaseAnimator([0.0, 6.0, 0.0], trigger: state.landed) { view, dip in
+                    view.offset(y: calm ? 0 : dip)
+                } animation: { dip in dip > 0 ? .easeOut(duration: 0.14) : .easeInOut(duration: 0.22) }
+                .allowsHitTesting(false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}

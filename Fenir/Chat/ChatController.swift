@@ -1,0 +1,541 @@
+import SwiftUI
+import UIKit
+
+/// Lets touches through everywhere except where its views are.
+final class PassingView: UIView {
+    var takes: (CGPoint) -> Bool = { _ in false }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { takes(point) }
+}
+
+/// A bot's place: its header and one conversation.
+///
+/// The transcript has one owner for where it is scrolled to, this class. While someone is at the end,
+/// it follows what comes in. While someone reads further up, nothing moves under their eyes.
+final class ChatController: UIViewController {
+    let conversation: Conversation
+    let headerState = ChatHeaderState()
+    private let goHome: () -> Void
+
+    private let layout = TranscriptLayout()
+    private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    private let headerSpace = PassingView()
+    private lazy var newer = UIButton(type: .system)
+
+    private var rows: [TranscriptRow] = []
+    private var heights: [String: CGFloat] = [:]
+    private var measuredWidth: CGFloat = 0
+    /// How much of the bottom the message box and the keyboard cover.
+    private var covered: CGFloat = 0
+    private var follows = true
+    private var ticker: CADisplayLink?
+    private var lastTick: CFTimeInterval = 0
+    private var glide = Glide()
+    private var flight: Flight?
+    /// The answer that still holds the place its face had. It goes with the next message.
+    private var roomy: Int?
+    /// Where a face was that has just been interrupted.
+    private var leftFace: (place: CGPoint, at: CFTimeInterval)?
+    /// Something came in while nobody looked. It is simply there when the chat opens.
+    private var isStale = false
+
+    /// Rows are kept alive this far above the screen, so that none vanishes while the talk moves up.
+    private let beyond: CGFloat = 300
+
+    /// Where the words in the message box start, on screen. A sent message leaves from there.
+    var messageBox: (_ spoken: Bool) -> CGPoint? = { _ in nil }
+
+    init(conversation: Conversation, goHome: @escaping () -> Void) {
+        self.conversation = conversation
+        self.goHome = goHome
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Look.page
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowOpacity = 0.4
+        view.layer.shadowRadius = 24
+        view.layer.shadowOffset = CGSize(width: -10, height: 0)
+
+        list.backgroundColor = .clear
+        list.contentInsetAdjustmentBehavior = .never
+        list.alwaysBounceVertical = true
+        list.keyboardDismissMode = .interactive
+        list.delaysContentTouches = false
+        list.dataSource = self
+        list.delegate = self
+        list.accessibilityIdentifier = "transcript"
+        list.register(LineCell.self, forCellWithReuseIdentifier: LineCell.name)
+        list.register(MineCell.self, forCellWithReuseIdentifier: MineCell.name)
+        list.register(AnswerCell.self, forCellWithReuseIdentifier: AnswerCell.name)
+        list.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "card")
+        view.addSubview(list)
+
+        view.addSubview(headerSpace)
+
+        var look = UIButton.Configuration.filled()
+        look.title = "New message"
+        look.image = UIImage(systemName: "arrow.down")
+        look.imagePadding = 6
+        look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
+        look.baseBackgroundColor = conversation.bot.color.ui
+        look.baseForegroundColor = conversation.bot.color.uiWords
+        look.cornerStyle = .capsule
+        newer.configuration = look
+        newer.alpha = 0
+        newer.addAction(UIAction { [weak self] _ in self?.goToEnd() }, for: .touchUpInside)
+        view.addSubview(newer)
+
+        conversation.changed = { [weak self] in self?.apply($0) }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _: UITraitCollection) in
+            self.measuredWidth = 0
+            self.view.setNeedsLayout()
+        }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
+            self.list.reloadData()
+        }
+    }
+
+    private var safeTop: CGFloat = -1
+    func setSafeTop(_ top: CGFloat) {
+        loadViewIfNeeded()
+        guard top != safeTop else { return }
+        safeTop = top
+        children.forEach { $0.view.removeFromSuperview(); $0.removeFromParent() }
+        let header = UIHostingController(rootView: ChatHeader(conversation: conversation, state: headerState, safeTop: top, goHome: goHome))
+        header.safeAreaRegions = []
+        header.view.backgroundColor = .clear
+        addChild(header)
+        headerSpace.addSubview(header.view)
+        header.didMove(toParent: self)
+        headerSpace.takes = { $0.y < top + ChatHeader.row }
+        view.setNeedsLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size
+        guard size.width > 0 else { return }
+        view.layer.shadowPath = UIBezierPath(rect: view.bounds).cgPath
+        headerSpace.frame = CGRect(x: 0, y: 0, width: size.width, height: safeTop + ChatHeader.row + ChatHeader.overhang)
+        children.first?.view.frame = headerSpace.bounds
+        list.bounds.size = CGSize(width: size.width, height: size.height + beyond)
+        list.center = CGPoint(x: size.width / 2, y: (size.height - beyond) / 2)
+        if measuredWidth != size.width {
+            measuredWidth = size.width
+            heights = [:]
+            rebuild()
+            if follows { list.contentOffset.y = end }
+        }
+        placeNewer()
+    }
+
+    private func placeNewer() {
+        let size = newer.intrinsicContentSize
+        newer.bounds.size = CGSize(width: size.width, height: max(40, size.height))
+        newer.center = CGPoint(x: view.bounds.midX, y: view.bounds.height - covered - 26)
+    }
+
+    // MARK: Rows
+
+    private var text: TranscriptText { TranscriptText(traits: traitCollection) }
+    private var width: CGFloat { max(1, measuredWidth - layout.side * 2) }
+
+    private func rebuild() {
+        guard measuredWidth > 0 else { return }
+        var before: Date?
+        rows = conversation.messages.flatMap { message in
+            defer { before = message.at }
+            return TranscriptRow.rows(for: message, after: before)
+        }
+        layout.set(rows.map(height))
+        reload()
+    }
+
+    private func reload() {
+        UIView.performWithoutAnimation {
+            layout.invalidateLayout()
+            list.reloadData()
+            list.layoutIfNeeded()
+            setInsets()
+        }
+    }
+
+    private func height(of row: TranscriptRow) -> CGFloat {
+        if case .answer(let answer) = row.kind {
+            let above = AnswerCell.above(answer.workInShort.map(text.small))
+            if answer.state != .done || row.message == roomy {
+                return AnswerCell.height(words: answer.text.isEmpty ? 0 : above + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height)
+            }
+        }
+        let key = "\(row.id)-\(row.kindName)"
+        if let known = heights[key] { return known }
+        let height: CGFloat
+        switch row.kind {
+        case .time(let time): height = TranscriptText.size(text.small(time), width: width).height
+        case .mine(let said, let seconds):
+            height = text.bubble(said, width: width).height + (seconds == nil ? 0 : 4 + TranscriptText.size(text.small("Spoken"), width: width).height)
+        case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height
+        case .table, .gauge, .waiting, .decided:
+            let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
+            measure.safeAreaRegions = []
+            height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        }
+        heights[key] = height
+        return height
+    }
+
+    // MARK: Where it is scrolled to
+
+    private var top: CGFloat { beyond + max(0, safeTop) + ChatHeader.row + ChatHeader.overhang + 16 }
+    private var end: CGFloat { max(-list.contentInset.top, layout.height + list.contentInset.bottom - list.bounds.height) }
+    private var isAtEnd: Bool { list.contentOffset.y >= end - 60 }
+
+    /// A short talk stands at the bottom, right over the message box.
+    private func setInsets() {
+        let bottom = covered + 18
+        let insets = UIEdgeInsets(top: max(top, list.bounds.height - bottom - layout.height), left: 0, bottom: bottom, right: 0)
+        guard insets != list.contentInset else { return }
+        let offset = list.contentOffset
+        list.contentInset = insets
+        list.verticalScrollIndicatorInsets = UIEdgeInsets(top: top - 16, left: 0, bottom: covered, right: 0)
+        list.contentOffset = offset
+    }
+
+    /// The message box or the keyboard grew or shrank. What is on screen stays right above it.
+    func setCovered(_ height: CGFloat) {
+        guard abs(height - covered) > 0.5 else { return }
+        let more = height - covered, wasAtEnd = follows
+        covered = height
+        guard isViewLoaded, measuredWidth > 0 else { return }
+        setInsets()
+        placeNewer()
+        // A finger that pulls the keyboard down already moves the talk itself.
+        if list.isTracking { return }
+        list.contentOffset.y = wasAtEnd ? end : min(end, max(-list.contentInset.top, list.contentOffset.y + more))
+    }
+
+    private func goToEnd() {
+        follows = true
+        showNewer(false)
+        glideToEnd(from: list.contentOffset.y)
+    }
+
+    /// The talk is at its end at once, and glides there from where it was on screen.
+    private func glideToEnd(from offset: CGFloat) {
+        let end = self.end
+        list.contentOffset.y = end
+        guard isSeen, !Motion.isCalm else {
+            stopGliding()
+            return
+        }
+        // Only what is near can be seen moving.
+        glide.add(max(-beyond, min(view.bounds.height, end - offset)))
+        list.transform = CGAffineTransform(translationX: 0, y: glide.left)
+        startTicking()
+    }
+
+    private func stopGliding() {
+        glide.stop()
+        list.transform = .identity
+    }
+
+    private var isSeen: Bool { view.window != nil && !view.isHidden }
+
+    private func showNewer(_ shows: Bool) {
+        guard (newer.alpha > 0) != shows else { return }
+        newer.transform = CGAffineTransform(translationX: 0, y: shows ? 12 : 0)
+        Motion.animate(0.22) {
+            self.newer.alpha = shows ? 1 : 0
+            self.newer.transform = CGAffineTransform(translationX: 0, y: shows ? 0 : 12)
+        }
+    }
+
+    // MARK: What comes in
+
+    private func apply(_ change: Conversation.Change) {
+        guard measuredWidth > 0 else { return }
+        guard isSeen else {
+            isStale = true
+            return
+        }
+        switch change {
+        case .began(let answer, let mine): begin(answer: answer, mine: mine)
+        case .worked(let id): work(id)
+        case .wrote(let id): write(id)
+        case .finished(let id): finish(id)
+        case .replaced:
+            let offset = end - list.contentOffset.y
+            rebuild()
+            list.contentOffset.y = end - offset
+            if !Motion.isCalm { UIView.transition(with: list, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) {} }
+        }
+    }
+
+    private func begin(answer: Int, mine: Int?) {
+        let start = list.contentOffset.y
+        roomy = nil
+        let added = conversation.messages.filter { $0.id == answer || $0.id == mine }
+        var before = rows.last?.at
+        for message in added {
+            rows += TranscriptRow.rows(for: message, after: before)
+            before = message.at
+        }
+        layout.set(rows.map(height))
+        reload()
+
+        // Someone who sends wants to see it. An answer by itself doesn't take a reader away from what they read.
+        guard mine != nil || follows else {
+            showNewer(true)
+            return
+        }
+        follows = true
+        showNewer(false)
+        glideToEnd(from: start)
+        list.layoutIfNeeded()
+        guard isSeen, !Motion.isCalm else { return }
+
+        let now = CACurrentMediaTime()
+        if let mine, let at = rows.lastIndex(where: { $0.message == mine && $0.isMine }), let cell = cell(at) as? MineCell, let start = messageBox(rows[at].isSpoken) {
+            if let flight, let row = rows.lastIndex(where: { $0.message == flight.message && $0.isMine }) { (self.cell(row) as? MineCell)?.land() }
+            flight = Flight(message: mine, start: start, began: now)
+            cell.leave()
+            fly(at: now)
+        }
+        for (at, row) in rows.enumerated().suffix(3) {
+            guard case .time = row.kind, row.message == mine, let line = cell(at) else { continue }
+            line.contentView.alpha = 0
+            UIView.animate(withDuration: 0.26, delay: 0.18) { line.contentView.alpha = 1 }
+        }
+        let place = leftFace.flatMap { now - $0.at < 0.1 ? $0.place : nil }
+        leftFace = nil
+        (cell(rows.count - 1) as? AnswerCell)?.enter(from: place)
+    }
+
+    private func cell(_ row: Int) -> UICollectionViewCell? { list.cellForItem(at: IndexPath(item: row, section: 0)) }
+
+    /// Returns whether the message is still on its way.
+    @discardableResult private func fly(at now: CFTimeInterval) -> Bool {
+        guard let flight else { return false }
+        guard let row = rows.lastIndex(where: { $0.message == flight.message && $0.isMine }), let cell = cell(row) as? MineCell, flight.share(at: now) < 1 else {
+            if let row = rows.lastIndex(where: { $0.message == flight.message && $0.isMine }) { (self.cell(row) as? MineCell)?.land() }
+            self.flight = nil
+            headerState.landed += 1
+            return false
+        }
+        // Where the last line of its words belongs, wherever the page is now.
+        let bubble = cell.bubble, inset = text.bubbleInsets
+        let goal = cell.contentView.convert(CGPoint(x: bubble.center.x - bubble.bounds.width / 2 + inset.left, y: bubble.center.y + bubble.bounds.height / 2 - inset.bottom), to: view)
+        let left = flight.left(to: goal, at: now)
+        bubble.transform = CGAffineTransform(translationX: left.x, y: left.y)
+        return true
+    }
+
+    private func row(of answer: Int) -> Int? {
+        rows.lastIndex { row in
+            if case .answer = row.kind { return row.message == answer }
+            return false
+        }
+    }
+
+    private func current(_ id: Int) -> Answer? {
+        guard case .answer(let answer) = conversation.messages.last(where: { $0.id == id })?.kind else { return nil }
+        return answer
+    }
+
+    private func work(_ id: Int) {
+        guard let at = row(of: id), let answer = current(id) else { return }
+        rows[at].kind = .answer(answer)
+        (cell(at) as? AnswerCell)?.work(on: answer)
+    }
+
+    private func write(_ id: Int) {
+        guard let at = row(of: id), let answer = current(id) else { return }
+        let start = list.contentOffset.y
+        rows[at].kind = .answer(answer)
+        resize(at)
+        (cell(at) as? AnswerCell)?.write(answer, text: text)
+        if follows { glideToEnd(from: start) } else { showNewer(true) }
+        startTicking()
+    }
+
+    private func finish(_ id: Int) {
+        if isSeen { roomy = id }
+        if let at = row(of: id), let cell = cell(at) as? AnswerCell, let place = cell.facePlace { leftFace = (place, CACurrentMediaTime()) }
+        write(id)
+        if conversation.isOpen, let answer = current(id) {
+            UIAccessibility.post(notification: .announcement, argument: "\(conversation.bot.name): \(answer.text)")
+        }
+    }
+
+    private func resize(_ at: Int) {
+        let height = self.height(of: rows[at])
+        guard abs(height - layout.heights[at]) > 0.5 else { return }
+        layout.set(height, at: at)
+        UIView.performWithoutAnimation {
+            let offset = list.contentOffset
+            layout.invalidateLayout()
+            list.layoutIfNeeded()
+            setInsets()
+            list.contentOffset = offset
+        }
+    }
+
+    /// The one clock for everything here that moves with each picture.
+    private func startTicking() {
+        guard ticker == nil, isSeen else { return }
+        lastTick = CACurrentMediaTime()
+        let link = CADisplayLink(target: Ticker { [weak self] in self?.tick() ?? false }, selector: #selector(Ticker.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        ticker = link
+    }
+
+    /// Returns whether there is more to do.
+    private func tick() -> Bool {
+        let now = CACurrentMediaTime(), passed = min(0.05, now - lastTick)
+        lastTick = now
+        var more = glide.go(for: passed)
+        list.transform = CGAffineTransform(translationX: 0, y: glide.left)
+        if fly(at: now) { more = true }
+        for case let cell as AnswerCell in list.visibleCells where cell.tick(at: now, passed: passed) { more = true }
+        if !more { ticker = nil }
+        return more
+    }
+
+    /// Shown again, after it was away.
+    func willShow(enters: Bool) {
+        if isStale {
+            isStale = false
+            roomy = nil
+            rebuild()
+        }
+        stopGliding()
+        if follows { list.contentOffset.y = end }
+        guard enters, !Motion.isCalm else { return }
+        headerState.arrived = false
+        DispatchQueue.main.async {
+            withAnimation(Motion.bounce.delay(0.13)) { self.headerState.arrived = true }
+        }
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        goHome()
+        return true
+    }
+}
+
+/// A display link keeps its target alive. This one lets go of itself.
+@MainActor private final class Ticker: NSObject {
+    private let work: () -> Bool
+    init(_ work: @escaping () -> Bool) { self.work = work }
+    @objc func tick(_ link: CADisplayLink) { if !work() { link.invalidate() } }
+}
+
+private extension TranscriptRow {
+    var isMine: Bool { if case .mine = kind { true } else { false } }
+    var isSpoken: Bool { if case .mine(_, let seconds) = kind { seconds != nil } else { false } }
+    var kindName: String {
+        switch kind {
+        case .time: "time"
+        case .mine: "mine"
+        case .answer(let answer): "answer\(answer.text.count)"
+        case .table: "table"
+        case .gauge: "gauge"
+        case .waiting: "waiting"
+        case .decided: "decided"
+        }
+    }
+}
+
+extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { rows.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let row = rows[indexPath.item], bot = conversation.bot
+        func cell<Cell: UICollectionViewCell>(_ name: String, _ kind: Cell.Type) -> Cell {
+            guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: name, for: indexPath) as? Cell else { fatalError("\(name) is registered as \(kind)") }
+            return cell
+        }
+        switch row.kind {
+        case .time(let time):
+            let line = cell(LineCell.name, LineCell.self)
+            line.show(text.small(time))
+            return line
+        case .mine(let said, let seconds):
+            let mine = cell(MineCell.name, MineCell.self)
+            mine.show(said, spokenSeconds: seconds, bot: bot, text: text, width: width)
+            return mine
+        case .answer(let answer):
+            let words = cell(AnswerCell.name, AnswerCell.self)
+            words.show(answer, bot: bot, text: text)
+            return words
+        case .table, .gauge, .waiting, .decided:
+            let card = cell("card", UICollectionViewCell.self)
+            card.contentConfiguration = UIHostingConfiguration {
+                RowCard(kind: row.kind, bot: bot) { [weak self] in self?.conversation.decide($0, $1, allows: $2) }
+            }.margins(.all, 0)
+            return card
+        }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // The face makes room as soon as someone reads back.
+        let back = end - list.contentOffset.y > 60 && layout.height > list.bounds.height - beyond
+        if headerState.tucked != back { headerState.tucked = back }
+        if list.isTracking || list.isDecelerating {
+            follows = isAtEnd
+            if follows { showNewer(false) }
+        }
+    }
+
+    /// A finger takes the talk where it is on screen, also in the middle of a glide.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard glide.left != 0 else { return }
+        list.contentOffset.y -= glide.left
+        stopGliding()
+    }
+
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        follows = false
+        return true
+    }
+
+    /// Every message has its exact time, and what can be done with it, when it is held.
+    func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
+        guard let at = indexPaths.first?.item else { return nil }
+        let row = rows[at], words: String
+        switch row.kind {
+        case .mine(let said, _): words = said
+        case .answer(let answer) where answer.state == .done: words = answer.text
+        default: return nil
+        }
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            UIMenu(title: TranscriptRow.time(row.at), children: [
+                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
+            ])
+        })
+    }
+
+    private func preview(at indexPath: IndexPath) -> UITargetedPreview? {
+        guard let cell = list.cellForItem(at: indexPath) else { return nil }
+        let look = UIPreviewParameters()
+        look.backgroundColor = .clear
+        if let mine = cell as? MineCell {
+            look.visiblePath = UIBezierPath(roundedRect: mine.bubble.bounds, cornerRadius: 20)
+            return UITargetedPreview(view: mine.bubble, parameters: look)
+        }
+        return UITargetedPreview(view: cell.contentView, parameters: look)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, contextMenuConfiguration configuration: UIContextMenuConfiguration, highlightPreviewForItemAt indexPath: IndexPath) -> UITargetedPreview? {
+        preview(at: indexPath)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, contextMenuConfiguration configuration: UIContextMenuConfiguration, dismissalPreviewForItemAt indexPath: IndexPath) -> UITargetedPreview? {
+        preview(at: indexPath)
+    }
+}

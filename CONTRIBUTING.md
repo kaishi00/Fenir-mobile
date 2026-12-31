@@ -27,9 +27,12 @@ server, its API and the web app are there.
 
 ## How it is built
 
-- **Native Swift and SwiftUI** (Eric, 2026-12-31), because the Lock Screen, the
+- **Native Swift** (Eric, 2026-12-31), because the Lock Screen, the
   Dynamic Island, widgets, calls and holding to talk are Apple's own features.
   An Android app would be its own native app.
+- **Screens are SwiftUI. What a finger moves, and the transcript, are UIKit.**
+  Pages that the system animates stay smooth while an answer comes in, and only
+  UIKit tells a finger that was lifted from one that was taken away.
 - **The Xcode project is made from `project.yml`** with `xcodegen generate` and
   isn't committed.
 - **No signing key, certificate, profile or password is ever committed.** This

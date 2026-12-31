@@ -1,0 +1,49 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import Fenir
+
+/// The real pages, with nobody touching them.
+@MainActor struct ScreenTests {
+    @Test func theFontsAreThere() {
+        for face in [Lettering.Face.display, .displayMedium, .text, .medium, .strong, .mono] {
+            #expect(UIFont(name: face.rawValue, size: 17) != nil, "\(face.rawValue)")
+        }
+    }
+
+    @Test func everyPictureGivesAColor() {
+        let colors = MadeUp.household(now: .now, quick: true).conversations.map(\.bot.color)
+        #expect(colors.count == 4)
+        for color in colors { #expect(color != .gray && color.takesDarkWords) }
+    }
+
+    /// Four hundred messages open at their end, and someone who reads back isn't moved by what comes in.
+    @Test func aReaderIsLeftInPeace() async throws {
+        let talk = MadeUp.household(now: .now, quick: true).conversations[0]
+        let chat = ChatController(conversation: talk) {}
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.rootViewController = chat
+        window.isHidden = false
+        chat.setSafeTop(59)
+        chat.setCovered(80)
+        window.layoutIfNeeded()
+        let list = try #require(chat.view.subviews.compactMap { $0 as? UICollectionView }.first)
+        #expect(list.numberOfItems(inSection: 0) > 400)
+        let end = list.contentSize.height + list.contentInset.bottom - list.bounds.height
+        #expect(abs(list.contentOffset.y - end) < 1)
+
+        _ = chat.scrollViewShouldScrollToTop(list) // the person went up
+        list.contentOffset.y = end - 3000
+        let approval = try #require(talk.waiting)
+        talk.decide(approval.id, "Run once")
+        let read = list.contentOffset.y
+        while talk.isAnswering { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(abs(list.contentOffset.y - read) < 1)
+
+        // Their own message takes them to the end.
+        talk.send("Thanks")
+        while talk.isAnswering { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .seconds(1))
+        #expect(abs(list.contentOffset.y - (list.contentSize.height + list.contentInset.bottom - list.bounds.height)) < 2)
+    }
+}
