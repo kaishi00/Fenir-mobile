@@ -7,6 +7,7 @@ struct SettingsView: View {
     let close: () -> Void
     @State private var scrolled: CGFloat = 0
     @State private var noteCount = 0
+    @State private var triesAway = false
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -36,7 +37,7 @@ struct SettingsView: View {
                 }
                 section("Household & connection")
                 row("People", "person.2", value: "2")
-                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: "Automatic", line: true)
+                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: "Automatic", line: true, go: { triesAway = true }) { EmptyView() }
                 Color.clear.frame(height: 80)
             }
             .padding(.horizontal, 24)
@@ -48,6 +49,7 @@ struct SettingsView: View {
         .background(Color.page)
         .modifier(NotInThisTest(taps: noteCount))
         .accessibilityAction(.escape, close)
+        .sheet(isPresented: $triesAway) { AwayTrialView() }
     }
 
     private func header(_ fold: SettingsFold) -> some View {
@@ -105,8 +107,8 @@ struct SettingsView: View {
         row(title, sign, value: value, line: line) { EmptyView() }
     }
 
-    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, @ViewBuilder picture: @escaping () -> some View) -> some View {
-        ListRow(title: title, sign: sign, value: value, line: line, press: { noteCount += 1 }, picture: picture)
+    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: @escaping () -> some View) -> some View {
+        ListRow(title: title, sign: sign, value: value, line: line, press: { if let go { go() } else { noteCount += 1 } }, picture: picture)
     }
 
     private var broken: some View {

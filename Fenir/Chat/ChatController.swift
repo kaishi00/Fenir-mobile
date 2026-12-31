@@ -29,6 +29,8 @@ final class ChatController: UIViewController {
     /// How much of the bottom the message box and the keyboard cover.
     private var covered: CGFloat = 0
     private var follows = true
+    /// The way down was tapped, and the list is still on its way.
+    private var goesToEnd = false
     private var ticker: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
     private var glide = Glide()
@@ -173,7 +175,7 @@ final class ChatController: UIViewController {
         let below = end - list.contentOffset.y, above = list.contentOffset.y + list.contentInset.top
         let far = view.bounds.height / 2
         // Not beside "New message", which goes there too, and not while it is already on its way.
-        show(toEnd, below > far && !follows && newer.alpha == 0)
+        show(toEnd, below > far && !goesToEnd && newer.alpha == 0)
         show(toTop, below > far && above > far)
     }
 
@@ -268,11 +270,15 @@ final class ChatController: UIViewController {
 
     private func goToEnd() {
         follows = true
+        goesToEnd = true
         showNewer(false)
         jump(to: end)
+        // Without an animation, or with no way to go, nobody says that it has arrived.
+        if Motion.isCalm || abs(end - list.contentOffset.y) < 1 { goesToEnd = false }
     }
 
     private func goToTop() {
+        goesToEnd = false
         follows = false
         jump(to: -list.contentInset.top)
     }
@@ -556,8 +562,14 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         }
     }
 
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        goesToEnd = false
+        showJumps()
+    }
+
     /// A finger takes the talk where it is on screen, also in the middle of a glide.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        goesToEnd = false
         guard glide.left != 0 else { return }
         list.contentOffset.y -= glide.left
         stopGliding()
