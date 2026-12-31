@@ -280,6 +280,10 @@ final class RootController: UIViewController {
             let x = max(0, from + moved)
             shift(top, x)
             shift(under, Swipe.under(share: x / width, width: width))
+            if (x > Self.clock) != clockIsFree {
+                clockIsFree.toggle()
+                setNeedsStatusBarAppearanceUpdate()
+            }
         case .ended:
             endBack(finishes: Swipe.finishes(distance: page(pull), speed: pan.velocity(in: view).x, width: width), speed: pan.velocity(in: view).x)
         case .cancelled, .failed:
@@ -296,6 +300,7 @@ final class RootController: UIViewController {
     private func endBack(finishes: Bool, speed: CGFloat) {
         guard case .back(let top, let under, _) = pull else { return }
         pull = nil
+        clockIsFree = false
         if finishes {
             if settings != nil { leaveSettings(speed: speed) } else { go(to: nil, speed: speed, pulled: true) }
         } else {
@@ -320,7 +325,7 @@ final class RootController: UIViewController {
             let x = next == nil ? Swipe.resisted(moved) : moved
             pull = .side(x)
             shift(top, x)
-            for (id, chat) in chats where id != current { chat.view.isHidden = id != next }
+            for (id, chat) in chats where id != current && id != next { chat.view.isHidden = true }
             if let next, let conversation = model.conversation(next) {
                 let page = self.chat(conversation)
                 if page.view.isHidden {
@@ -361,8 +366,12 @@ final class RootController: UIViewController {
         }
     }
 
+    /// How far a chat has to be pulled aside until the clock stands on what is under it.
+    private static let clock: CGFloat = 70
+    private var clockIsFree = false
+
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        if settings == nil, let open = model.openConversation { return open.bot.color.takesDarkWords ? .darkContent : .lightContent }
+        if settings == nil, !clockIsFree, let open = model.openConversation { return open.bot.color.takesDarkWords ? .darkContent : .lightContent }
         return .default
     }
 

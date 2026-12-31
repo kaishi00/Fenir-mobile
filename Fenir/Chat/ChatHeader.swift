@@ -24,10 +24,11 @@ struct ChatHeader: View {
     var body: some View {
         let bot = conversation.bot
         ZStack(alignment: .topLeading) {
-            // Words fade out before they reach the face.
-            LinearGradient(colors: [.page, .page.opacity(0)], startPoint: .init(x: 0.5, y: 0.4), endPoint: .bottom)
-                .frame(height: 32 + Self.overhang)
+            // Words are gone before they reach the middle of the face. With the face tucked in, only the edge is soft.
+            LinearGradient(stops: [.init(color: .page, location: 0.66), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 32 + (state.tucked ? 10 : Self.overhang + 16))
                 .offset(y: safeTop + Self.row - 32)
+                .animation(.easeOut(duration: 0.28), value: state.tucked)
                 .allowsHitTesting(false)
             UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 30, topTrailingRadius: 0)
                 .fill(bot.color.color)
@@ -44,7 +45,9 @@ struct ChatHeader: View {
                     HStack(spacing: 6) {
                         Sign(activity: conversation.activity, size: 14, tint: bot.color.words)
                         Text(conversation.activity.words(role: bot.role)).font(.fenir(.medium, 13.5))
-                            .contentTransition(.opacity)
+                            .id(conversation.activity.words(role: bot.role))
+                            // One word leaves before the next one comes, or they stand on each other.
+                            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.08))))
                     }
                     .animation(.easeOut(duration: 0.2), value: conversation.activity)
                 }

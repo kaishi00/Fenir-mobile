@@ -85,8 +85,36 @@ struct CardButton: View {
 
 struct ComparisonTable: View {
     let rows: [[String]]
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        if textSize.isAccessibilitySize { list } else { grid }
+    }
+
+    /// Four columns don't fit in very large text, so each thing gets its own few lines.
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(Array(rows.enumerated().dropFirst()), id: \.offset) { at, row in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.first ?? "").font(.fenir(.strong, 17)).foregroundStyle(Color.ink)
+                    ForEach(Array(zip(rows[0], row).enumerated().dropFirst()), id: \.offset) { _, pair in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(pair.0).foregroundStyle(Color.quiet)
+                            Spacer(minLength: 0)
+                            Text(pair.1).foregroundStyle(Color.ink)
+                        }
+                        .font(.fenir(at == 1 ? .strong : .text, 15))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+    }
+
+    private var grid: some View {
         Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 18) {
             ForEach(Array(rows.enumerated()), id: \.offset) { at, row in
                 GridRow {
@@ -103,6 +131,7 @@ struct ComparisonTable: View {
         }
         .monospacedDigit()
         .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge) // four columns don't fit in more
         .padding(.vertical, 4)
     }

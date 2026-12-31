@@ -55,7 +55,7 @@ struct WorkNote: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .offset(x: state.isOver ? -16 : 0)
         .opacity(state.isOver ? 0 : 1)
-        .animation(.easeOut(duration: 0.22), value: state.isOver)
+        .animation(.easeOut(duration: 0.11), value: state.isOver)
     }
 
     /// A new line rolls in from below while the old one leaves upward.

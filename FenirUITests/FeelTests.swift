@@ -66,8 +66,11 @@ import XCTest
         face("Nova").tap()
         wait("Nova opens") { !self.isHome }
         box.tap()
+        sleep(1)
+        let empty = app.buttons["microphone"].frame.maxY - box.frame.minY
         app.typeText("What does tomorrow look like?")
         sleep(1)
+        XCTAssertGreaterThan(app.buttons["microphone"].frame.maxY - box.frame.minY, empty + 10, "the box grows with its words")
         picture("6 Writing")
         app.buttons["Send"].tap()
         sleep(1)
