@@ -160,10 +160,10 @@ final class RootController: UIViewController {
         place(chat.view, in: view.bounds)
         chat.setSafeTop(view.safeAreaInsets.top)
         chat.setCovered(covered)
-        chat.messageBox = { [weak self] in
+        chat.messageBox = { [weak self] spoken in
             guard let self else { return nil }
-            // Where the last line in the message box ends, in this page.
-            return CGPoint(x: 12 + 6 + 46 + 6, y: self.dockSpace.frame.maxY - 6 - 10)
+            // Where the last line in the message box starts, at its lower edge. What was said starts at the box's own edge.
+            return CGPoint(x: spoken ? 12 + 20 : 12 + 6 + 46 + 6, y: self.dockSpace.frame.maxY - 6 - 11)
         }
         return chat
     }

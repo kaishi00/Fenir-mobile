@@ -74,7 +74,7 @@ struct ComingUp: Identifiable, Equatable, Sendable {
     /// Whose place the message box is in. At Home it keeps the last one, so that nothing jumps while it leaves.
     private(set) var lastOpen: String?
 
-    static let rowHeight: CGFloat = 72
+    nonisolated static let rowHeight: CGFloat = 72
     var composerHeight: CGFloat { max(44, fieldHeight) + 12 }
     var dockHeight: CGFloat { current == nil ? Self.rowHeight : composerHeight + (choosing ? Self.rowHeight - 8 : 0) }
 
@@ -117,6 +117,7 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         drafts[conversation.id] = nil
         fieldHeight = 44
+        stage?.buzz(strong: false)
         conversation.send(text)
     }
 
@@ -173,6 +174,7 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         endDictation()
         guard !said.words.isEmpty, let conversation = conversation(said.conversation) else { return }
         if current != conversation.id { stage?.open(conversation.id) }
+        stage?.buzz(strong: false)
         conversation.send(said.text, spokenSeconds: max(1, Int((said.stopped ?? .now).timeIntervalSince(said.started))))
     }
 

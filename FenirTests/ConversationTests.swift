@@ -62,6 +62,24 @@ struct SwipeTests {
         #expect(!Swipe.finishes(distance: 300, speed: -400, width: 393), "turned around")
     }
 
+    @Test func aSentMessageStartsInTheBoxAndLandsInItsPlace() {
+        let flight = Flight(message: 1, start: CGPoint(x: 70, y: 800), began: 10)
+        #expect(flight.left(to: CGPoint(x: 200, y: 600), at: 10) == CGPoint(x: -130, y: 200))
+        #expect(flight.left(to: CGPoint(x: 200, y: 500), at: 10.5) == .zero, "wherever its place is by then")
+    }
+
+    @Test func whatComesInOnlyAddsToTheWayLeft() {
+        var page = Glide()
+        page.add(80)
+        #expect(page.go(for: 0.085) && abs(page.left - 80 / M_E) < 0.01)
+        let left = page.left
+        page.add(24)
+        #expect(page.left == left + 24)
+        var pictures = 0
+        while page.go(for: 1 / 120) { pictures += 1 }
+        #expect(page.left == 0 && pictures < 80)
+    }
+
     @Test func settingsHeaderFoldsIntoTheCorner() {
         let open = SettingsFold(scrolled: 0, top: 59, width: 393), folded = SettingsFold(scrolled: 300, top: 59, width: 393)
         #expect(open.height == 219 && open.circle == 76 && open.circleCenter == CGPoint(x: 62, y: 155))

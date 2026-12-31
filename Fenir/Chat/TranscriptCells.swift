@@ -29,9 +29,14 @@ final class LineCell: UICollectionViewCell {
 }
 
 /// What the person said, in the color of the bot's place.
+///
+/// The words are there twice, in the color they had in the message box and in the one they have on the bubble.
+/// The bubble and the second pour in over the first, so each letter changes exactly at the edge.
 final class MineCell: UICollectionViewCell {
     static let name = "mine"
     let bubble = UIView()
+    private let plain = UILabel()
+    private let poured = UIView()
     private let shape = CAShapeLayer()
     private let label = UILabel()
     private let spoken = UILabel()
@@ -40,9 +45,12 @@ final class MineCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        label.numberOfLines = 0
-        bubble.layer.addSublayer(shape)
-        bubble.addSubview(label)
+        for label in [plain, label] { label.numberOfLines = 0 }
+        plain.isHidden = true
+        poured.layer.addSublayer(shape)
+        poured.addSubview(label)
+        bubble.addSubview(plain)
+        bubble.addSubview(poured)
         spoken.textAlignment = .right
         contentView.addSubview(bubble)
         contentView.addSubview(spoken)
@@ -53,10 +61,12 @@ final class MineCell: UICollectionViewCell {
 
     func show(_ said: String, spokenSeconds: Int?, bot: Bot, text: TranscriptText, width: CGFloat) {
         label.attributedText = text.words(said, color: bot.color.uiWords)
+        plain.attributedText = text.words(said, color: Look.ink)
         insets = text.bubbleInsets
         bubbleSize = text.bubble(said, width: width)
         shape.fillColor = bot.color.ui.cgColor
         spoken.attributedText = spokenSeconds.map { text.small(Self.spoken($0)) }
+        spoken.textAlignment = .right
         spoken.isHidden = spokenSeconds == nil
         accessibilityLabel = "You: \(said)" + (spokenSeconds == nil ? "" : ", spoken")
         setNeedsLayout()
@@ -66,13 +76,42 @@ final class MineCell: UICollectionViewCell {
         "Spoken, " + Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
     }
 
+    /// The words set off from the message box. The color comes from the corner by the send button.
+    func leave() {
+        layoutIfNeeded()
+        plain.isHidden = false
+        let mask = CAShapeLayer(), corner = CGPoint(x: bubbleSize.width, y: bubbleSize.height)
+        func circle(_ radius: CGFloat) -> CGPath {
+            CGPath(ellipseIn: CGRect(x: corner.x - radius, y: corner.y - radius, width: radius * 2, height: radius * 2), transform: nil)
+        }
+        mask.path = circle(hypot(bubbleSize.width, bubbleSize.height) + 2)
+        poured.layer.mask = mask
+        let pour = CABasicAnimation(keyPath: "path")
+        pour.fromValue = circle(0.5)
+        pour.duration = 0.34
+        pour.beginTime = CACurrentMediaTime() + 0.05
+        pour.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0.1, 0.3, 1)
+        pour.fillMode = .backwards
+        mask.add(pour, forKey: "pour")
+        spoken.alpha = 0
+        UIView.animate(withDuration: 0.24, delay: Flight.time) { self.spoken.alpha = 1 }
+    }
+
+    func land() {
+        bubble.transform = .identity
+        poured.layer.mask = nil
+        plain.isHidden = true
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = contentView.bounds.width
         // Bounds and center, because the bubble may be on its way here from the message box.
         bubble.bounds = CGRect(origin: .zero, size: bubbleSize)
         bubble.center = CGPoint(x: width - bubbleSize.width / 2, y: bubbleSize.height / 2)
+        poured.frame = bubble.bounds
         label.frame = bubble.bounds.inset(by: insets)
+        plain.frame = label.frame
         spoken.frame = CGRect(x: 0, y: bubbleSize.height + 4, width: width, height: max(0, contentView.bounds.height - bubbleSize.height - 4))
         shape.path = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 20, topTrailingRadius: 5)
             .path(in: bubble.bounds).cgPath
@@ -80,18 +119,28 @@ final class MineCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        bubble.layer.removeAllAnimations()
-        bubble.transform = .identity
-        bubble.alpha = 1
+        land()
+        spoken.layer.removeAllAnimations()
+        spoken.alpha = 1
     }
 }
 
-/// An answer. New words fade in, one after the other, and only this label is drawn again for them.
+/// An answer. Its bot's face comes up, gets small with the first word and walks under the words until it is done.
+/// New words come in the bot's color and settle. Only this cell is drawn again for them.
 final class AnswerCell: UICollectionViewCell {
     static let name = "answer"
-    static let thinkingHeight: CGFloat = 64
+    static let big: CGFloat = 64, small: CGFloat = 34, under: CGFloat = 8
+    /// How tall an answer is while its face is there.
+    static func height(words: CGFloat) -> CGFloat { words == 0 ? big : words + under + small }
+
     private let label = UILabel()
-    private var thinking: UIView?
+    /// Where the face is, moved a little with each picture. Its entrance and exit are inside it.
+    private let face = UIView()
+    private var picture: UIView?
+    private var note: UIView?
+    private var faceY: CGFloat = 0
+    private var faceSize = AnswerCell.big
+    private var bot: Bot?
     private var words = NSMutableAttributedString()
     private var fresh: [(range: NSRange, born: CFTimeInterval)] = []
 
@@ -99,92 +148,181 @@ final class AnswerCell: UICollectionViewCell {
         super.init(frame: frame)
         label.numberOfLines = 0
         contentView.addSubview(label)
+        face.layer.anchorPoint = .zero
+        face.bounds = CGRect(x: 0, y: 0, width: Self.big, height: Self.big)
+        contentView.addSubview(face)
         isAccessibilityElement = true
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
     func show(_ answer: Answer, bot: Bot, text: TranscriptText) {
+        self.bot = bot
         words = text.words(answer.text, color: Look.ink)
         fresh = []
         label.attributedText = words
-        accessibilityLabel = answer.state == .thinking ? "\(bot.name) is thinking" : "\(bot.name): \(answer.text)"
-        thinking?.removeFromSuperview()
-        thinking = nil
+        describe(answer)
+        dropFace()
+        if answer.state != .done {
+            let picture = UIHostingConfiguration { Avatar(bot: bot, size: Self.big, activity: answer.state == .thinking ? .thinks : .writes) }
+                .margins(.all, 0).makeContentView()
+            picture.frame = face.bounds
+            face.addSubview(picture)
+            self.picture = picture
+        }
         if answer.state == .thinking {
-            let view = UIHostingConfiguration {
-                HStack(alignment: .bottom, spacing: 12) {
-                    Avatar(bot: bot, size: 64, activity: .thinks)
-                    HStack(spacing: 7) {
-                        Sign(activity: .thinks)
-                        Text("Thinking").font(.fenir(.text, 14)).foregroundStyle(Color.working)
-                    }
-                    .padding(.bottom, 3)
+            let note = UIHostingConfiguration {
+                HStack(spacing: 7) {
+                    Sign(activity: .thinks)
+                    Text("Thinking").font(.fenir(.text, 14)).foregroundStyle(Color.working)
                     Spacer(minLength: 0)
                 }
             }.margins(.all, 0).makeContentView()
-            // It comes and goes at the bot's side, not in the middle of the row.
-            view.layer.anchorPoint = CGPoint(x: 0, y: 1)
-            contentView.addSubview(view)
-            thinking = view
+            contentView.addSubview(note)
+            self.note = note
         }
         setNeedsLayout()
+        layoutIfNeeded()
+        faceY = restY
+        faceSize = answer.state == .writing ? Self.small : Self.big
+        placeFace()
     }
 
-    /// The text grew. What wasn't there before fades in.
-    func write(_ answer: Answer, bot: Bot, text: TranscriptText) {
+    private func describe(_ answer: Answer) {
+        accessibilityLabel = answer.state == .thinking ? "\(bot?.name ?? "") is thinking" : "\(bot?.name ?? ""): \(answer.text)"
+    }
+
+    private func dropFace() {
+        picture?.removeFromSuperview()
+        note?.removeFromSuperview()
+        picture = nil
+        note = nil
+    }
+
+    /// The text grew, or is done. What wasn't there before comes up.
+    func write(_ answer: Answer, text: TranscriptText) {
         let before = words.length
         words = text.words(answer.text, color: Look.ink)
-        accessibilityLabel = "\(bot.name): \(answer.text)"
+        describe(answer)
         if words.length > before, !Motion.isCalm {
             fresh.append((NSRange(location: before, length: words.length - before), CACurrentMediaTime()))
         }
-        fade(at: CACurrentMediaTime())
+        color(at: CACurrentMediaTime())
         setNeedsLayout()
-        if let view = thinking {
-            thinking = nil
-            Motion.animate(0.22) {
-                view.alpha = 0
-                view.transform = CGAffineTransform(translationX: 0, y: -10).scaledBy(x: 0.7, y: 0.7)
-            } done: {
-                view.removeFromSuperview()
+        layoutIfNeeded()
+        if let note {
+            self.note = nil
+            Motion.animate(0.16) { note.alpha = 0 } done: { note.removeFromSuperview() }
+        }
+        if answer.state == .done { leave() }
+        if Motion.isCalm {
+            faceY = restY
+            faceSize = Self.small
+            placeFace()
+        }
+    }
+
+    private func leave() {
+        guard let picture else { return }
+        self.picture = nil
+        guard !Motion.isCalm else {
+            picture.removeFromSuperview()
+            return
+        }
+        let away = UIViewPropertyAnimator(duration: 0.2, controlPoint1: CGPoint(x: 0.5, y: 0), controlPoint2: CGPoint(x: 0.8, y: 0.4)) {
+            picture.transform = CGAffineTransform(translationX: 0, y: -8 * Self.big / Self.small).scaledBy(x: 0.3, y: 0.3)
+            picture.alpha = 0
+        }
+        away.addCompletion { _ in picture.removeFromSuperview() }
+        away.startAnimation()
+    }
+
+    /// Up from behind the message box, or from where the face was under an answer that was interrupted.
+    func enter(from before: CGPoint?) {
+        guard let picture, !Motion.isCalm else { return }
+        if let before {
+            faceY = convert(before, from: nil).y
+            faceSize = Self.small
+            placeFace()
+        } else {
+            picture.alpha = 0
+            picture.transform = CGAffineTransform(translationX: 0, y: 56).scaledBy(x: 0.5, y: 0.5)
+            Motion.animate(0.4, delay: 0.23, bounce: 0.3) {
+                picture.alpha = 1
+                picture.transform = .identity
             }
         }
+        note?.alpha = 0
+        note?.transform = CGAffineTransform(translationX: -8, y: 0)
+        Motion.animate(0.24, delay: 0.43) { [note] in
+            note?.alpha = 1
+            note?.transform = .identity
+        }
     }
 
-    /// Returns whether a word is still coming up.
-    @discardableResult func fade(at time: CFTimeInterval) -> Bool {
-        guard !fresh.isEmpty else {
-            if label.attributedText?.length != words.length { label.attributedText = words }
-            return false
+    /// Where the face is now, in the window. Nil when there is none.
+    var facePlace: CGPoint? { picture == nil ? nil : convert(CGPoint(x: 0, y: faceY), to: nil) }
+
+    private var restY: CGFloat { words.length == 0 ? 0 : label.frame.maxY + Self.under }
+
+    private func placeFace() {
+        face.transform = CGAffineTransform(translationX: 0, y: faceY).scaledBy(x: faceSize / Self.big, y: faceSize / Self.big)
+    }
+
+    /// One picture further. Returns whether there is more to come.
+    func tick(at time: CFTimeInterval, passed: CFTimeInterval) -> Bool {
+        var more = color(at: time)
+        guard picture != nil else { return more }
+        let y = restY - faceY, size = (words.length == 0 ? Self.big : Self.small) - faceSize
+        if abs(y) > 0.2 || abs(size) > 0.2 {
+            faceY += y * (1 - exp(-passed / (words.length == 0 ? 0.1 : 0.05)))
+            faceSize += size * (1 - exp(-passed / 0.085))
+            more = true
+        } else {
+            faceY += y
+            faceSize += size
         }
+        placeFace()
+        return more
+    }
+
+    /// A word fades in in the bot's color, and settles into the color of the text.
+    @discardableResult private func color(at time: CFTimeInterval) -> Bool {
         let shown = NSMutableAttributedString(attributedString: words)
+        let ink = Look.ink.resolvedColor(with: traitCollection), start = bot?.color.ui ?? ink
         for word in fresh {
-            shown.addAttribute(.foregroundColor, value: Look.ink.resolvedColor(with: traitCollection).withAlphaComponent(min(1, max(0, (time - word.born) / 0.3))), range: word.range)
+            let age = time - word.born
+            shown.addAttribute(.foregroundColor, value: start.mixed(with: ink, by: (age - 0.24) / 0.66).withAlphaComponent(min(1, max(0, age / 0.24))), range: word.range)
         }
-        label.attributedText = shown
-        fresh.removeAll { time - $0.born >= 0.3 }
+        if !fresh.isEmpty || label.attributedText != words { label.attributedText = shown }
+        guard !fresh.isEmpty else { return false }
+        fresh.removeAll { time - $0.born >= 0.9 }
         return true
-    }
-
-    func enter() {
-        guard let thinking, !Motion.isCalm else { return }
-        thinking.alpha = 0
-        thinking.transform = CGAffineTransform(translationX: 0, y: 20).scaledBy(x: 0.5, y: 0.5)
-        Motion.animate(0.4, delay: 0.12, bounce: 0.3) {
-            thinking.alpha = 1
-            thinking.transform = .identity
-        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let size = label.sizeThatFits(CGSize(width: contentView.bounds.width, height: .greatestFiniteMagnitude))
-        label.frame = CGRect(x: 0, y: 0, width: contentView.bounds.width, height: size.height)
-        if let thinking {
-            thinking.bounds = CGRect(x: 0, y: 0, width: contentView.bounds.width, height: Self.thinkingHeight)
-            thinking.center = CGPoint(x: 0, y: Self.thinkingHeight)
+        let width = contentView.bounds.width
+        label.frame = CGRect(x: 0, y: 0, width: width, height: words.length == 0 ? 0 : TranscriptText.size(words, width: width).height)
+        if let note {
+            note.bounds = CGRect(x: 0, y: 0, width: max(0, width - Self.big - 12), height: 28)
+            note.center = CGPoint(x: Self.big + 12 + note.bounds.width / 2, y: Self.big - 14)
         }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        dropFace()
+    }
+}
+
+private extension UIColor {
+    func mixed(with other: UIColor, by share: CGFloat) -> UIColor {
+        var a = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), b = a
+        getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3)
+        other.getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3)
+        let t = min(1, max(0, share))
+        return UIColor(red: a.0 + (b.0 - a.0) * t, green: a.1 + (b.1 - a.1) * t, blue: a.2 + (b.2 - a.2) * t, alpha: 1)
     }
 }
 
