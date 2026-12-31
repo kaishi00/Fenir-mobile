@@ -320,7 +320,7 @@ final class RootController: UIViewController {
             let x = next == nil ? Swipe.resisted(moved) : moved
             pull = .side(x)
             shift(top, x)
-            for (id, chat) in chats where id != current { chat.view.isHidden = id != next }
+            for (id, chat) in chats where id != current && id != next { chat.view.isHidden = true }
             if let next, let conversation = model.conversation(next) {
                 let page = self.chat(conversation)
                 if page.view.isHidden {
