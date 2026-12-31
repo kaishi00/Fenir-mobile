@@ -2,7 +2,7 @@ import Foundation
 
 /// An answer that the person gave on a notification, sent to their server by an app that may be in the background, on a
 /// phone that may be locked. It is sent once and never again by itself, and the person hears of all but the usual end.
-struct LockScreenAnswer {
+@MainActor struct LockScreenAnswer {
     /// Saved while an answer is on its way, so that it isn't forgotten if iOS ends the app then.
     struct Pending: Codable, Equatable { let info: Notice.Info; let bot: String }
 

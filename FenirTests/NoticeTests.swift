@@ -137,7 +137,7 @@ private final class Server: @unchecked Sendable {
     }
 }
 
-@Suite(.tags(.notifyIPhone)) struct LockScreenAnswerTests {
+@MainActor @Suite(.tags(.notifyIPhone)) struct LockScreenAnswerTests {
     private let path = "POST /v1/approvals/5b0f3a52-7a55-4c36-9a3c-0d8a4b8f1c11"
     private let saved: UserDefaults = { let name = "test-\(UUID())"; return UserDefaults(suiteName: name)! }()
 

@@ -31,7 +31,7 @@ import UserNotifications
     }
     private func buttons() async -> [String] {
         await withCheckedContinuation { go in
-            UNUserNotificationCenter.current().getNotificationCategories { all in
+            UNUserNotificationCenter.current().getNotificationCategories { @Sendable all in
                 go.resume(returning: all.first { $0.identifier == Center.question }?.actions.map { "\($0.identifier) \($0.options.contains(.authenticationRequired))" } ?? [])
             }
         }
