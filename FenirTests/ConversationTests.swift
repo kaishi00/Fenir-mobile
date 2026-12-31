@@ -4,10 +4,12 @@ import Testing
 
 @MainActor struct ConversationTests {
     private struct Says: Answering {
+        var steps: [Step] = []
         let words: [String]
-        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String> {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
             AsyncStream { stream in
-                words.forEach { stream.yield($0) }
+                steps.forEach { stream.yield(.step($0)) }
+                words.forEach { stream.yield(.word($0)) }
                 stream.finish()
             }
         }
@@ -30,6 +32,14 @@ import Testing
         #expect(talk.activity == .hasNews)
         talk.isOpen = true
         #expect(talk.activity == .rests)
+    }
+
+    @Test func whatWasDoneStaysAsOneLine() async {
+        let step = Step(kind: .search, purpose: "Looking", detail: "noise"), page = Step(kind: .read, purpose: "Reading", detail: "a page")
+        let talk = Conversation(bot: .sample("Scout"), messages: [], source: Says(steps: [step, step, page], words: ["Yes."]))
+        talk.send("Is it quiet?")
+        while talk.isAnswering { await Task.yield() }
+        #expect(answers(talk).first?.workInShort == "Searched twice, read a page, 1 s")
     }
 
     @Test func stoppingEndsIt() {

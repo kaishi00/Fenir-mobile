@@ -29,6 +29,57 @@ struct Answer: Equatable, Sendable {
     var state = State.done
     var table: [[String]]?
     var gauge: Gauge?
+    /// What the bot did before it wrote, in the order in which it happened.
+    var steps: [Step] = []
+    var workedSeconds: Int?
+
+    /// "Searched twice, read 2 pages, 6 s". Nil when it only thought.
+    var workInShort: String? {
+        guard !steps.isEmpty, state != .thinking else { return nil }
+        var parts = Step.Kind.allCases.compactMap { kind -> String? in
+            let count = steps.count { $0.kind == kind }
+            return count == 0 ? nil : kind.did(count)
+        }
+        if let workedSeconds { parts.append("\(workedSeconds) s") }
+        let line = parts.joined(separator: ", ")
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+}
+
+/// One thing a bot does while it works on an answer.
+struct Step: Equatable, Sendable {
+    enum Kind: CaseIterable, Sendable {
+        case search, read, run
+
+        /// The same in one word, for places without room.
+        var doing: String {
+            switch self {
+            case .search: "Searching"
+            case .read: "Reading"
+            case .run: "Running"
+            }
+        }
+
+        fileprivate func did(_ count: Int) -> String {
+            let times = count == 1 ? "once" : count == 2 ? "twice" : "\(count) times"
+            return switch self {
+            case .search: "searched \(times)"
+            case .read: count == 1 ? "read a page" : "read \(count) pages"
+            case .run: "ran \(count == 1 ? "a command" : "\(count) commands")"
+            }
+        }
+    }
+
+    var kind: Kind
+    /// In the bot's own words. Only ever shown: it is the model's text, so it allows nothing.
+    var purpose: String
+    /// The thing itself: what it searches for, the page, the command.
+    var detail: String
+}
+
+enum AnswerPart: Equatable, Sendable {
+    case step(Step)
+    case word(String)
 }
 
 struct Gauge: Equatable, Sendable {
@@ -57,8 +108,8 @@ enum Activity: Equatable, Sendable {
 
 /// Where answers come from. Made up for now, a server later.
 @MainActor protocol Answering {
-    /// The words of an answer as they come. Until the first one the bot is thinking.
-    func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String>
+    /// What a bot does and then the words of its answer, as they come. Until the first part it is thinking.
+    func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart>
 }
 
 /// One conversation. The transcript on screen follows `changed`, so that a word that arrives redraws only
@@ -66,6 +117,7 @@ enum Activity: Equatable, Sendable {
 @MainActor @Observable final class Conversation: Identifiable {
     enum Change: Equatable {
         case began(answer: Int, mine: Int?) // an answer starts, usually after what the person said
+        case worked(Int)
         case wrote(Int)
         case finished(Int)
         case replaced
@@ -77,6 +129,7 @@ enum Activity: Equatable, Sendable {
     /// The approval or question that waits for the person.
     private(set) var waiting: Message?
     private(set) var hasNews: Bool
+    private(set) var isAnswering = false
 
     @ObservationIgnored private(set) var messages: [Message]
     @ObservationIgnored var changed: ((Change) -> Void)?
@@ -98,8 +151,6 @@ enum Activity: Equatable, Sendable {
         settle()
     }
 
-    var isAnswering: Bool { activity == .thinks || activity == .writes }
-
     func send(_ text: String, spokenSeconds: Int? = nil) {
         stop()
         let mine = add(.mine(text, spokenSeconds: spokenSeconds))
@@ -119,7 +170,7 @@ enum Activity: Equatable, Sendable {
         guard let running else { return }
         running.task.cancel()
         self.running = nil
-        update(running.answer) { if $0.text.isEmpty { $0.text = "You stopped this before it began." } }
+        update(running.answer) { if $0.text.isEmpty { $0.text = $0.steps.isEmpty ? "You stopped this before it began." : "You stopped this." } }
         finish(running.answer)
     }
 
@@ -132,17 +183,27 @@ enum Activity: Equatable, Sendable {
     private func begin(after mine: Int?, said: String, spoken: Bool) {
         let answer = add(.answer(Answer(text: "", state: .thinking)))
         activity = .thinks
+        isAnswering = true
         changed?(.began(answer: answer, mine: mine))
-        let words = source.answer(to: said, spoken: spoken, in: id)
+        let began = Date.now
+        let parts = source.answer(to: said, spoken: spoken, in: id)
         running = (answer, Task { [weak self] in
-            for await word in words {
+            for await part in parts {
                 guard let self, !Task.isCancelled, self.running?.answer == answer else { return }
-                self.activity = .writes
-                self.update(answer) {
-                    $0.text += $0.text.isEmpty ? word : " " + word
-                    $0.state = .writing
+                switch part {
+                case .step(let step):
+                    self.activity = .works(step.kind.doing)
+                    self.update(answer) { $0.steps.append(step) }
+                    self.changed?(.worked(answer))
+                case .word(let word):
+                    if self.activity != .writes { self.activity = .writes }
+                    self.update(answer) {
+                        if $0.state == .thinking, !$0.steps.isEmpty { $0.workedSeconds = max(1, Int(Date.now.timeIntervalSince(began))) }
+                        $0.text += $0.text.isEmpty ? word : " " + word
+                        $0.state = .writing
+                    }
+                    self.changed?(.wrote(answer))
                 }
-                self.changed?(.wrote(answer))
             }
             guard let self, !Task.isCancelled, self.running?.answer == answer else { return }
             self.running = nil
@@ -159,6 +220,7 @@ enum Activity: Equatable, Sendable {
 
     private func finish(_ answer: Int) {
         update(answer) { $0.state = .done }
+        isAnswering = false
         if !isOpen { hasNews = true }
         settle()
         changed?(.finished(answer))

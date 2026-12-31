@@ -166,8 +166,9 @@ final class ChatController: UIViewController {
 
     private func height(of row: TranscriptRow) -> CGFloat {
         if case .answer(let answer) = row.kind {
+            let above = AnswerCell.above(answer.workInShort.map(text.small))
             if answer.state != .done || row.message == roomy {
-                return AnswerCell.height(words: answer.text.isEmpty ? 0 : TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height)
+                return AnswerCell.height(words: answer.text.isEmpty ? 0 : above + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height)
             }
         }
         let key = "\(row.id)-\(row.kindName)"
@@ -177,7 +178,7 @@ final class ChatController: UIViewController {
         case .time(let time): height = TranscriptText.size(text.small(time), width: width).height
         case .mine(let said, let seconds):
             height = text.bubble(said, width: width).height + (seconds == nil ? 0 : 4 + TranscriptText.size(text.small("Spoken"), width: width).height)
-        case .answer(let answer): height = TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height
+        case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height
         case .table, .gauge, .waiting, .decided:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
             measure.safeAreaRegions = []
@@ -263,6 +264,7 @@ final class ChatController: UIViewController {
         }
         switch change {
         case .began(let answer, let mine): begin(answer: answer, mine: mine)
+        case .worked(let id): work(id)
         case .wrote(let id): write(id)
         case .finished(let id): finish(id)
         case .replaced:
@@ -342,6 +344,12 @@ final class ChatController: UIViewController {
     private func current(_ id: Int) -> Answer? {
         guard case .answer(let answer) = conversation.messages.last(where: { $0.id == id })?.kind else { return nil }
         return answer
+    }
+
+    private func work(_ id: Int) {
+        guard let at = row(of: id), let answer = current(id) else { return }
+        rows[at].kind = .answer(answer)
+        (cell(at) as? AnswerCell)?.work(on: answer)
     }
 
     private func write(_ id: Int) {

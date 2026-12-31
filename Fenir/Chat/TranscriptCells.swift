@@ -134,6 +134,10 @@ final class AnswerCell: UICollectionViewCell {
     static func height(words: CGFloat) -> CGFloat { words == 0 ? big : words + under + small }
 
     private let label = UILabel()
+    /// What was done for it, in one line above the answer.
+    private let short = UILabel()
+    static func above(_ short: NSAttributedString?) -> CGFloat { short.map { ceil($0.size().height) + under } ?? 0 }
+    private let work = WorkState()
     /// Where the face is, moved a little with each picture. Its entrance and exit are inside it.
     private let face = UIView()
     private var picture: UIView?
@@ -148,6 +152,7 @@ final class AnswerCell: UICollectionViewCell {
         super.init(frame: frame)
         label.numberOfLines = 0
         contentView.addSubview(label)
+        contentView.addSubview(short)
         face.layer.anchorPoint = .zero
         face.bounds = CGRect(x: 0, y: 0, width: Self.big, height: Self.big)
         contentView.addSubview(face)
@@ -162,6 +167,9 @@ final class AnswerCell: UICollectionViewCell {
         fresh = []
         label.attributedText = words
         describe(answer)
+        short.attributedText = answer.workInShort.map(text.small)
+        work.steps = answer.steps
+        work.isOver = false
         dropFace()
         if answer.state != .done {
             let picture = UIHostingConfiguration { Avatar(bot: bot, size: Self.big, activity: answer.state == .thinking ? .thinks : .writes) }
@@ -171,13 +179,7 @@ final class AnswerCell: UICollectionViewCell {
             self.picture = picture
         }
         if answer.state == .thinking {
-            let note = UIHostingConfiguration {
-                HStack(spacing: 7) {
-                    Sign(activity: .thinks)
-                    Text("Thinking").font(.fenir(.text, 14)).foregroundStyle(Color.working)
-                    Spacer(minLength: 0)
-                }
-            }.margins(.all, 0).makeContentView()
+            let note = UIHostingConfiguration { [work] in WorkNote(state: work) }.margins(.all, 0).makeContentView()
             contentView.addSubview(note)
             self.note = note
         }
@@ -199,11 +201,22 @@ final class AnswerCell: UICollectionViewCell {
         note = nil
     }
 
+    /// The bot does the next thing.
+    func work(on answer: Answer) {
+        work.steps = answer.steps
+        accessibilityLabel = "\(bot?.name ?? ""): \(answer.steps.last?.purpose ?? "Thinking")"
+    }
+
     /// The text grew, or is done. What wasn't there before comes up.
     func write(_ answer: Answer, text: TranscriptText) {
         let before = words.length
         words = text.words(answer.text, color: Look.ink)
         describe(answer)
+        if short.attributedText?.string != answer.workInShort {
+            short.attributedText = answer.workInShort.map(text.small)
+            short.alpha = 0
+            UIView.animate(withDuration: Motion.isCalm ? 0 : 0.24) { self.short.alpha = 1 }
+        }
         if words.length > before, !Motion.isCalm {
             fresh.append((NSRange(location: before, length: words.length - before), CACurrentMediaTime()))
         }
@@ -212,7 +225,8 @@ final class AnswerCell: UICollectionViewCell {
         layoutIfNeeded()
         if let note {
             self.note = nil
-            Motion.animate(0.16) { note.alpha = 0 } done: { note.removeFromSuperview() }
+            work.isOver = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { note.removeFromSuperview() }
         }
         if answer.state == .done { leave() }
         if Motion.isCalm {
@@ -303,10 +317,12 @@ final class AnswerCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = contentView.bounds.width
-        label.frame = CGRect(x: 0, y: 0, width: width, height: words.length == 0 ? 0 : TranscriptText.size(words, width: width).height)
+        let above = Self.above(short.attributedText)
+        short.frame = CGRect(x: 0, y: 0, width: width, height: max(0, above - Self.under))
+        label.frame = CGRect(x: 0, y: above, width: width, height: words.length == 0 ? 0 : TranscriptText.size(words, width: width).height)
         if let note {
-            note.bounds = CGRect(x: 0, y: 0, width: max(0, width - Self.big - 12), height: 28)
-            note.center = CGPoint(x: Self.big + 12 + note.bounds.width / 2, y: Self.big - 14)
+            note.bounds = CGRect(x: 0, y: 0, width: max(0, width - Self.big - 12), height: Self.big)
+            note.center = CGPoint(x: Self.big + 12 + note.bounds.width / 2, y: Self.big / 2)
         }
     }
 

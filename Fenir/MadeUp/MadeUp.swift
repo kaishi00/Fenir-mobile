@@ -121,18 +121,37 @@ import UIKit
             self.quick = quick
         }
 
-        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String> {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
             let text: String
+            var steps: [Step] = []
             switch said {
             case "Run once": text = "It’s on GitHub now, and the checks have started. I’ll tell you if one of them fails."
             case "Quiet": text = "Then the Fjell 8 stays first. At night it makes about as much noise as a fridge."
             case "Cheap": text = "Then I’d take the Calora S. It’s 2,300 less, but you’d hear it with the window open."
             default:
                 text = list[next % list.count]
+                if conversation == "Scout", next % list.count == 1 {
+                    steps = [Step(kind: .search, purpose: "Looking for independent noise tests", detail: "Fjell 8 noise test night dB"),
+                             Step(kind: .read, purpose: "Reading the first test", detail: "Fjell 8 at night, energy-lab.example"),
+                             Step(kind: .read, purpose: "Reading a second test, to compare", detail: "Six heat pumps, one bedroom, homes.example")]
+                }
                 next += 1
             }
             let quick = quick
-            return MadeUp.spoken(text, first: quick ? 5 : 1100, each: { quick ? 1 : .random(in: 46...96) })
+            return AsyncStream { stream in
+                let task = Task { [steps] in
+                    for step in steps {
+                        try? await Task.sleep(for: .milliseconds(quick ? 1 : 900))
+                        stream.yield(.step(step))
+                        try? await Task.sleep(for: .milliseconds(quick ? 1 : 1300))
+                    }
+                    for await word in MadeUp.spoken(text, first: quick ? 5 : steps.isEmpty ? 1100 : 500, each: { quick ? 1 : .random(in: 46...96) }) {
+                        stream.yield(.word(word))
+                    }
+                    stream.finish()
+                }
+                stream.onTermination = { _ in task.cancel() }
+            }
         }
     }
 }

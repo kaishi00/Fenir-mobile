@@ -99,7 +99,7 @@ import Testing
 }
 
 @MainActor struct Silent: Answering {
-    func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String> { AsyncStream { _ in } }
+    func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> { AsyncStream { _ in } }
 }
 
 extension Bot {
