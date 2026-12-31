@@ -30,6 +30,8 @@ struct DictationPanel: View {
                             Text(word).transition(.opacity)
                         }
                     }
+                    // What is said has its own direction, whatever the app is read in.
+                    .environment(\.layoutDirection, dictation.text.startsAtTheRight ? .rightToLeft : .leftToRight)
                     .animation(.easeOut(duration: 0.3), value: dictation.words.count)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(dictation.text)
@@ -127,7 +129,7 @@ struct DictationPanel: View {
 
     private func button(_ title: LocalizedStringResource, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {
         Button(action: press) {
-            Text(title).font(.fenir(.strong, 16)).lineLimit(1).padding(.horizontal, 17).frame(minHeight: 46)
+            Text(title).font(.fenir(.strong, 16)).padding(.horizontal, 17).padding(.vertical, 8).frame(minHeight: 46)
                 .foregroundStyle(front).background(back, in: .rect(cornerRadius: 12))
         }
         .buttonStyle(Press())

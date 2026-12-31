@@ -15,6 +15,16 @@ import Testing
         }
     }
 
+    /// Answers with what it was told.
+    private struct Repeats: Answering {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
+            AsyncStream { stream in
+                stream.yield(.word(said))
+                stream.finish()
+            }
+        }
+    }
+
     private func answers(_ conversation: Conversation) -> [Answer] {
         conversation.messages.compactMap { if case .answer(let answer) = $0.kind { answer } else { nil } }
     }
@@ -64,9 +74,23 @@ import Testing
         #expect(talk.messages.map(\.kind) == [.decided(.declined)])
         #expect(!talk.isAnswering)
     }
+
+    /// What a decision sends is the same in every language.
+    @Test func aDecisionIsNotSentAsItIsShown() async {
+        let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Repeats())
+        talk.decide(1, .once)
+        while talk.isAnswering { await Task.yield() }
+        #expect(answers(talk).map(\.text) == ["once"])
+    }
 }
 
 struct SwipeTests {
+    @Test func whatIsSaidHasItsOwnDirection() {
+        #expect("مرحبا Nova".startsAtTheRight && "12 שלום".startsAtTheRight)
+        #expect(!"Hello مرحبا".startsAtTheRight && !"你好".startsAtTheRight && !"12".startsAtTheRight)
+    }
+
     @Test func aSwipeFinishesWhenItIsFarOrFast() {
         #expect(Swipe.finishes(distance: 150, speed: 0, width: 393))
         #expect(!Swipe.finishes(distance: 120, speed: 0, width: 393))

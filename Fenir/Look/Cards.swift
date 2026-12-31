@@ -18,6 +18,8 @@ struct WaitingCard: View {
                     .padding(.horizontal, 12).padding(.vertical, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(atHome ? Color(uiColor: Look.dark) : .page, in: .rect(cornerRadius: 10))
+                    // A command reads from the left everywhere.
+                    .environment(\.layoutDirection, .leftToRight)
                     .accessibilityLabel("Command: \(approval.command)")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { approvalButtons }
@@ -73,8 +75,8 @@ struct CardButton: View {
         Button(action: press) {
             title
                 .font(.fenir(.strong, 16))
-                .lineLimit(1)
-                .padding(.horizontal, 17)
+                .multilineTextAlignment(wide == .leading ? .leading : .center)
+                .padding(.horizontal, 17).padding(.vertical, 8)
                 .frame(maxWidth: wide == nil ? nil : .infinity, minHeight: 46, alignment: wide ?? .center)
                 .foregroundStyle(main ? (atHome ? bot.color.color : bot.color.words) : (atHome ? bot.color.words : .ink))
                 .background(main ? (atHome ? bot.color.words : bot.color.color) : (atHome ? bot.color.words.opacity(0.14) : .raisedMore), in: .rect(cornerRadius: 12))

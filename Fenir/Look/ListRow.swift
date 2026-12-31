@@ -24,6 +24,7 @@ struct ListRow<Picture: View>: View {
                 }
                 Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
             }
+            .padding(.vertical, 6)
             .frame(minHeight: 48)
             .contentShape(.rect)
         }
