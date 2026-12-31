@@ -172,7 +172,7 @@ final class ChatController: UIViewController {
     private func showJumps() {
         let below = end - list.contentOffset.y, above = list.contentOffset.y + list.contentInset.top
         let far = view.bounds.height / 2
-        show(toEnd, below > far)
+        show(toEnd, below > far && newer.alpha == 0) // "New message" goes there too
         show(toTop, below > far && above > far)
     }
 
@@ -208,6 +208,7 @@ final class ChatController: UIViewController {
             list.layoutIfNeeded()
             setInsets()
         }
+        showJumps()
     }
 
     private func height(of row: TranscriptRow) -> CGFloat {
@@ -311,6 +312,7 @@ final class ChatController: UIViewController {
             self.newer.alpha = shows ? 1 : 0
             self.newer.transform = CGAffineTransform(translationX: 0, y: shows ? 0 : 12)
         }
+        showJumps()
     }
 
     // MARK: What comes in
@@ -441,6 +443,7 @@ final class ChatController: UIViewController {
             setInsets()
             list.contentOffset = offset
         }
+        showJumps()
     }
 
     /// The one clock for everything here that moves with each picture.
