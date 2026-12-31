@@ -9,6 +9,8 @@ final class Notices: NSObject {
     enum State: Equatable { case off, notAllowed, noRelay, on, failed }
 
     private(set) var state = State.off
+    /// For this phone's address. The answer comes to the app delegate.
+    var askApple: () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
     private let saved = UserDefaults.standard
     private var registering: Task<Void, Never>?
     private lazy var answering = LockScreenAnswer(device: { Keychain.binding()?.device }) { notice in
@@ -38,9 +40,11 @@ final class Notices: NSObject {
     func signedIn(server: URL, secret: String) throws {
         try Keychain.save(PhoneBinding(server: server, secret: secret))
         clear()
+        register() // the phone may have been allowed to tell the person before
     }
 
-    /// First what opens notifications goes, then what they left. The server forgets the phone with its session.
+    /// First what opens notifications goes, then what they left. That goes even if the key can't be removed, which the
+    /// caller has to tell the person. The server forgets the phone with its session.
     func signedOut() throws {
         defer { clear() }
         try Keychain.remove()
@@ -62,7 +66,7 @@ final class Notices: NSObject {
         if allowed { register() } else { state = .notAllowed }
     }
 
-    private func register() { if Keychain.binding() != nil { UIApplication.shared.registerForRemoteNotifications() } }
+    private func register() { if Keychain.binding() != nil { askApple() } }
 
     /// One after the other, so that the last one to reach the server has what the person chose last.
     func got(token: Data) async {
@@ -83,7 +87,7 @@ final class Notices: NSObject {
         if Keychain.binding()?.device == binding.device { state = result }
     }
 
-    func gotNoToken() { state = .failed }
+    func gotNoToken() { if Keychain.binding() != nil { state = .failed } }
 
     /// One that nobody sees, which takes others away.
     func quietly(_ payload: String?) async {

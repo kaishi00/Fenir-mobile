@@ -20,6 +20,24 @@ import UserNotifications
         try notices.signedOut()
     }
 
+    /// The next person on a phone that was allowed to tell someone before isn't asked again, so nothing else would do it.
+    @Test func whoeverSignsInIsTold() throws {
+        let notices = Notices.shared, real = notices.askApple, server = URL(string: "https://fenir.example")!
+        defer { notices.askApple = real }
+        var asked = 0
+        notices.askApple = { asked += 1 }
+        try notices.signedIn(server: server, secret: "Ana’s secret")
+        try notices.signedOut()
+        #expect(asked == 1)
+        try notices.signedIn(server: server, secret: "Ben’s secret")
+        #expect(asked == 2)
+        try notices.signedOut()
+        notices.preview = false
+        notices.gotNoToken()
+        #expect(asked == 2 && notices.state == .off)
+        notices.preview = true
+    }
+
     @Test func aRunNeedsAnUnlockedPhoneUnlessThePersonSaidOtherwise() async throws {
         let notices = Notices.shared
         for first in [true, false] {

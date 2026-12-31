@@ -47,8 +47,9 @@ server, its API and the web app are there.
   which only main can use. It makes fresh profiles for every target that ships
   (`scripts/signing.mjs`), so a new extension needs its identifier registered
   with Apple, with what its entitlements name switched on there and the app group
-  `group.com.milim.fenir` assigned (all done for the names in use), and nothing else. Entitlements go in the target's own file. The
-  certificate ends on 2027-12-31. `scripts/setup-signing.mjs`, run by Eric on
+  `group.com.milim.fenir` assigned (all done for the names in use), and nothing
+  else. Entitlements go in the target's own file. The certificate ends on
+  2027-12-31. `scripts/setup-signing.mjs`, run by Eric on
   their own computer, makes a new one and stores the secrets.
 
 ## Behaviors

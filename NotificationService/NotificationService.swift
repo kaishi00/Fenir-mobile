@@ -4,6 +4,8 @@ import UserNotifications
 final class NotificationService: UNNotificationServiceExtension {
     private var finish: ((UNNotificationContent) -> Void)?
     private var given: UNNotificationContent?
+    /// iOS says that time is up on another thread than the one that opens it.
+    private let lock = NSLock()
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler finish: @escaping (UNNotificationContent) -> Void) {
         self.finish = finish
@@ -17,7 +19,7 @@ final class NotificationService: UNNotificationServiceExtension {
             case .show(let notice, let old, let names):
                 Center.takeAway(names)
                 me.end(Center.content(notice, silent: old))
-            case .takeAway(let names):
+            case .takeAway(let names): // such a one has nothing to show, so iOS gives it to the app and not to this
                 Center.takeAway(names)
                 me.end(nil)
             case .unreadable:
@@ -30,8 +32,7 @@ final class NotificationService: UNNotificationServiceExtension {
     override func serviceExtensionTimeWillExpire() { end(nil) }
 
     private func end(_ content: UNNotificationContent?) {
-        guard let finish, let content = content ?? given else { return }
-        self.finish = nil
-        finish(content)
+        let mine = lock.withLock { defer { finish = nil }; return finish }
+        if let mine, let content = content ?? given { mine(content) }
     }
 }

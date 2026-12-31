@@ -23,7 +23,7 @@ import Foundation
         // It was for whoever was signed in here before, so nothing of it is said again.
         guard let home, home.binding.device == notice.info.device else {
             let info = Notice.Info(device: "", id: UUID().uuidString)
-            return say(Notice(title: "Fenir", body: "Your answer wasn’t sent, because you’re signed out here.", info: info))
+            return say(Notice(title: "Fenir", body: "Your answer wasn’t sent, because whoever was asked isn’t signed in here anymore.", info: info))
         }
         change { $0[approval] = Pending(info: notice.info, bot: notice.title) }
         defer { change { $0[approval] = nil } }
