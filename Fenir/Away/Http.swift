@@ -1,13 +1,12 @@
 import Foundation
 
-/// An answer of the server.
-struct Answer: Equatable, Sendable {
-    var status: Int
-    var body: Data
-}
-
 /// A request and its answer as they go over a stream: plain HTTP/1.1, one of each.
 enum Http {
+    struct Answer: Equatable, Sendable {
+        var status: Int
+        var body: Data
+    }
+
     static func request(_ method: String, _ path: String, body: Data?, secret: String?) -> Data {
         var head = "\(method) \(path) HTTP/1.1\r\nhost: fenir\r\nconnection: close\r\ncontent-length: \(body?.count ?? 0)\r\n"
         if let secret { head += "authorization: Bearer \(secret)\r\n" }

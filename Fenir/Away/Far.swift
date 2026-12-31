@@ -57,7 +57,7 @@ actor Far {
         return stream
     }
 
-    func ask(_ method: String, _ path: String, body: Data? = nil, secret: String? = nil) async throws -> Answer {
+    func ask(_ method: String, _ path: String, body: Data? = nil, secret: String? = nil) async throws -> Http.Answer {
         let from = try await stream(method, path, body: body, secret: secret).recv()
         var all = Data()
         while true {

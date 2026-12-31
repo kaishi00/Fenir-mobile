@@ -18,8 +18,8 @@ struct AwayTests {
 
     @Test func anAnswerIsReadWhole() {
         let whole = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi", pieces = "HTTP/1.1 403 Forbidden\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"
-        #expect(Http.answer(Data(whole.utf8)) == Answer(status: 200, body: Data("hi".utf8)))
-        #expect(Http.answer(Data(pieces.utf8)) == Answer(status: 403, body: Data("abcde".utf8)))
+        #expect(Http.answer(Data(whole.utf8)) == Http.Answer(status: 200, body: Data("hi".utf8)))
+        #expect(Http.answer(Data(pieces.utf8)) == Http.Answer(status: 403, body: Data("abcde".utf8)))
         #expect(Http.answer(Data(whole.dropLast().utf8)) == nil)
         #expect(Http.answer(Data(pieces.dropLast(6).utf8)) == nil)
     }
