@@ -1,0 +1,9 @@
+.DS_Store
+*.log
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.claude/worktrees/
