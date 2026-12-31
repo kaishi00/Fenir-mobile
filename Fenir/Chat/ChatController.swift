@@ -172,7 +172,8 @@ final class ChatController: UIViewController {
     private func showJumps() {
         let below = end - list.contentOffset.y, above = list.contentOffset.y + list.contentInset.top
         let far = view.bounds.height / 2
-        show(toEnd, below > far && newer.alpha == 0) // "New message" goes there too
+        // Not beside "New message", which goes there too, and not while it is already on its way.
+        show(toEnd, below > far && !follows && newer.alpha == 0)
         show(toTop, below > far && above > far)
     }
 

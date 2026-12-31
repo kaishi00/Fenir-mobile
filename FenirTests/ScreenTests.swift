@@ -32,16 +32,9 @@ import UIKit
         let end = list.contentSize.height + list.contentInset.bottom - list.bounds.height
         #expect(abs(list.contentOffset.y - end) < 1)
 
-        _ = chat.scrollViewShouldScrollToTop(list) // the person went up
-        list.contentOffset.y = end - 3000
-        let approval = try #require(talk.waiting)
-        talk.decide(approval.id, "Run once")
-        let read = list.contentOffset.y
-        while talk.isAnswering { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(abs(list.contentOffset.y - read) < 1)
-
         // Both ends are one tap away, however far.
         func button(_ name: String) throws -> UIButton { try #require(chat.view.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == name }) }
+        _ = chat.scrollViewShouldScrollToTop(list) // as if a finger had moved it
         list.contentOffset.y = end - 3000
         #expect(try button("to-top").alpha == 1 && button("to-end").alpha == 1)
         try button("to-top").sendActions(for: .primaryActionTriggered)
@@ -52,8 +45,16 @@ import UIKit
         try await Task.sleep(for: .seconds(1))
         #expect(abs(list.contentOffset.y - (list.contentSize.height + list.contentInset.bottom - list.bounds.height)) < 1)
         #expect(try button("to-end").alpha == 0)
-        _ = chat.scrollViewShouldScrollToTop(list)
+
+        _ = chat.scrollViewShouldScrollToTop(list) // the person went up
         list.contentOffset.y = end - 3000
+        let approval = try #require(talk.waiting)
+        talk.decide(approval.id, "Run once")
+        let read = list.contentOffset.y
+        while talk.isAnswering { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(abs(list.contentOffset.y - read) < 1)
+        // "New message" is the way down now, so there is only one.
+        #expect(try button("to-top").alpha == 1 && button("to-end").alpha == 0)
 
         // Their own message takes them to the end.
         talk.send("Thanks")
