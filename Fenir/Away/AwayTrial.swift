@@ -32,9 +32,9 @@ import UIKit
             Task { @MainActor in await AwayTrial.shared.on(name) }
         }
         watch.start(queue: .main)
-        for (name, go) in [(UIApplication.didEnterBackgroundNotification, { AwayTrial.shared.away() }), (UIApplication.willEnterForegroundNotification, { Task { await AwayTrial.shared.back() } })] as [(Notification.Name, @MainActor @Sendable () -> Void)] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated(go) }
-        }
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { AwayTrial.shared.away() } }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in Task { @MainActor in await AwayTrial.shared.back() } }
     }
 
     /// Whether someone joined with this phone, without starting anything.
