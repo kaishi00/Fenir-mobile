@@ -33,7 +33,7 @@ async function asc(method, path, body) {
 const plain = serial => serial.toUpperCase().replace(/^0+/, '')
 const serial = plain(new X509Certificate(readFileSync(CERTIFICATE_FILE)).serialNumber)
 const certificate = (await asc('GET', '/v1/certificates?limit=200')).find(one => plain(one.attributes.serialNumber) === serial)
-if (!certificate) throw new Error('Apple no longer has the certificate in DISTRIBUTION_P12. Run the setup script again.')
+if (!certificate) throw new Error('Apple no longer has the certificate in DISTRIBUTION_P12. Run scripts/setup-signing.mjs again.')
 
 const shipped = Object.entries(project.targets).filter(([, target]) => ['application', 'app-extension'].includes(target.type))
 const signing = {}
@@ -62,16 +62,16 @@ for (const [name, target] of shipped) {
   const folder = join(homedir(), 'Library/Developer/Xcode/UserData/Provisioning Profiles')
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, `${attributes.uuid}.mobileprovision`), Buffer.from(attributes.profileContent, 'base64'))
-  profiles[id] = called
+  profiles[id] = attributes.uuid // not its name, which an older one could share
   signing[name] = {
-    settings: { base: { CODE_SIGN_STYLE: 'Manual', CODE_SIGN_IDENTITY: 'iPhone Distribution', PROVISIONING_PROFILE_SPECIFIER: called } },
+    settings: { base: { CODE_SIGN_STYLE: 'Manual', CODE_SIGN_IDENTITY: 'iPhone Distribution', PROVISIONING_PROFILE_SPECIFIER: attributes.uuid } },
   }
   console.log(`${name}: ${called}`)
 }
 
 // JSON is YAML too.
 writeFileSync('release.yml', JSON.stringify({ include: ['project.yml'], targets: signing }, null, 2))
-const entries = Object.entries(profiles).map(([id, called]) => `    <key>${id}</key><string>${called}</string>`)
+const entries = Object.entries(profiles).map(([id, uuid]) => `    <key>${id}</key><string>${uuid}</string>`)
 writeFileSync('ExportOptions.plist', `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

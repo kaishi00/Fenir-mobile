@@ -39,7 +39,9 @@ server, its API and the web app are there.
   workflow. The secrets it signs with are in the GitHub environment `app-store`,
   which only main can use. It makes fresh profiles for every target that ships
   (`scripts/signing.mjs`), so a new extension needs its identifier registered
-  with Apple and nothing else. Entitlements go in the target's own file.
+  with Apple and nothing else. Entitlements go in the target's own file. The
+  certificate ends on 2027-12-31. `scripts/setup-signing.mjs`, run by Eric on
+  their own computer, makes a new one and stores the secrets.
 
 ## Behaviors
 
