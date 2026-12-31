@@ -48,6 +48,18 @@ import XCTest
         wait("Nova opens") { !self.isHome }
         sleep(1)
         picture("3 Nova")
+        // The name and the face open what belongs to the bot. A pull downward closes it.
+        app.buttons["bot-page"].tap()
+        XCTAssert(app.buttons["bot-page-close"].waitForExistence(timeout: 5))
+        sleep(1)
+        picture("3 Nova's page")
+        app.buttons["bot-page-close"].tap()
+        wait("the page is closed") { !self.app.buttons["bot-page-close"].exists }
+        sleep(1)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 88, dy: app.buttons["bot-page"].frame.maxY - 8)).tap()
+        XCTAssert(app.buttons["bot-page-close"].waitForExistence(timeout: 5), "the part of the face below the header counts too")
+        drag(from: CGVector(dx: 0.3, dy: 0.45), to: CGVector(dx: 0.3, dy: 0.98))
+        wait("the page is closed") { !self.app.buttons["bot-page-close"].exists }
         // Across the message box, to the next bot.
         let row = box.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         row.press(forDuration: 0.02, thenDragTo: box.coordinate(withNormalizedOffset: CGVector(dx: -0.3, dy: 0.5)), withVelocity: 900, thenHoldForDuration: 0)
@@ -81,6 +93,15 @@ import XCTest
         app.swipeDown(velocity: .fast)
         sleep(1)
         picture("9 Reading back")
+        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        wait("far from the end, both ends are offered") { self.app.buttons["to-top"].isHittable && self.app.buttons["to-end"].isHittable }
+        app.buttons["to-top"].tap()
+        wait("at the top there is only the way down") { !self.app.buttons["to-top"].isHittable && self.app.buttons["to-end"].isHittable }
+        sleep(1)
+        picture("9 At the top")
+        app.buttons["to-end"].tap()
+        wait("at the end there is neither") { !self.app.buttons["to-top"].isHittable && !self.app.buttons["to-end"].isHittable }
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Nova: Your morning is free'")).firstMatch.isHittable)
         // The second thing Scout is asked, it looks up.
         app.buttons["message-face"].tap()
         face("Scout").tap()

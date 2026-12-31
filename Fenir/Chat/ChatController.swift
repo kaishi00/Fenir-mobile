@@ -20,6 +20,8 @@ final class ChatController: UIViewController {
     private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private let headerSpace = PassingView()
     private lazy var newer = UIButton(type: .system)
+    private lazy var toTop = jump("arrow.up", "Go to the first message", "to-top") { [weak self] in self?.goToTop() }
+    private lazy var toEnd = jump("arrow.down", "Go to the last message", "to-end") { [weak self] in self?.goToEnd() }
 
     private var rows: [TranscriptRow] = []
     private var heights: [String: CGFloat] = [:]
@@ -27,6 +29,8 @@ final class ChatController: UIViewController {
     /// How much of the bottom the message box and the keyboard cover.
     private var covered: CGFloat = 0
     private var follows = true
+    /// The way down was tapped, and the list is still on its way.
+    private var goesToEnd = false
     private var ticker: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
     private var glide = Glide()
@@ -40,6 +44,9 @@ final class ChatController: UIViewController {
 
     /// Rows are kept alive this far above the screen, so that none vanishes while the talk moves up.
     private let beyond: CGFloat = 300
+
+    /// The header was tapped: the bot's own page.
+    var openBot: () -> Void = {}
 
     /// Where the words in the message box start, on screen. A sent message leaves from there.
     var messageBox: (_ spoken: Bool) -> CGPoint? = { _ in nil }
@@ -88,6 +95,8 @@ final class ChatController: UIViewController {
         newer.alpha = 0
         newer.addAction(UIAction { [weak self] _ in self?.goToEnd() }, for: .touchUpInside)
         view.addSubview(newer)
+        view.addSubview(toTop)
+        view.addSubview(toEnd)
 
         conversation.changed = { [weak self] in self?.apply($0) }
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _: UITraitCollection) in
@@ -99,19 +108,38 @@ final class ChatController: UIViewController {
         }
     }
 
+    /// A small round button for one end of the talk. It is there only while that end is far away.
+    private func jump(_ sign: String, _ label: String, _ name: String, go: @escaping () -> Void) -> UIButton {
+        var look = UIButton.Configuration.filled()
+        look.image = UIImage(systemName: sign)
+        look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        look.baseBackgroundColor = Look.raisedMore
+        look.baseForegroundColor = Look.ink
+        look.cornerStyle = .capsule
+        let button = UIButton(configuration: look, primaryAction: UIAction { _ in go() })
+        button.bounds.size = CGSize(width: 44, height: 44)
+        button.alpha = 0
+        button.accessibilityLabel = label
+        button.accessibilityIdentifier = name
+        button.layer.shadowOpacity = 0.25
+        button.layer.shadowRadius = 8
+        button.layer.shadowOffset = CGSize(width: 0, height: 3)
+        return button
+    }
+
     private var safeTop: CGFloat = -1
     func setSafeTop(_ top: CGFloat) {
         loadViewIfNeeded()
         guard top != safeTop else { return }
         safeTop = top
         children.forEach { $0.view.removeFromSuperview(); $0.removeFromParent() }
-        let header = UIHostingController(rootView: ChatHeader(conversation: conversation, state: headerState, safeTop: top, goHome: goHome))
+        let header = UIHostingController(rootView: ChatHeader(conversation: conversation, state: headerState, safeTop: top, goHome: goHome) { [weak self] in self?.openBot() })
         header.safeAreaRegions = []
         header.view.backgroundColor = .clear
         addChild(header)
         headerSpace.addSubview(header.view)
         header.didMove(toParent: self)
-        headerSpace.takes = { $0.y < top + ChatHeader.row }
+        headerSpace.takes = { [headerState] in $0.y < top + ChatHeader.row || !headerState.tucked && ChatHeader.face(top).contains($0) }
         view.setNeedsLayout()
     }
 
@@ -137,6 +165,27 @@ final class ChatController: UIViewController {
         let size = newer.intrinsicContentSize
         newer.bounds.size = CGSize(width: size.width, height: max(40, size.height))
         newer.center = CGPoint(x: view.bounds.midX, y: view.bounds.height - covered - 26)
+        let x = view.bounds.width - 14 - 22, y = view.bounds.height - covered - 14 - 22
+        toEnd.center = CGPoint(x: x, y: y)
+        toTop.center = CGPoint(x: x, y: y - 44 - 8)
+    }
+
+    /// While someone reads back, both ends are one tap away.
+    private func showJumps() {
+        let below = end - list.contentOffset.y, above = list.contentOffset.y + list.contentInset.top
+        let far = view.bounds.height / 2
+        // Not beside "New message", which goes there too, and not while it is already on its way.
+        show(toEnd, below > far && !goesToEnd && newer.alpha == 0)
+        show(toTop, below > far && above > far)
+    }
+
+    private func show(_ button: UIButton, _ shows: Bool) {
+        guard (button.alpha > 0) != shows else { return }
+        if shows { button.transform = CGAffineTransform(scaleX: 0.7, y: 0.7) }
+        Motion.animate(0.22) {
+            button.alpha = shows ? 1 : 0
+            button.transform = shows ? .identity : CGAffineTransform(scaleX: 0.7, y: 0.7)
+        }
     }
 
     // MARK: Rows
@@ -162,6 +211,7 @@ final class ChatController: UIViewController {
             list.layoutIfNeeded()
             setInsets()
         }
+        showJumps()
     }
 
     private func height(of row: TranscriptRow) -> CGFloat {
@@ -220,8 +270,25 @@ final class ChatController: UIViewController {
 
     private func goToEnd() {
         follows = true
+        goesToEnd = true
         showNewer(false)
-        glideToEnd(from: list.contentOffset.y)
+        jump(to: end)
+        // Without an animation, or with no way to go, nobody says that it has arrived.
+        if Motion.isCalm || abs(end - list.contentOffset.y) < 1 { goesToEnd = false }
+    }
+
+    private func goToTop() {
+        goesToEnd = false
+        follows = false
+        jump(to: -list.contentInset.top)
+    }
+
+    /// However long the talk is, only its last bit of way is seen, so it takes no longer from far away.
+    private func jump(to goal: CGFloat) {
+        stopGliding()
+        let left = goal - list.contentOffset.y, seen = view.bounds.height * 1.2
+        if abs(left) > seen { list.contentOffset.y = goal - (left > 0 ? seen : -seen) }
+        list.setContentOffset(CGPoint(x: 0, y: goal), animated: !Motion.isCalm)
     }
 
     /// The talk is at its end at once, and glides there from where it was on screen.
@@ -252,6 +319,7 @@ final class ChatController: UIViewController {
             self.newer.alpha = shows ? 1 : 0
             self.newer.transform = CGAffineTransform(translationX: 0, y: shows ? 0 : 12)
         }
+        showJumps()
     }
 
     // MARK: What comes in
@@ -382,6 +450,7 @@ final class ChatController: UIViewController {
             setInsets()
             list.contentOffset = offset
         }
+        showJumps()
     }
 
     /// The one clock for everything here that moves with each picture.
@@ -486,14 +555,21 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         // The face makes room as soon as someone reads back.
         let back = end - list.contentOffset.y > 60 && layout.height > list.bounds.height - beyond
         if headerState.tucked != back { headerState.tucked = back }
+        showJumps()
         if list.isTracking || list.isDecelerating {
             follows = isAtEnd
             if follows { showNewer(false) }
         }
     }
 
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        goesToEnd = false
+        showJumps()
+    }
+
     /// A finger takes the talk where it is on screen, also in the middle of a glide.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        goesToEnd = false
         guard glide.left != 0 else { return }
         list.contentOffset.y -= glide.left
         stopGliding()

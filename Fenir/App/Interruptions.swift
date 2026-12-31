@@ -14,10 +14,16 @@ import UIKit
         calls.setDelegate(self, queue: .main)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(interrupted), name: UIApplication.willResignActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
+        center.addObserver(self, selector: #selector(soundChanged), name: AVAudioSession.interruptionNotification, object: nil)
     }
 
     @objc private func interrupted() { happened() }
+
+    /// The system says when an interruption begins and when it ends, on any thread. Only its begin takes something away.
+    @objc nonisolated private func soundChanged(_ note: Notification) {
+        guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, type == AVAudioSession.InterruptionType.began.rawValue else { return }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.happened() } }
+    }
 
     /// A call that shows as a banner leaves the app active, so it has to be asked for.
     nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {

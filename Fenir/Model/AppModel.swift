@@ -20,12 +20,19 @@ struct ComingUp: Identifiable, Equatable, Sendable {
     var what: String
 }
 
+/// What is behind a bot's name.
+struct BotFacts: Equatable, Sendable {
+    var model: String
+    var memories = 0, tasks = 0, sessions = 0, files = 0
+}
+
 /// Everything the screens show. They take it from outside, so a server's can replace the made-up one.
 @MainActor struct Household {
     var person: Person
     var conversations: [Conversation]
     var goingOn: [GoingOn]
     var comingUp: [ComingUp]
+    var facts: [Bot.ID: BotFacts] = [:]
     /// What the microphone would hear, word by word.
     var hears: (_ conversation: String) -> AsyncStream<String>
 }

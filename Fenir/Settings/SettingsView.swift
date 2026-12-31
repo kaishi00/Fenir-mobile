@@ -6,7 +6,6 @@ struct SettingsView: View {
     let model: AppModel
     let close: () -> Void
     @State private var scrolled: CGFloat = 0
-    @State private var note = false
     @State private var noteCount = 0
     @State private var triesAway = false
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -47,24 +46,8 @@ struct SettingsView: View {
         .scrollTargetBehavior(FoldBehavior())
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
         .overlay(alignment: .top) { header(SettingsFold(scrolled: scrolled, top: model.safeTop, width: model.width)) }
-        .overlay(alignment: .bottom) {
-            if note {
-                Text("The pages behind this aren’t in this test")
-                    .font(.fenir(.medium, 15)).foregroundStyle(Color.ink)
-                    .padding(.horizontal, 17).padding(.vertical, 11)
-                    .background(Color.raisedMore, in: .rect(cornerRadius: 14))
-                    .padding(.bottom, 40)
-                    .transition(.opacity.combined(with: .offset(y: 12)))
-            }
-        }
         .background(Color.page)
-        .task(id: noteCount) {
-            guard noteCount > 0 else { return }
-            Motion.with(Motion.quick) { note = true }
-            AccessibilityNotification.Announcement("The pages behind this aren’t in this test").post()
-            try? await Task.sleep(for: .seconds(1.8))
-            if !Task.isCancelled { Motion.with(Motion.quick) { note = false } }
-        }
+        .modifier(NotInThisTest(taps: noteCount))
         .accessibilityAction(.escape, close)
         .sheet(isPresented: $triesAway) { AwayTrialView() }
     }
@@ -124,25 +107,8 @@ struct SettingsView: View {
         row(title, sign, value: value, line: line) { EmptyView() }
     }
 
-    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: () -> some View) -> some View {
-        Button { if let go { go() } else { noteCount += 1 } } label: {
-            HStack(spacing: 14) {
-                Image(systemName: sign).font(.system(size: 17)).foregroundStyle(Color.quiet).frame(width: 22)
-                Text(title).font(.fenir(.text, 17)).foregroundStyle(Color.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
-                HStack(spacing: 10) {
-                    picture()
-                    if let value { Text(value).font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
-                }
-                chevron(.quiet)
-            }
-            .frame(minHeight: 48)
-            .contentShape(.rect)
-        }
-        .buttonStyle(Press())
-        .overlay(alignment: .top) {
-            if line { Rectangle().fill(Color.edge.opacity(0.34)).frame(height: 1).padding(.leading, 36) }
-        }
+    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: @escaping () -> some View) -> some View {
+        ListRow(title: title, sign: sign, value: value, line: line, press: { if let go { go() } else { noteCount += 1 } }, picture: picture)
     }
 
     private var broken: some View {
@@ -157,7 +123,7 @@ struct SettingsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                chevron(.broken)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium))
             }
             .foregroundStyle(Color.broken)
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -167,10 +133,6 @@ struct SettingsView: View {
         .buttonStyle(Press())
         .padding(.horizontal, -12)
         .padding(.top, 8).padding(.bottom, 4)
-    }
-
-    private func chevron(_ color: Color) -> some View {
-        Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(color)
     }
 }
 

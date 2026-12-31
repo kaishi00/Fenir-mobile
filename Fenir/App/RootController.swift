@@ -155,6 +155,7 @@ final class RootController: UIViewController {
     private func chat(_ conversation: Conversation) -> ChatController {
         if let chat = chats[conversation.id] { return chat }
         let chat = ChatController(conversation: conversation) { [weak self] in self?.model.open(nil) }
+        chat.openBot = { [weak self] in self?.openPage(of: conversation) }
         chats[conversation.id] = chat
         chat.view.isHidden = true
         add(chat, to: pages)
@@ -167,6 +168,26 @@ final class RootController: UIViewController {
             return CGPoint(x: spoken ? 12 + 20 : 12 + 6 + 46 + 6, y: self.dockSpace.frame.maxY - 6 - 11)
         }
         return chat
+    }
+
+    /// What belongs to a bot comes up from below, as the system's own sheet, so it follows the finger down again.
+    private func openPage(of conversation: Conversation) {
+        guard presentedViewController == nil, movement == nil, pull == nil, model.dictation?.phase != .held, let facts = model.household.facts[conversation.id] else { return }
+        view.endEditing(true)
+        let close: () -> Void = { [weak self] in self?.dismiss(animated: true) }
+        let page = UIHostingController(rootView: BotPage(conversation: conversation, facts: facts, close: close))
+        page.view.backgroundColor = Look.raised
+        page.modalPresentationStyle = .pageSheet
+        let measure = UIHostingController(rootView: BotPageContent(conversation: conversation, facts: facts, close: {}, press: {})
+            .environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
+        measure.safeAreaRegions = []
+        let height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        if let sheet = page.sheetPresentationController {
+            sheet.detents = [.custom { min(height, $0.maximumDetentValue) }]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 34
+        }
+        present(page, animated: true)
     }
 
     private func page(_ id: String?) -> UIView? { id.flatMap { chats[$0]?.view } }
