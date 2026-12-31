@@ -294,6 +294,7 @@ final class ChatController: UIViewController {
     /// The talk is at its end at once, and glides there from where it was on screen.
     private func glideToEnd(from offset: CGFloat) {
         let end = self.end
+        goesToEnd = false
         list.contentOffset.y = end
         guard isSeen, !Motion.isCalm else {
             stopGliding()
@@ -576,6 +577,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        goesToEnd = false
         follows = false
         return true
     }
