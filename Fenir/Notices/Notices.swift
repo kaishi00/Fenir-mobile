@@ -1,0 +1,132 @@
+import CryptoKit
+import UIKit
+import UserNotifications
+
+/// Notifications on this phone, for whoever is signed in. Nothing here reads what is on screen.
+@MainActor
+final class Notices: NSObject {
+    static let shared = Notices()
+    enum State: Equatable { case off, notAllowed, noRelay, on, failed }
+
+    private(set) var state = State.off
+    private let saved = UserDefaults.standard
+    private lazy var answering = Answering { notice in
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: Center.content(notice), trigger: nil))
+    }
+
+    /// Whether they show what was written.
+    var preview: Bool {
+        get { saved.object(forKey: "notices.preview") as? Bool ?? true }
+        set { saved.set(newValue, forKey: "notices.preview"); register() }
+    }
+    /// Whether "Run once" on a locked phone asks to unlock it first. "Don't run" never does.
+    var unlockFirst: Bool {
+        get { saved.object(forKey: "notices.unlock-first") as? Bool ?? true }
+        set { saved.set(newValue, forKey: "notices.unlock-first"); buttons() }
+    }
+
+    /// As the app starts, which can also be in the background, for a tap on a button.
+    func start() {
+        UNUserNotificationCenter.current().delegate = self
+        buttons()
+        answering.interrupted(binding: Keychain.binding())
+        // Apple can give a phone another address at any time, and the server drops one that failed.
+        register()
+    }
+
+    func signedIn(server: URL, secret: String) throws {
+        try Keychain.save(Binding(server: server, secret: secret))
+        clear()
+    }
+
+    /// First what opens notifications goes, then what they left. The server forgets the phone with its session.
+    func signedOut() throws {
+        defer { clear() }
+        try Keychain.remove()
+    }
+
+    private func clear() {
+        state = .off
+        answering.forget()
+        for name in ["notices.preview", "notices.unlock-first"] { saved.removeObject(forKey: name) }
+        buttons()
+        let center = UNUserNotificationCenter.current()
+        center.removeAllDeliveredNotifications()
+        center.removeAllPendingNotificationRequests()
+    }
+
+    /// Asks the person, the first time.
+    func turnOn() async {
+        let allowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        if allowed { register() } else { state = .notAllowed }
+    }
+
+    private func register() { if Keychain.binding() != nil { UIApplication.shared.registerForRemoteNotifications() } }
+
+    func got(token: Data) async {
+        guard let binding = Keychain.binding(), let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key) else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized else { return }
+        let result: State
+        do {
+            let told = try await Household(binding: binding).tellHere(token: token, publicKey: key.publicKey.x963Representation, preview: preview)
+            result = told ? .on : .noRelay
+        } catch { result = .failed }
+        if Keychain.binding()?.device == binding.device { state = result }
+    }
+
+    func gotNoToken() { state = .failed }
+
+    /// One that nobody sees, which takes others away.
+    func quietly(_ payload: String?) async {
+        if case .takeAway(let names) = Arrival.of(payload, binding: Keychain.binding(), standing: await Center.standing()) { Center.takeAway(names) }
+    }
+
+    private func buttons() {
+        let once = UNNotificationAction(identifier: "once", title: "Run once", options: unlockFirst ? [.authenticationRequired] : [])
+        let no = UNNotificationAction(identifier: "declined", title: "Don’t run", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: Center.question, actions: [once, no], intentIdentifiers: [])])
+    }
+
+    fileprivate func answered(_ said: String, _ notice: Notice) async {
+        await answering.send(said, to: notice, household: Keychain.binding().map { Household(binding: $0) })
+    }
+}
+
+extension Notices: UNUserNotificationCenterDelegate {
+    /// iOS keeps the app running until `done` is called, which it wants on the main thread.
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        let request = response.notification.request, said = response.actionIdentifier
+        let notice = ["once", "declined"].contains(said) ? Center.read(request.content, name: request.identifier) : nil
+        nonisolated(unsafe) let done = done
+        Task { @MainActor in
+            if let notice { await answered(said, notice) }
+            done()
+        }
+    }
+
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification, withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void) {
+        show([.banner, .list, .sound])
+    }
+}
+
+extension AppDelegate {
+    func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        Notices.shared.start()
+        return true
+    }
+
+    func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Task { await Notices.shared.got(token: token) }
+    }
+
+    func application(_: UIApplication, didFailToRegisterForRemoteNotificationsWithError _: any Error) { Notices.shared.gotNoToken() }
+
+    func application(_: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        let payload = userInfo["p"] as? String
+        Task {
+            await Notices.shared.quietly(payload)
+            done(.noData)
+        }
+    }
+}

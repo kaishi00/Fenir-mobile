@@ -1,0 +1,223 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import Fenir
+
+// Tags are ids of contract/behaviors.ts in Fenir's repository.
+extension Tag {
+    @Tag static var notifyIPhone: Self
+    @Tag static var householdIsolation: Self
+}
+
+/// A copy of Fenir's contract/iphone.json, which its server is tested with too.
+struct Examples: Decodable {
+    struct Phone: Decodable { let p256dh, auth, privateKey: String }
+    struct One: Decodable { let name, opens, sealed: String }
+    let phone: Phone
+    let examples: [One]
+
+    static func read() throws -> Examples {
+        let file = try #require(Bundle(for: Here.self).url(forResource: "iphone", withExtension: "json"))
+        return try JSONDecoder().decode(Examples.self, from: Data(contentsOf: file))
+    }
+    subscript(_ name: String) -> One { examples.first { $0.name == name }! }
+}
+private final class Here {}
+
+func from64(_ text: String) -> Data {
+    let plain = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    return Data(base64Encoded: plain + String(repeating: "=", count: (4 - plain.count % 4) % 4))!
+}
+
+/// Seals as the server does, for a phone.
+func seal(_ text: String, for binding: Binding) throws -> String {
+    let phone = try P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key).publicKey, mine = P256.KeyAgreement.PrivateKey()
+    let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }, own = mine.publicKey.x963Representation
+    let both = try mine.sharedSecretFromKeyAgreement(with: phone).hkdfDerivedSymmetricKey(
+        using: SHA256.self, salt: binding.auth, sharedInfo: Data("WebPush: info\0".utf8) + phone.x963Representation + own, outputByteCount: 32)
+    let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: both, salt: salt, info: Data("Content-Encoding: aes128gcm\0".utf8), outputByteCount: 16)
+    let nonce = HKDF<SHA256>.deriveKey(inputKeyMaterial: both, salt: salt, info: Data("Content-Encoding: nonce\0".utf8), outputByteCount: 12)
+    let box = try AES.GCM.seal(Data(text.utf8) + [2], using: key, nonce: AES.GCM.Nonce(data: nonce.withUnsafeBytes { Data($0) }))
+    return (salt + [0, 0, 16, 0, 65] + own + box.ciphertext + box.tag).base64EncodedString()
+}
+
+let ana = Binding(server: URL(string: "https://fenir.example")!, secret: "Ana’s secret")
+func told(_ device: String = ana.device, id: String = "n1", chat: String = "c1", at: Int = 1000, preview: String? = "Tea is ready", more: String = "") -> String {
+    #"{"device":"\#(device)","id":"\#(id)","chat":"\#(chat)","slot":null,"at":\#(at),"bot":"Fenir","why":"answered","preview":\#(preview.map { "\"\($0)\"" } ?? "null")\#(more)}"#
+}
+func shown(_ text: String, binding: Binding = ana, standing: [Notice] = []) throws -> Notice {
+    guard case .show(var notice, _, _) = Arrival.of(try seal(text, for: binding), binding: binding, standing: standing) else { throw Sealed.Broken() }
+    notice.name = notice.info.id
+    return notice
+}
+private let question = #","asks":{"id":"5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11","of":"command","title":"Fenir wants to run a command.","what":"rm -r old\n# 旧","sites":null,"may":["once","chat"]}"#
+
+@Suite(.tags(.notifyIPhone)) struct NoticeTests {
+    @Test func opensWhatTheServerSealed() throws {
+        let all = try Examples.read(), key = try P256.KeyAgreement.PrivateKey(rawRepresentation: from64(all.phone.privateKey))
+        #expect(key.publicKey.x963Representation == from64(all.phone.p256dh))
+        for one in all.examples {
+            let plain = try Sealed.open(Data(base64Encoded: one.sealed)!, key: key, auth: from64(all.phone.auth))
+            #expect(String(decoding: plain, as: UTF8.self) == one.opens)
+            _ = try JSONDecoder().decode(Told.self, from: plain)
+        }
+        let told = try JSONDecoder().decode(Told.self, from: Data(all["question"].opens.utf8))
+        #expect(told.asks?.what == "rm -r old\n# 旧" && told.asks?.may == ["once", "chat", "always"])
+        #expect(try JSONDecoder().decode(Told.self, from: Data(all["gone"].opens.utf8)).gone?.count == 1)
+    }
+
+    @Test func nothingDamagedOpens() throws {
+        let good = Data(base64Encoded: try seal(told(), for: ana))!
+        for at in [0, 20, 30, 90, good.count - 1] {
+            var bad = good
+            bad[at] ^= 1
+            #expect(Arrival.of(bad.base64EncodedString(), binding: ana, standing: []) == .unreadable)
+        }
+        for short in [0, 1, 21, 86, 102] { #expect(Arrival.of(good.prefix(short).base64EncodedString(), binding: ana, standing: []) == .unreadable) }
+        for none in [nil, "", "no base64!"] { #expect(Arrival.of(none, binding: ana, standing: []) == .unreadable) }
+    }
+
+    @Test func showsTheBotAndWhatItWrote() throws {
+        let one = try shown(told())
+        #expect(one.title == "Fenir" && one.body == "Tea is ready" && one.info.chat == "c1" && one.info.approval == nil)
+        #expect(try shown(told(preview: nil)).body == "New answer")
+    }
+
+    /// Whoever says yes there sees all that they say yes to.
+    @Test func aQuestionShowsItsWholeCommand() throws {
+        let one = try shown(told(more: question))
+        #expect(one.subtitle == "Fenir wants to run a command." && one.body == "rm -r old\n# 旧")
+        #expect(one.info.approval == "5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11")
+        let site = try shown(told(more: question.replacingOccurrences(of: #""sites":null"#, with: #""sites":"a.example b.example""#)))
+        #expect(site.body == "Reaches a.example, b.example\nrm -r old\n# 旧")
+        // No button without a yes that counts for this once.
+        #expect(try shown(told(more: question.replacingOccurrences(of: #""once","#, with: ""))).info.approval == nil)
+    }
+
+    @Test func oneThatComesLateDoesNotCoverANewerOne() throws {
+        let newer = try shown(told(id: "n2", at: 2000, preview: "And cake"))
+        #expect(Arrival.of(try seal(told(), for: ana), binding: ana, standing: [newer]) == .show(newer, old: true, takeAway: []))
+        let other = try shown(told(id: "n3", chat: "c2", at: 3000))
+        guard case .show(let one, old: false, _) = Arrival.of(try seal(told(), for: ana), binding: ana, standing: [other]) else { Issue.record("It wasn't shown"); return }
+        #expect(one.body == "Tea is ready")
+    }
+
+    @Test func whatWasReadElsewhereGoes() throws {
+        let standing = [try shown(told()), try shown(told(id: "n2", chat: "c2"))]
+        #expect(Arrival.of(try seal(#"{"device":"\#(ana.device)","gone":["n1","n9"]}"#, for: ana), binding: ana, standing: standing) == .takeAway(["n1"]))
+        guard case .show(_, _, let names) = Arrival.of(try seal(told(id: "n3", chat: "c3", more: #","gone":["n2"]"#), for: ana), binding: ana, standing: standing) else { Issue.record("It wasn't shown"); return }
+        #expect(names == ["n2"])
+    }
+
+    /// Ana signed out, Ben signed in on the same phone, and one of hers was still on its way.
+    @Test(.tags(.householdIsolation)) func nobodyOpensWhatWasForSomeoneBefore() throws {
+        let ben = Binding(server: ana.server, secret: "Ben’s secret"), hers = try seal(told(), for: ana)
+        #expect(ben.device != ana.device && ben.key != ana.key)
+        #expect(Arrival.of(hers, binding: ben, standing: []) == .unreadable)
+        #expect(Arrival.of(hers, binding: nil, standing: []) == .unreadable)
+        // Sealed for him, but naming her phone: it isn't his either, and takes nothing away.
+        #expect(Arrival.of(try seal(told(ana.device), for: ben), binding: ben, standing: []) == .unreadable)
+        let old = try shown(told())
+        #expect(Arrival.of(try seal(#"{"device":"\#(ben.device)","gone":["n1"]}"#, for: ben), binding: ben, standing: [old]) == .takeAway([]))
+    }
+}
+
+/// What is asked of the server, and what it says.
+private final class Server: @unchecked Sendable {
+    var asked: [URLRequest] = []
+    var answers: [String: (Int, String)] = [:]
+    var fails: URLError.Code?
+    func household(_ binding: Binding = ana) -> Household {
+        Household(binding: binding) { request in
+            self.asked.append(request)
+            if let code = self.fails { throw URLError(code) }
+            let (status, body) = self.answers["\(request.httpMethod!) \(request.url!.path)"] ?? (404, "{}")
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+}
+
+@Suite(.tags(.notifyIPhone)) struct AnsweringTests {
+    private let path = "POST /v1/approvals/5b0f3a52-7a55-4c36-9a3c-0d8a4b8f1c11"
+    private let saved: UserDefaults = { let name = "test-\(UUID())"; return UserDefaults(suiteName: name)! }()
+
+    private func say(_ said: String, _ server: Server, as binding: Binding? = ana) async throws -> [Notice] {
+        var heard: [Notice] = []
+        await Answering(saved: saved) { heard.append($0) }.send(said, to: try shown(told(more: question)), household: binding.map { server.household($0) })
+        return heard
+    }
+
+    @Test func isSentOnceForThatQuestion() async throws {
+        let server = Server()
+        server.answers = [path: (200, #"{"approval":{"answer":"once"}}"#)]
+        #expect(try await say("once", server).isEmpty)
+        #expect(server.asked.count == 1)
+        #expect(server.asked[0].httpBody == Data(#"{"answer":"once"}"#.utf8))
+        #expect(server.asked[0].value(forHTTPHeaderField: "authorization") == "Bearer Ana’s secret")
+    }
+
+    @Test func thePersonHearsWhatElseCameOfIt() async throws {
+        for (reply, words) in [((200, #"{"approval":{"answer":"declined"}}"#), "answered before"), ((200, #"{"approval":{"answer":"withdrawn"}}"#), "taken back"), ((401, "{}"), "Not sent"), ((502, ""), "Nobody knows")] {
+            let server = Server()
+            server.answers = [path: reply]
+            let heard = try await say("once", server)
+            #expect(heard.count == 1 && heard[0].body.contains(words), "\(reply)")
+            #expect(heard[0].info.approval == nil && heard[0].info.chat == "c1")
+            #expect(server.asked.count == 1)
+        }
+        for (code, words) in [(URLError.Code.cannotConnectToHost, "Not sent"), (.notConnectedToInternet, "Not sent"), (.timedOut, "Nobody knows"), (.networkConnectionLost, "Nobody knows")] {
+            let server = Server()
+            server.fails = code
+            let heard = try await say("once", server)
+            #expect(heard.count == 1 && heard[0].body.contains(words), "\(code)")
+            #expect(server.asked.count == 1, "it is never sent again by itself")
+        }
+    }
+
+    @Test(.tags(.householdIsolation)) func oneOnANotificationOfSomeoneBeforeIsNotSent() async throws {
+        for binding in [Binding(server: ana.server, secret: "Ben’s secret"), nil] {
+            let server = Server()
+            #expect(try await say("once", server, as: binding).first?.body.contains("wasn’t sent") == true)
+            #expect(server.asked.isEmpty)
+        }
+    }
+
+    @Test func oneThatWasInterruptedIsNotForgotten() throws {
+        let info = try shown(told(more: question)).info
+        let leave = { saved.set(try JSONEncoder().encode(Answering.Pending(info: info, bot: "Fenir")), forKey: "notices.answering") }
+        var heard: [Notice] = []
+        let answering = Answering(saved: saved) { heard.append($0) }
+        try leave()
+        answering.interrupted(binding: ana)
+        answering.interrupted(binding: ana)
+        #expect(heard.count == 1 && heard[0].body.contains("Nobody knows"))
+        try leave()
+        answering.interrupted(binding: Binding(server: ana.server, secret: "Ben’s secret"))
+        #expect(heard.count == 1)
+    }
+}
+
+@Suite(.tags(.notifyIPhone)) struct RegisteringTests {
+    @Test func theRelayLearnsNothingOfTheHousehold() async throws {
+        let server = Server(), key = try P256.KeyAgreement.PrivateKey(rawRepresentation: ana.key).publicKey.x963Representation
+        server.answers = [
+            "GET /v1/notices/relay": (200, #"{"relay":"https://relay.example","publishers":null}"#), "GET /v1/notices/key": (200, #"{"key":"SERVERKEY"}"#),
+            "POST /v1/addresses": (201, #"{"endpoint":"https://relay.example/p/x"}"#), "PUT /v1/notices/device": (200, "{}"),
+        ]
+        #expect(try await server.household().tellHere(token: Data([0x0a, 0xff]), publicKey: key, preview: false))
+        let relay = server.asked.filter { $0.url?.host == "relay.example" }
+        #expect(relay.count == 1 && relay[0].value(forHTTPHeaderField: "authorization") == nil)
+        #expect(try JSONDecoder().decode([String: String].self, from: relay[0].httpBody!) == ["token": "0aff", "key": "SERVERKEY"])
+        let put = try #require(JSONSerialization.jsonObject(with: server.asked.last!.httpBody!) as? [String: Any]), address = try #require(put["address"] as? [String: Any])
+        #expect(put["id"] as? String == ana.device && put["transport"] as? String == "iphone" && put["preview"] as? Bool == false)
+        #expect(address["endpoint"] as? String == "https://relay.example/p/x")
+        #expect(address["keys"] as? [String: String] == ["p256dh": base64url(key), "auth": base64url(ana.auth)])
+    }
+
+    @Test func withoutARelayNothingLeavesTheHousehold() async throws {
+        let server = Server()
+        server.answers = ["GET /v1/notices/relay": (200, #"{"relay":null,"publishers":null}"#)]
+        #expect(try await server.household().tellHere(token: Data([1]), publicKey: Data(), preview: true) == false)
+        #expect(server.asked.count == 1)
+    }
+}

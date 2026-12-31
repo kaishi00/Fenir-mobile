@@ -1,0 +1,37 @@
+import UserNotifications
+
+/// iOS starts this for each notification before it shows it, also while the phone is locked and the app isn't running.
+final class NotificationService: UNNotificationServiceExtension {
+    private var finish: ((UNNotificationContent) -> Void)?
+    private var given: UNNotificationContent?
+
+    override func didReceive(_ request: UNNotificationRequest, withContentHandler finish: @escaping (UNNotificationContent) -> Void) {
+        self.finish = finish
+        given = request.content
+        let payload = request.content.userInfo["p"] as? String
+        // iOS calls this once for each instance, and nothing else uses it while it waits here.
+        nonisolated(unsafe) let me = self
+        UNUserNotificationCenter.current().getDeliveredNotifications { all in
+            let standing = all.compactMap { Center.read($0.request.content, name: $0.request.identifier) }
+            switch Arrival.of(payload, binding: Keychain.binding(), standing: standing) {
+            case .show(let notice, let old, let names):
+                Center.takeAway(names)
+                me.end(Center.content(notice, silent: old))
+            case .takeAway(let names):
+                Center.takeAway(names)
+                me.end(nil)
+            case .unreadable:
+                me.end(nil)
+            }
+        }
+    }
+
+    /// Too slow. What the relay gave it is shown.
+    override func serviceExtensionTimeWillExpire() { end(nil) }
+
+    private func end(_ content: UNNotificationContent?) {
+        guard let finish, let content = content ?? given else { return }
+        self.finish = nil
+        finish(content)
+    }
+}

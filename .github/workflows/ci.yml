@@ -69,8 +69,10 @@ jobs:
             xcrun simctl list devices available
             exit 1
           fi
+          # Signed by nobody ("-"), which needs no key, or the simulator takes away what the app may use, such as the keychain.
+          unsigned=(CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
           xcodebuild build-for-testing -project Fenir.xcodeproj -scheme Fenir -derivedDataPath build \
-            -destination "platform=iOS Simulator,id=$phone" CODE_SIGNING_ALLOWED=NO
+            -destination "platform=iOS Simulator,id=$phone" "${unsigned[@]}"
           xcrun simctl bootstatus "$phone" -b
           xcrun simctl ui "$phone" appearance dark
           mkdir -p shown
@@ -79,7 +81,7 @@ jobs:
           result=0
           xcodebuild test-without-building -project Fenir.xcodeproj -scheme Fenir -derivedDataPath build \
             -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO \
-            -resultBundlePath Fenir.xcresult CODE_SIGNING_ALLOWED=NO || result=$?
+            -resultBundlePath Fenir.xcresult "${unsigned[@]}" || result=$?
           kill -INT "$film" && wait "$film" || true
           xcrun xcresulttool export attachments --path Fenir.xcresult --output-path shown || true
           exit "$result"
