@@ -43,6 +43,9 @@ final class ChatController: UIViewController {
     /// Rows are kept alive this far above the screen, so that none vanishes while the talk moves up.
     private let beyond: CGFloat = 300
 
+    /// The header was tapped: the bot's own page.
+    var openBot: () -> Void = {}
+
     /// Where the words in the message box start, on screen. A sent message leaves from there.
     var messageBox: (_ spoken: Bool) -> CGPoint? = { _ in nil }
 
@@ -128,13 +131,13 @@ final class ChatController: UIViewController {
         guard top != safeTop else { return }
         safeTop = top
         children.forEach { $0.view.removeFromSuperview(); $0.removeFromParent() }
-        let header = UIHostingController(rootView: ChatHeader(conversation: conversation, state: headerState, safeTop: top, goHome: goHome))
+        let header = UIHostingController(rootView: ChatHeader(conversation: conversation, state: headerState, safeTop: top, goHome: goHome) { [weak self] in self?.openBot() })
         header.safeAreaRegions = []
         header.view.backgroundColor = .clear
         addChild(header)
         headerSpace.addSubview(header.view)
         header.didMove(toParent: self)
-        headerSpace.takes = { $0.y < top + ChatHeader.row }
+        headerSpace.takes = { [headerState] in $0.y < top + ChatHeader.row || !headerState.tucked && ChatHeader.face(top).contains($0) }
         view.setNeedsLayout()
     }
 

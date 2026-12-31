@@ -48,6 +48,18 @@ import XCTest
         wait("Nova opens") { !self.isHome }
         sleep(1)
         picture("3 Nova")
+        // The name and the face open what belongs to the bot. A pull downward closes it.
+        app.buttons["bot-page"].tap()
+        XCTAssert(app.buttons["bot-page-close"].waitForExistence(timeout: 5))
+        sleep(1)
+        picture("3 Nova's page")
+        app.buttons["bot-page-close"].tap()
+        wait("the page is closed") { !self.app.buttons["bot-page-close"].exists }
+        sleep(1)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 88, dy: app.buttons["bot-page"].frame.maxY - 8)).tap()
+        XCTAssert(app.buttons["bot-page-close"].waitForExistence(timeout: 5), "the part of the face below the header counts too")
+        drag(from: CGVector(dx: 0.3, dy: 0.45), to: CGVector(dx: 0.3, dy: 0.98))
+        wait("the page is closed") { !self.app.buttons["bot-page-close"].exists }
         // Across the message box, to the next bot.
         let row = box.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         row.press(forDuration: 0.02, thenDragTo: box.coordinate(withNormalizedOffset: CGVector(dx: -0.3, dy: 0.5)), withVelocity: 900, thenHoldForDuration: 0)

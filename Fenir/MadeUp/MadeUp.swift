@@ -55,6 +55,12 @@ import UIKit
             comingUp: [ComingUp(id: 1, when: "21:00", what: "Atlas asks for the boiler reading"),
                        ComingUp(id: 2, when: "7:30", what: "Nova tells you what the day looks like"),
                        ComingUp(id: 3, when: "9:00", what: "Nova reminds you to call the dentist")],
+            facts: [
+                "Nova": BotFacts(model: "Claude Opus 5.6", memories: 3, tasks: 2, sessions: 1, files: 2),
+                "Scout": BotFacts(model: "Claude Opus 5.6", memories: 2, tasks: 1, sessions: 1, files: 2),
+                "Atlas": BotFacts(model: "Claude Opus 5.6", memories: 2, files: 1),
+                "Mira": BotFacts(model: "Claude Opus 5.6", memories: 2, sessions: 2, files: 2),
+            ],
             hears: { id in
                 let said = ["Nova": "Move the dentist to Friday morning, and tell Noor I’ll be a bit late.",
                             "Scout": "Is there a cheaper one that’s still quiet enough for the bedroom?",

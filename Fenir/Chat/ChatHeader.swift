@@ -12,13 +12,16 @@ import SwiftUI
 
 /// The bot's place: one slim row in its color, with its face over the lower edge.
 struct ChatHeader: View {
-    static let row: CGFloat = 46
-    static let overhang: CGFloat = 26
+    nonisolated static let row: CGFloat = 46
+    nonisolated static let overhang: CGFloat = 26
+    /// Where the face is when it hangs over the edge.
+    nonisolated static func face(_ safeTop: CGFloat) -> CGRect { CGRect(x: 54, y: safeTop - 2, width: 70, height: 70) }
 
     let conversation: Conversation
     let state: ChatHeaderState
     let safeTop: CGFloat
     let goHome: () -> Void
+    let openBot: () -> Void
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -33,13 +36,31 @@ struct ChatHeader: View {
             UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 30, topTrailingRadius: 0)
                 .fill(bot.color.color)
                 .frame(height: safeTop + Self.row)
-            HStack(spacing: 2) {
-                Button(action: goHome) {
-                    Image(systemName: "house").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(.rect)
-                }
+            Button(action: goHome) {
+                Image(systemName: "house").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .buttonStyle(Press())
+            .accessibilityLabel("Home")
+            .foregroundStyle(bot.color.words)
+            .padding(.leading, 8)
+            .padding(.top, safeTop - 4)
+            // The face and the name are one button, for the bot's own page.
+            Button(action: openBot) { who }
                 .buttonStyle(Press())
-                .accessibilityLabel("Home")
-                Color.clear.frame(width: 76, height: 44)
+                .accessibilityLabel(bot.name)
+                .accessibilityValue(conversation.activity.words(role: bot.role))
+                .accessibilityHint("Opens its page")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("bot-page")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var who: some View {
+        let bot = conversation.bot
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 2) {
+                Color.clear.frame(width: 122, height: 44)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(bot.name).font(.fenir(.display, 21)).tracking(-0.2)
                     HStack(spacing: 6) {
@@ -54,8 +75,6 @@ struct ChatHeader: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(height: 44)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 16)
             }
             .foregroundStyle(bot.color.words)
@@ -69,8 +88,18 @@ struct ChatHeader: View {
                 .phaseAnimator([0.0, 6.0, 0.0], trigger: state.landed) { view, dip in
                     view.offset(y: calm ? 0 : dip)
                 } animation: { dip in dip > 0 ? .easeOut(duration: 0.14) : .easeInOut(duration: 0.22) }
-                .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Touch(safeTop: safeTop))
+    }
+}
+
+/// The row right of Home, and all of the face.
+private struct Touch: Shape {
+    let safeTop: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var path = Path(CGRect(x: 54, y: safeTop - 4, width: max(0, rect.width - 54), height: ChatHeader.row + 4))
+        path.addRect(ChatHeader.face(safeTop))
+        return path
     }
 }
