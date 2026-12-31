@@ -4,10 +4,12 @@ import Testing
 
 @MainActor struct ConversationTests {
     private struct Says: Answering {
+        var steps: [Step] = []
         let words: [String]
-        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<String> {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
             AsyncStream { stream in
-                words.forEach { stream.yield($0) }
+                steps.forEach { stream.yield(.step($0)) }
+                words.forEach { stream.yield(.word($0)) }
                 stream.finish()
             }
         }
@@ -30,6 +32,14 @@ import Testing
         #expect(talk.activity == .hasNews)
         talk.isOpen = true
         #expect(talk.activity == .rests)
+    }
+
+    @Test func whatWasDoneStaysAsOneLine() async {
+        let step = Step(kind: .search, purpose: "Looking", detail: "noise"), page = Step(kind: .read, purpose: "Reading", detail: "a page")
+        let talk = Conversation(bot: .sample("Scout"), messages: [], source: Says(steps: [step, step, page], words: ["Yes."]))
+        talk.send("Is it quiet?")
+        while talk.isAnswering { await Task.yield() }
+        #expect(answers(talk).first?.workInShort == "Searched twice, read a page, 1 s")
     }
 
     @Test func stoppingEndsIt() {
@@ -60,6 +70,24 @@ struct SwipeTests {
         #expect(Swipe.finishes(distance: 40, speed: 500, width: 393))
         #expect(!Swipe.finishes(distance: 20, speed: 500, width: 393))
         #expect(!Swipe.finishes(distance: 300, speed: -400, width: 393), "turned around")
+    }
+
+    @Test func aSentMessageStartsInTheBoxAndLandsInItsPlace() {
+        let flight = Flight(message: 1, start: CGPoint(x: 70, y: 800), began: 10)
+        #expect(flight.left(to: CGPoint(x: 200, y: 600), at: 10) == CGPoint(x: -130, y: 200))
+        #expect(flight.left(to: CGPoint(x: 200, y: 500), at: 10.5) == .zero, "wherever its place is by then")
+    }
+
+    @Test func whatComesInOnlyAddsToTheWayLeft() {
+        var page = Glide()
+        page.add(80)
+        #expect(page.go(for: 0.085) && abs(page.left - 80 / M_E) < 0.01)
+        let left = page.left
+        page.add(24)
+        #expect(page.left == left + 24)
+        var pictures = 0
+        while page.go(for: 1 / 120) { pictures += 1 }
+        #expect(page.left == 0 && pictures < 80)
     }
 
     @Test func settingsHeaderFoldsIntoTheCorner() {

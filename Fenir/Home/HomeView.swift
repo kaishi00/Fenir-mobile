@@ -3,6 +3,7 @@ import SwiftUI
 /// What needs the person first, then what is going on, what is new and what comes next.
 struct HomeView: View {
     let model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var waiting: [Conversation] { model.conversations.filter { $0.waiting != nil } }
     private var news: [Conversation] { model.conversations.filter { $0.activity == .hasNews } }
@@ -68,7 +69,6 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .overlay(alignment: .top) { header }
         .background(Color.page)
-        .accessibilityIdentifier("home")
     }
 
     private var lead: String {
@@ -121,9 +121,10 @@ struct HomeView: View {
                     Avatar(bot: bot, size: 58, activity: conversation.activity)
                         .background { Cut().fill(bot.color.words).padding(-3) }
                     Text(bot.name).font(.fenir(.strong, 16))
-                    Text(message.about).font(.fenir(.text, 14))
+                    // With large text the title says enough.
+                    if !textSize.isAccessibilitySize { Text(message.about).font(.fenir(.text, 14)) }
                     Spacer(minLength: 4)
-                    Text(message.at, format: .dateTime.hour().minute()).font(.fenir(.text, 14)).monospacedDigit()
+                    Text(message.at, format: .dateTime.hour().minute()).font(.fenir(.text, 14)).monospacedDigit().minimumScaleFactor(0.6)
                 }
                 .lineLimit(1)
                 .contentShape(.rect)

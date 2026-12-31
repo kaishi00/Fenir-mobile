@@ -6,6 +6,8 @@ import SwiftUI
     var tucked = false
     /// The chat has come in, so the face is in its place.
     var arrived = true
+    /// Counts the messages that landed. The face takes note of each.
+    var landed = 0
 }
 
 /// The bot's place: one slim row in its color, with its face over the lower edge.
@@ -17,10 +19,16 @@ struct ChatHeader: View {
     let state: ChatHeaderState
     let safeTop: CGFloat
     let goHome: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         let bot = conversation.bot
         ZStack(alignment: .topLeading) {
+            // Words fade out before they reach the face.
+            LinearGradient(colors: [.page, .page.opacity(0)], startPoint: .init(x: 0.5, y: 0.4), endPoint: .bottom)
+                .frame(height: 32 + Self.overhang)
+                .offset(y: safeTop + Self.row - 32)
+                .allowsHitTesting(false)
             UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8, bottomTrailingRadius: 30, topTrailingRadius: 0)
                 .fill(bot.color.color)
                 .frame(height: safeTop + Self.row)
@@ -55,6 +63,9 @@ struct ChatHeader: View {
                 .scaleEffect(state.tucked ? 0.6 : state.arrived ? 1 : 0.6, anchor: .top)
                 .offset(x: 54, y: safeTop - 2 + (state.tucked ? -1 : state.arrived ? 0 : -22))
                 .animation(.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.28), value: state.tucked)
+                .phaseAnimator([0.0, 6.0, 0.0], trigger: state.landed) { view, dip in
+                    view.offset(y: calm ? 0 : dip)
+                } animation: { dip in dip > 0 ? .easeOut(duration: 0.14) : .easeInOut(duration: 0.22) }
                 .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

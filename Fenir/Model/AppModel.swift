@@ -63,6 +63,12 @@ struct ComingUp: Identifiable, Equatable, Sendable {
 
     @ObservationIgnored weak var stage: (any Stage)?
     @ObservationIgnored private var hearing: Task<Void, Never>?
+    /// How many fingers are on the glass.
+    @ObservationIgnored var fingers = 0
+    /// The holds whose finger is still down, and the one that a dictation belongs to.
+    @ObservationIgnored private var holds: Set<UUID> = []
+    @ObservationIgnored private var talkingHold: UUID?
+    /// Until a moment after the finger is up. The button under it takes the release for a tap.
     @ObservationIgnored private var tapsWait = false
 
     init(household: Household) {
@@ -74,7 +80,7 @@ struct ComingUp: Identifiable, Equatable, Sendable {
     /// Whose place the message box is in. At Home it keeps the last one, so that nothing jumps while it leaves.
     private(set) var lastOpen: String?
 
-    static let rowHeight: CGFloat = 72
+    nonisolated static let rowHeight: CGFloat = 72
     var composerHeight: CGFloat { max(44, fieldHeight) + 12 }
     var dockHeight: CGFloat { current == nil ? Self.rowHeight : composerHeight + (choosing ? Self.rowHeight - 8 : 0) }
 
@@ -117,6 +123,7 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         drafts[conversation.id] = nil
         fieldHeight = 44
+        stage?.buzz(strong: false)
         conversation.send(text)
     }
 
@@ -130,11 +137,26 @@ struct ComingUp: Identifiable, Equatable, Sendable {
 
     // MARK: Saying it
 
-    func talk(to id: String, held: Bool) {
+    /// A tap on the microphone. It goes on until a button ends it.
+    func talk(to id: String) {
+        if !tapsWait { listen(to: id, hold: nil) }
+    }
+
+    /// A finger has held a face or the microphone. It gets a name, because only this finger may send what is said now.
+    /// With another finger on the glass nothing starts: nobody could tell which one means it.
+    func held(_ id: String) -> UUID {
+        let hold = UUID()
+        holds.insert(hold)
+        tapsWait = true
+        if fingers <= 1 { listen(to: id, hold: hold) }
+        return hold
+    }
+
+    private func listen(to id: String, hold: UUID?) {
         guard dictation == nil, let conversation = conversation(id) else { return }
-        dictation = Dictation(conversation: conversation.id, held: held, now: .now)
+        dictation = Dictation(conversation: conversation.id, held: hold != nil, now: .now)
+        talkingHold = hold
         talkedFrom = id
-        if held { tapsWait = true }
         stage?.buzz(strong: false)
         let words = household.hears(id)
         hearing = Task { [weak self] in
@@ -146,9 +168,10 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The finger that started it was lifted by the person.
-    func lifted() {
-        letTapsThrough()
+    /// The person lifted this finger. Only the one that started it sends.
+    func lifted(_ hold: UUID) {
+        ended(hold)
+        guard hold == talkingHold else { return }
         switch dictation?.lift() {
         case .send: sendDictation()
         case .drop: endDictation()
@@ -156,15 +179,20 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         }
     }
 
-    func slidUp() {
-        guard dictation?.phase == .held else { return }
+    func slidUp(_ hold: UUID) {
+        guard hold == talkingHold, dictation?.phase == .held else { return }
         dictation?.slideUp()
         stage?.buzz(strong: true)
     }
 
+    /// The system took this finger's touch away.
+    func taken(_ hold: UUID) {
+        ended(hold)
+        if hold == talkingHold { interrupted() }
+    }
+
     /// Anything but the person's own lift or button. Never sends.
     func interrupted() {
-        letTapsThrough()
         if dictation?.interrupt(now: .now) == false { endDictation() }
     }
 
@@ -173,6 +201,7 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         endDictation()
         guard !said.words.isEmpty, let conversation = conversation(said.conversation) else { return }
         if current != conversation.id { stage?.open(conversation.id) }
+        stage?.buzz(strong: false)
         conversation.send(said.text, spokenSeconds: max(1, Int((said.stopped ?? .now).timeIntervalSince(said.started))))
     }
 
@@ -186,13 +215,14 @@ struct ComingUp: Identifiable, Equatable, Sendable {
         hearing?.cancel()
         hearing = nil
         dictation = nil
+        talkingHold = nil
     }
 
-    private func letTapsThrough() {
-        guard tapsWait else { return }
+    private func ended(_ hold: UUID) {
+        holds.remove(hold)
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(60))
-            self?.tapsWait = false
+            if self?.holds.isEmpty == true { self?.tapsWait = false }
         }
     }
 }

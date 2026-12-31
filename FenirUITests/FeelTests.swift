@@ -33,6 +33,7 @@ import XCTest
 
     func testGoingInAndOut() {
         XCTAssert(face("Nova").waitForExistence(timeout: 20))
+        XCTAssert(isHome)
         picture("1 Home")
         face("Atlas").tap()
         wait("the chat covers Home") { !self.isHome }
@@ -66,6 +67,7 @@ import XCTest
         wait("Nova opens") { !self.isHome }
         box.tap()
         app.typeText("What does tomorrow look like?")
+        sleep(1)
         picture("6 Writing")
         app.buttons["Send"].tap()
         sleep(1)
@@ -76,6 +78,19 @@ import XCTest
         app.swipeDown(velocity: .fast)
         sleep(1)
         picture("9 Reading back")
+        // The second thing Scout is asked, it looks up.
+        app.buttons["message-face"].tap()
+        face("Scout").tap()
+        wait("Scout opens") { self.box.label == "Message Scout" }
+        for text in ["Is it loud?", "Are you sure?"] {
+            box.tap()
+            app.typeText(text)
+            app.buttons["Send"].tap()
+            sleep(text == "Is it loud?" ? 4 : 6)
+        }
+        picture("9a Looking it up")
+        sleep(5)
+        picture("9b Looked up")
     }
 
     func testHoldingToTalk() {
@@ -99,6 +114,10 @@ import XCTest
         wait("the message is in Scout's chat") { !self.isHome && self.box.label == "Message Scout" }
         sleep(1)
         picture("12 Sent by letting go")
+        // The microphone's own release isn't a tap on it.
+        app.buttons["microphone"].press(forDuration: 2)
+        sleep(1)
+        XCTAssertFalse(app.buttons["Cancel"].exists, "no second recording began")
     }
 
     func testSettingsFold() {

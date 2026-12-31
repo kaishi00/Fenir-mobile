@@ -6,13 +6,13 @@ import UIKit
 /// SwiftUI's own gestures don't tell a finger that was lifted from one that was taken away. UIKit does:
 /// only `.ended` is the person letting go, and `.cancelled` and `.failed` never send anything.
 struct Hold: UIGestureRecognizerRepresentable {
-    let began: () -> Void
-    let slidUp: () -> Void
-    let lifted: () -> Void
-    let interrupted: () -> Void
+    let talkTo: String
+    let model: AppModel
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var start: CGFloat = 0
+        /// This finger's name, while it is down.
+        var hold: UUID?
         /// The button under the finger still shows that it is pressed.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
     }
@@ -28,32 +28,22 @@ struct Hold: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
-        let y = press.location(in: nil).y
+        let finger = context.coordinator, y = press.location(in: nil).y
         switch press.state {
         case .began:
-            context.coordinator.start = y
-            began()
+            finger.start = y
+            Motion.with(Motion.panel) { finger.hold = model.held(talkTo) }
         case .changed:
-            if context.coordinator.start - y > 70 { slidUp() }
+            if finger.start - y > 70, let hold = finger.hold { Motion.with(Motion.quick) { model.slidUp(hold) } }
         case .ended:
-            lifted()
+            guard let hold = finger.hold else { return }
+            finger.hold = nil
+            Motion.with(.easeOut(duration: 0.17)) { model.lifted(hold) }
         case .cancelled, .failed:
-            interrupted()
+            guard let hold = finger.hold else { return }
+            finger.hold = nil
+            Motion.with(Motion.quick) { model.taken(hold) }
         default: break
-        }
-    }
-}
-
-extension Hold {
-    @MainActor init(talkTo id: String, in model: AppModel) {
-        self.init {
-            Motion.with(Motion.panel) { model.talk(to: id, held: true) }
-        } slidUp: {
-            Motion.with(Motion.quick) { model.slidUp() }
-        } lifted: {
-            Motion.with(.easeOut(duration: 0.17)) { model.lifted() }
-        } interrupted: {
-            Motion.with(Motion.quick) { model.interrupted() }
         }
     }
 }

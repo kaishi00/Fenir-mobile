@@ -12,7 +12,6 @@ struct DockLayer: View {
                 .offset(y: 60)
                 .allowsHitTesting(false)
             Dock(model: model)
-                .accessibilityHidden(model.dictation != nil)
             if let dictation = model.dictation, let conversation = model.conversation(dictation.conversation) {
                 DictationPanel(model: model, dictation: dictation, bot: conversation.bot)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.panelHeight = $0 }
@@ -43,6 +42,8 @@ struct Dock: View {
     }
 
     private var inChat: Bool { model.current != nil }
+    /// Hiding is said for each part, because a `false` further out would show VoiceOver what is hidden inside.
+    private var isTalking: Bool { model.dictation != nil }
     private var showsFaces: Bool { !inChat || model.choosing }
     private var bots: [Conversation] { model.conversations }
 
@@ -56,7 +57,7 @@ struct Dock: View {
                 .offset(x: inChat ? 0 : 14, y: places.height - model.composerHeight)
                 .opacity(inChat ? 1 : 0)
                 .allowsHitTesting(inChat)
-                .accessibilityHidden(!inChat)
+                .accessibilityHidden(!inChat || isTalking)
             ForEach(Array(bots.enumerated()), id: \.element.id) { at, conversation in
                 face(conversation, at: at, places)
             }
@@ -92,12 +93,12 @@ struct Dock: View {
                 .contentShape(.rect)
         }
         .buttonStyle(Press())
-        .gesture(Hold(talkTo: conversation.id, in: model))
+        .gesture(Hold(talkTo: conversation.id, model: model))
         .accessibilityLabel(conversation.bot.name)
         .accessibilityValue(conversation.activity.words(role: conversation.bot.role))
         .accessibilityHint("Opens the chat")
-        .accessibilityAction(named: "Talk to \(conversation.bot.name)") { model.talk(to: conversation.id, held: false) }
-        .accessibilityHidden(!showsFaces)
+        .accessibilityAction(named: "Talk to \(conversation.bot.name)") { model.talk(to: conversation.id) }
+        .accessibilityHidden(!showsFaces || isTalking)
         .accessibilityIdentifier("face-\(conversation.id)")
         .scaleEffect(showsFaces ? 1 : isOpen ? Places.small / Places.face : 0.6)
         .opacity(showsFaces || isOpen ? 1 : 0)
@@ -123,7 +124,7 @@ struct Dock: View {
         .opacity(model.choosing ? 1 : 0)
         .scaleEffect(model.choosing ? 1 : 0.8)
         .allowsHitTesting(model.choosing)
-        .accessibilityHidden(!model.choosing)
+        .accessibilityHidden(!model.choosing || isTalking)
     }
 
     private func chosenPlace(_ places: Places) -> some View {
@@ -159,7 +160,7 @@ struct Composer: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .gesture(Hold(talkTo: conversation?.id ?? "", in: model))
+            .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
             .accessibilityLabel("\(name). \(model.choosing ? "Hide" : "Show") all bots")
             .accessibilityIdentifier("message-face")
 
@@ -169,6 +170,8 @@ struct Composer: View {
                 .tint(.turn)
                 .lineLimit(1...5)
                 .focused(writes)
+                // As tall as its words. The bar follows it, not the other way round.
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 11)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -180,11 +183,11 @@ struct Composer: View {
                 .accessibilityLabel("Message \(name)")
                 .accessibilityIdentifier("message-box")
 
-            Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id, held: false) } } } label: {
+            Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id) } } } label: {
                 Image(systemName: "mic").font(.system(size: 20)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(Press())
-            .gesture(Hold(talkTo: conversation?.id ?? "", in: model))
+            .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
             .accessibilityLabel("Say it")
             .accessibilityIdentifier("microphone")
 
