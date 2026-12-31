@@ -1,13 +1,13 @@
 import Foundation
 
 /// What notifications ask of the person's own server, and the one thing they ask of the relay.
-struct Household: Sendable {
+struct HomeServer: Sendable {
     /// `never`: it surely didn't get there. `unknown`: it may have.
     enum Trouble: Error, Equatable { case never, unknown, refused(Int) }
     typealias Ask = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    let binding: Binding
-    var ask: Ask = Household.overTheNetwork
+    let binding: PhoneBinding
+    var ask: Ask = HomeServer.overTheNetwork
 
     static let overTheNetwork: Ask = { request in
         let session = URLSession(configuration: .ephemeral)

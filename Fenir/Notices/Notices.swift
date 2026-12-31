@@ -10,7 +10,7 @@ final class Notices: NSObject {
 
     private(set) var state = State.off
     private let saved = UserDefaults.standard
-    private lazy var answering = Answering { notice in
+    private lazy var answering = LockScreenAnswer { notice in
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: Center.content(notice), trigger: nil))
     }
 
@@ -35,7 +35,7 @@ final class Notices: NSObject {
     }
 
     func signedIn(server: URL, secret: String) throws {
-        try Keychain.save(Binding(server: server, secret: secret))
+        try Keychain.save(PhoneBinding(server: server, secret: secret))
         clear()
     }
 
@@ -69,7 +69,7 @@ final class Notices: NSObject {
         guard settings.authorizationStatus == .authorized else { return }
         let result: State
         do {
-            let told = try await Household(binding: binding).tellHere(token: token, publicKey: key.publicKey.x963Representation, preview: preview)
+            let told = try await HomeServer(binding: binding).tellHere(token: token, publicKey: key.publicKey.x963Representation, preview: preview)
             result = told ? .on : .noRelay
         } catch { result = .failed }
         if Keychain.binding()?.device == binding.device { state = result }
@@ -89,7 +89,7 @@ final class Notices: NSObject {
     }
 
     fileprivate func answered(_ said: String, _ notice: Notice) async {
-        await answering.send(said, to: notice, household: Keychain.binding().map { Household(binding: $0) })
+        await answering.send(said, to: notice, household: Keychain.binding().map { HomeServer(binding: $0) })
     }
 }
 

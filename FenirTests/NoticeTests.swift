@@ -30,7 +30,7 @@ func from64(_ text: String) -> Data {
 }
 
 /// Seals as the server does, for a phone.
-func seal(_ text: String, for binding: Binding) throws -> String {
+func seal(_ text: String, for binding: PhoneBinding) throws -> String {
     let phone = try P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key).publicKey, mine = P256.KeyAgreement.PrivateKey()
     let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }, own = mine.publicKey.x963Representation
     let both = try mine.sharedSecretFromKeyAgreement(with: phone).hkdfDerivedSymmetricKey(
@@ -41,11 +41,11 @@ func seal(_ text: String, for binding: Binding) throws -> String {
     return (salt + [0, 0, 16, 0, 65] + own + box.ciphertext + box.tag).base64EncodedString()
 }
 
-let ana = Binding(server: URL(string: "https://fenir.example")!, secret: "Ana’s secret")
+let ana = PhoneBinding(server: URL(string: "https://fenir.example")!, secret: "Ana’s secret")
 func told(_ device: String = ana.device, id: String = "n1", chat: String = "c1", at: Int = 1000, preview: String? = "Tea is ready", more: String = "") -> String {
     #"{"device":"\#(device)","id":"\#(id)","chat":"\#(chat)","slot":null,"at":\#(at),"bot":"Fenir","why":"answered","preview":\#(preview.map { "\"\($0)\"" } ?? "null")\#(more)}"#
 }
-func shown(_ text: String, binding: Binding = ana, standing: [Notice] = []) throws -> Notice {
+func shown(_ text: String, binding: PhoneBinding = ana, standing: [Notice] = []) throws -> Notice {
     guard case .show(var notice, _, _) = Arrival.of(try seal(text, for: binding), binding: binding, standing: standing) else { throw Sealed.Broken() }
     notice.name = notice.info.id
     return notice
@@ -111,7 +111,7 @@ private let question = #","asks":{"id":"5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11","o
 
     /// Ana signed out, Ben signed in on the same phone, and one of hers was still on its way.
     @Test(.tags(.householdIsolation)) func nobodyOpensWhatWasForSomeoneBefore() throws {
-        let ben = Binding(server: ana.server, secret: "Ben’s secret"), hers = try seal(told(), for: ana)
+        let ben = PhoneBinding(server: ana.server, secret: "Ben’s secret"), hers = try seal(told(), for: ana)
         #expect(ben.device != ana.device && ben.key != ana.key)
         #expect(Arrival.of(hers, binding: ben, standing: []) == .unreadable)
         #expect(Arrival.of(hers, binding: nil, standing: []) == .unreadable)
@@ -127,8 +127,8 @@ private final class Server: @unchecked Sendable {
     var asked: [URLRequest] = []
     var answers: [String: (Int, String)] = [:]
     var fails: URLError.Code?
-    func household(_ binding: Binding = ana) -> Household {
-        Household(binding: binding) { request in
+    func household(_ binding: PhoneBinding = ana) -> HomeServer {
+        HomeServer(binding: binding) { request in
             self.asked.append(request)
             if let code = self.fails { throw URLError(code) }
             let (status, body) = self.answers["\(request.httpMethod!) \(request.url!.path)"] ?? (404, "{}")
@@ -137,13 +137,13 @@ private final class Server: @unchecked Sendable {
     }
 }
 
-@Suite(.tags(.notifyIPhone)) struct AnsweringTests {
+@Suite(.tags(.notifyIPhone)) struct LockScreenAnswerTests {
     private let path = "POST /v1/approvals/5b0f3a52-7a55-4c36-9a3c-0d8a4b8f1c11"
     private let saved: UserDefaults = { let name = "test-\(UUID())"; return UserDefaults(suiteName: name)! }()
 
-    private func say(_ said: String, _ server: Server, as binding: Binding? = ana) async throws -> [Notice] {
+    private func say(_ said: String, _ server: Server, as binding: PhoneBinding? = ana) async throws -> [Notice] {
         var heard: [Notice] = []
-        await Answering(saved: saved) { heard.append($0) }.send(said, to: try shown(told(more: question)), household: binding.map { server.household($0) })
+        await LockScreenAnswer(saved: saved) { heard.append($0) }.send(said, to: try shown(told(more: question)), household: binding.map { server.household($0) })
         return heard
     }
 
@@ -175,7 +175,7 @@ private final class Server: @unchecked Sendable {
     }
 
     @Test(.tags(.householdIsolation)) func oneOnANotificationOfSomeoneBeforeIsNotSent() async throws {
-        for binding in [Binding(server: ana.server, secret: "Ben’s secret"), nil] {
+        for binding in [PhoneBinding(server: ana.server, secret: "Ben’s secret"), nil] {
             let server = Server()
             #expect(try await say("once", server, as: binding).first?.body.contains("wasn’t sent") == true)
             #expect(server.asked.isEmpty)
@@ -184,15 +184,15 @@ private final class Server: @unchecked Sendable {
 
     @Test func oneThatWasInterruptedIsNotForgotten() throws {
         let info = try shown(told(more: question)).info
-        let leave = { saved.set(try JSONEncoder().encode(Answering.Pending(info: info, bot: "Fenir")), forKey: "notices.answering") }
+        let leave = { saved.set(try JSONEncoder().encode(LockScreenAnswer.Pending(info: info, bot: "Fenir")), forKey: "notices.answering") }
         var heard: [Notice] = []
-        let answering = Answering(saved: saved) { heard.append($0) }
+        let answering = LockScreenAnswer(saved: saved) { heard.append($0) }
         try leave()
         answering.interrupted(binding: ana)
         answering.interrupted(binding: ana)
         #expect(heard.count == 1 && heard[0].body.contains("Nobody knows"))
         try leave()
-        answering.interrupted(binding: Binding(server: ana.server, secret: "Ben’s secret"))
+        answering.interrupted(binding: PhoneBinding(server: ana.server, secret: "Ben’s secret"))
         #expect(heard.count == 1)
     }
 }

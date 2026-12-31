@@ -53,7 +53,7 @@ enum Arrival: Equatable {
     case unreadable
 
     /// `payload`: what the relay passed on. `standing`: what is on the phone now.
-    static func of(_ payload: String?, binding: Binding?, standing: [Notice]) -> Arrival {
+    static func of(_ payload: String?, binding: PhoneBinding?, standing: [Notice]) -> Arrival {
         guard let binding, let payload, let sealed = Data(base64Encoded: payload),
               let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key),
               let plain = try? Sealed.open(sealed, key: key, auth: binding.auth),

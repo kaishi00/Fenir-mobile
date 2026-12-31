@@ -4,7 +4,7 @@ import Security
 
 /// What ties this phone to the person who is signed in: where their Fenir is, and what opens their notifications. It is
 /// made at sign-in and gone at sign-out, so whatever is still on its way then can't be opened by the next person.
-struct Binding: Codable, Equatable, Sendable {
+struct PhoneBinding: Codable, Equatable, Sendable {
     /// How the server knows this phone. A new one each time.
     let device: String
     let server: URL
@@ -33,7 +33,7 @@ enum Keychain {
          kSecAttrAccessGroup: group, kSecUseDataProtectionKeychain: true]
     }
 
-    static func save(_ binding: Binding) throws {
+    static func save(_ binding: PhoneBinding) throws {
         try remove()
         var new = item
         new[kSecValueData] = try JSONEncoder().encode(binding)
@@ -42,11 +42,11 @@ enum Keychain {
         guard status == errSecSuccess else { throw Refused(status: status) }
     }
 
-    static func binding() -> Binding? {
+    static func binding() -> PhoneBinding? {
         var query = item, found: CFTypeRef?
         query[kSecReturnData] = true
         guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-        return try? JSONDecoder().decode(Binding.self, from: data)
+        return try? JSONDecoder().decode(PhoneBinding.self, from: data)
     }
 
     static func remove() throws {
