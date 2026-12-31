@@ -12,7 +12,6 @@ struct DockLayer: View {
                 .offset(y: 60)
                 .allowsHitTesting(false)
             Dock(model: model)
-                .accessibilityHidden(model.dictation != nil)
             if let dictation = model.dictation, let conversation = model.conversation(dictation.conversation) {
                 DictationPanel(model: model, dictation: dictation, bot: conversation.bot)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.panelHeight = $0 }
@@ -43,6 +42,8 @@ struct Dock: View {
     }
 
     private var inChat: Bool { model.current != nil }
+    /// Hiding is said for each part, because a `false` further out would show VoiceOver what is hidden inside.
+    private var isTalking: Bool { model.dictation != nil }
     private var showsFaces: Bool { !inChat || model.choosing }
     private var bots: [Conversation] { model.conversations }
 
@@ -56,7 +57,7 @@ struct Dock: View {
                 .offset(x: inChat ? 0 : 14, y: places.height - model.composerHeight)
                 .opacity(inChat ? 1 : 0)
                 .allowsHitTesting(inChat)
-                .accessibilityHidden(!inChat)
+                .accessibilityHidden(!inChat || isTalking)
             ForEach(Array(bots.enumerated()), id: \.element.id) { at, conversation in
                 face(conversation, at: at, places)
             }
@@ -97,7 +98,7 @@ struct Dock: View {
         .accessibilityValue(conversation.activity.words(role: conversation.bot.role))
         .accessibilityHint("Opens the chat")
         .accessibilityAction(named: "Talk to \(conversation.bot.name)") { model.talk(to: conversation.id, held: false) }
-        .accessibilityHidden(!showsFaces)
+        .accessibilityHidden(!showsFaces || isTalking)
         .accessibilityIdentifier("face-\(conversation.id)")
         .scaleEffect(showsFaces ? 1 : isOpen ? Places.small / Places.face : 0.6)
         .opacity(showsFaces || isOpen ? 1 : 0)
@@ -123,7 +124,7 @@ struct Dock: View {
         .opacity(model.choosing ? 1 : 0)
         .scaleEffect(model.choosing ? 1 : 0.8)
         .allowsHitTesting(model.choosing)
-        .accessibilityHidden(!model.choosing)
+        .accessibilityHidden(!model.choosing || isTalking)
     }
 
     private func chosenPlace(_ places: Places) -> some View {

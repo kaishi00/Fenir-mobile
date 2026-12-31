@@ -68,7 +68,6 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .overlay(alignment: .top) { header }
         .background(Color.page)
-        .accessibilityIdentifier("home")
     }
 
     private var lead: String {

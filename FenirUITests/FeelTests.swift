@@ -33,6 +33,8 @@ import XCTest
 
     func testGoingInAndOut() {
         XCTAssert(face("Nova").waitForExistence(timeout: 20))
+        XCTAssert(isHome)
+        XCTAssertFalse(app.buttons["message-face"].exists, "the message box isn't there for VoiceOver yet")
         picture("1 Home")
         face("Atlas").tap()
         wait("the chat covers Home") { !self.isHome }
@@ -76,6 +78,19 @@ import XCTest
         app.swipeDown(velocity: .fast)
         sleep(1)
         picture("9 Reading back")
+        // The second thing Scout is asked, it looks up.
+        app.buttons["message-face"].tap()
+        face("Scout").tap()
+        wait("Scout opens") { self.box.label == "Message Scout" }
+        for text in ["Is it loud?", "Are you sure?"] {
+            box.tap()
+            app.typeText(text)
+            app.buttons["Send"].tap()
+            sleep(text == "Is it loud?" ? 4 : 6)
+        }
+        picture("9a Looking it up")
+        sleep(5)
+        picture("9b Looked up")
     }
 
     func testHoldingToTalk() {
