@@ -161,7 +161,7 @@ struct Composer: View {
             }
             .buttonStyle(.plain)
             .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
-            .accessibilityLabel("\(name). \(model.choosing ? "Hide" : "Show") all bots")
+            .accessibilityLabel(model.choosing ? Text("\(name). Hide all bots") : Text("\(name). Show all bots"))
             .accessibilityIdentifier("message-face")
 
             TextField("", text: Binding { model.draft } set: { model.write($0) }, prompt: Text("Message \(name)").foregroundStyle(Color.quiet), axis: .vertical)
@@ -203,7 +203,7 @@ struct Composer: View {
         .animation(Motion.bounce, value: conversation?.isAnswering)
     }
 
-    private func action(_ sign: String, _ label: String, _ color: Color, _ words: Color, press: @escaping () -> Void) -> some View {
+    private func action(_ sign: String, _ label: LocalizedStringResource, _ color: Color, _ words: Color, press: @escaping () -> Void) -> some View {
         Button(action: press) {
             Image(systemName: sign)
                 .font(.system(size: 18, weight: .semibold))
@@ -212,7 +212,7 @@ struct Composer: View {
                 .background(color, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 18, topTrailingRadius: 6))
         }
         .buttonStyle(Press())
-        .accessibilityLabel(label)
+        .accessibilityLabel(Text(label))
         .transition(.scale(scale: 0.5).combined(with: .opacity))
     }
 }

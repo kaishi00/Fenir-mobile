@@ -40,6 +40,9 @@ import Testing
         talk.send("Is it quiet?")
         while talk.isAnswering { await Task.yield() }
         #expect(answers(talk).first?.workInShort == "Searched twice, read a page, 1 s")
+        let did = { (kinds: [Step.Kind]) in Answer(text: "Done", steps: kinds.map { Step(kind: $0, purpose: "", detail: "") }).workInShort }
+        #expect(did([.search]) == "Searched once" && did([.search, .search, .search]) == "Searched 3 times")
+        #expect(did([.run]) == "Ran a command" && did([.read, .read, .run, .run]) == "Read 2 pages, ran 2 commands")
     }
 
     @Test func stoppingEndsIt() {
@@ -55,10 +58,10 @@ import Testing
         let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
         let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Silent())
         #expect(talk.activity == .needsYou)
-        talk.decide(1, "Don’t run", allows: false)
-        talk.decide(1, "Run once")
+        talk.decide(1, .declined)
+        talk.decide(1, .once)
         #expect(talk.waiting == nil)
-        #expect(talk.messages.map(\.kind) == [.decided("Don’t run", stopped: true)])
+        #expect(talk.messages.map(\.kind) == [.decided(.declined)])
         #expect(!talk.isAnswering)
     }
 }

@@ -5,7 +5,7 @@ struct WaitingCard: View {
     let message: Message
     let bot: Bot
     var atHome = false
-    var decide: (String, Bool) -> Void
+    var decide: (Decision) -> Void
 
     var body: some View {
         switch message.kind {
@@ -50,19 +50,19 @@ struct WaitingCard: View {
     }
 
     @ViewBuilder private var approvalButtons: some View {
-        CardButton(title: "Run once", bot: bot, atHome: atHome, main: true) { decide("Run once", true) }
-        CardButton(title: "Don’t run", bot: bot, atHome: atHome) { decide("Don’t run", false) }
+        CardButton(title: Text("Run once"), bot: bot, atHome: atHome, main: true) { decide(.once) }
+        CardButton(title: Text("Don’t run"), bot: bot, atHome: atHome) { decide(.declined) }
     }
 
     private func choices(_ question: Question, _ alignment: Alignment) -> some View {
         ForEach(question.choices, id: \.self) { choice in
-            CardButton(title: choice, bot: bot, atHome: atHome, wide: alignment) { decide(choice, true) }
+            CardButton(title: Text(verbatim: choice), bot: bot, atHome: atHome, wide: alignment) { decide(.choice(choice)) }
         }
     }
 }
 
 struct CardButton: View {
-    let title: String
+    let title: Text
     let bot: Bot
     let atHome: Bool
     var main = false
@@ -71,7 +71,7 @@ struct CardButton: View {
 
     var body: some View {
         Button(action: press) {
-            Text(title)
+            title
                 .font(.fenir(.strong, 16))
                 .lineLimit(1)
                 .padding(.horizontal, 17)

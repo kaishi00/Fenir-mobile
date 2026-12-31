@@ -51,12 +51,12 @@ struct BotPageContent: View {
                 .padding(.trailing, -12)
             }
             .padding(.bottom, 16)
-            ListRow(title: "Picture", sign: "photo", value: "Your own", press: press)
-            ListRow(title: "Color", sign: "paintpalette", value: "From the picture", line: true, press: press) {
+            ListRow(title: "Picture", sign: "photo", value: Text("Your own"), press: press)
+            ListRow(title: "Color", sign: "paintpalette", value: Text("From the picture"), line: true, press: press) {
                 Cut().fill(bot.color.color).frame(width: 22, height: 22)
             }
             ListRow(title: "Job and personality", sign: "text.quote", line: true, press: press)
-            ListRow(title: "Model", sign: "cpu", value: facts.model, line: true, press: press)
+            ListRow(title: "Model", sign: "cpu", value: Text(verbatim: facts.model), line: true, press: press)
             Color.clear.frame(height: 20)
             ListRow(title: "What it remembers", sign: "bookmark", value: count(facts.memories), press: press)
             ListRow(title: "Tasks", sign: "checklist", value: count(facts.tasks), line: true, press: press)
@@ -68,5 +68,5 @@ struct BotPageContent: View {
         .padding(.bottom, 12)
     }
 
-    private func count(_ number: Int) -> String { number == 0 ? "None yet" : String(number) }
+    private func count(_ number: Int) -> Text { number == 0 ? Text("None yet") : Text(number, format: .number) }
 }

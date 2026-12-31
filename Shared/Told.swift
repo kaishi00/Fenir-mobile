@@ -75,7 +75,7 @@ enum Arrival: Equatable {
         if let asks = told.asks, asks.may.contains("once") {
             notice.subtitle = asks.title
             notice.body = asks.what
-            if let sites = asks.sites { notice.body = "Reaches \(sites.split(separator: " ").joined(separator: ", "))\n\(asks.what)" }
+            if let sites = asks.sites { notice.body = String(localized: "Reaches \(sites.split(separator: " ").map(String.init).formatted(.list(type: .and, width: .narrow)))") + "\n" + asks.what }
             notice.info.approval = asks.id
         }
         return .show(notice, old: false, takeAway: takeAway)
@@ -84,10 +84,10 @@ enum Arrival: Equatable {
     /// The same words as in the web app.
     private static func without(_ why: String?) -> String {
         switch why {
-        case "test": "Notifications work on this phone."
-        case "answered": "New answer"
-        case "reminder": "Reminder"
-        default: "There’s no whole answer. Open the chat to go on."
+        case "test": String(localized: "Notifications work on this phone.")
+        case "answered": String(localized: "New answer")
+        case "reminder": String(localized: "Reminder")
+        default: String(localized: "There’s no whole answer. Open the chat to go on.")
         }
     }
 }

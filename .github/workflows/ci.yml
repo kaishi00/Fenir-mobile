@@ -30,6 +30,8 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint"
+      - name: Check that texts can be translated
+        run: node scripts/texts.mjs
       # The review workflow reads its providers from this file.
       - name: Check opencode.json
         run: jq -e '.provider | length > 0' opencode.json

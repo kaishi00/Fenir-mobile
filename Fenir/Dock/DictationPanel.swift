@@ -56,7 +56,7 @@ struct DictationPanel: View {
         .overlay(alignment: .topLeading) { face }
         .onAppear { Motion.with(.spring(duration: 0.36, bounce: 0.12)) { open = 1 } }
         .onChange(of: dictation.phase) { _, now in
-            if now == .interrupted { AccessibilityNotification.Announcement("Interrupted. Nothing was sent.").post() }
+            if now == .interrupted { AccessibilityNotification.Announcement(String(localized: "Interrupted. Nothing was sent.")).post() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dictation")
@@ -111,7 +111,7 @@ struct DictationPanel: View {
         }
     }
 
-    private func button(_ title: String, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {
+    private func button(_ title: LocalizedStringResource, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {
         Button(action: press) {
             Text(title).font(.fenir(.strong, 16)).lineLimit(1).padding(.horizontal, 17).frame(minHeight: 46)
                 .foregroundStyle(front).background(back, in: .rect(cornerRadius: 12))

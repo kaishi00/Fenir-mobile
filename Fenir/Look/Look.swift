@@ -99,6 +99,11 @@ struct Cut: Shape {
     }
 }
 
+extension UIView {
+    /// Which way things go: 1 to the right, and -1 where people read from there. SwiftUI turns around by itself, what is moved by hand doesn't.
+    var way: CGFloat { effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1 }
+}
+
 /// How things move. The numbers are from the prototype's notes, "Movement in numbers".
 enum Motion {
     static let normal = Animation.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.3)
