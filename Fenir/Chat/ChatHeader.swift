@@ -25,8 +25,8 @@ struct ChatHeader: View {
         let bot = conversation.bot
         ZStack(alignment: .topLeading) {
             // Words are gone before they reach the middle of the face. With the face tucked in, only the edge is soft.
-            LinearGradient(colors: [.page, .page, .page.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 32 + (state.tucked ? 10 : Self.overhang + 14))
+            LinearGradient(stops: [.init(color: .page, location: 0.66), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 32 + (state.tucked ? 10 : Self.overhang + 16))
                 .offset(y: safeTop + Self.row - 32)
                 .animation(.easeOut(duration: 0.28), value: state.tucked)
                 .allowsHitTesting(false)
