@@ -16,8 +16,18 @@ struct HomeView: View {
                     .foregroundStyle(Color.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
-                    .padding(.top, 6).padding(.bottom, 24)
+                    .padding(.top, 6).padding(.bottom, model.household.isOffline || model.household.unsentIsOnlyHere ? 10 : 24)
                     .accessibilityAddTraits(.isHeader)
+                if model.household.isExample, let end = model.household.signOut {
+                    HStack(spacing: 12) {
+                        Text("This is an example. Nobody in it is real.").font(.fenir(.text, 15)).foregroundStyle(Color.quiet)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Leave the example", action: end).font(.fenir(.strong, 15)).foregroundStyle(Color.turn).frame(minHeight: 44)
+                    }
+                    .padding(.bottom, 14)
+                }
+                if model.household.isOffline { note("No connection. This is what was here last.") }
+                if model.household.unsentIsOnlyHere { note("This phone can’t save what waits to be sent. Keep the app open until it’s gone.") }
                 ForEach(waiting) { conversation in
                     if let message = conversation.waiting {
                         card(conversation, message)
@@ -25,7 +35,7 @@ struct HomeView: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
                     }
                 }
-                section("Going on")
+                if !model.household.goingOn.isEmpty { section("Going on") }
                 ForEach(model.household.goingOn) { item in
                     if let conversation = model.conversation(item.bot) {
                         row(conversation, title: item.name) {
@@ -45,7 +55,7 @@ struct HomeView: View {
                         .transition(.opacity)
                     }
                 }
-                section("Coming up")
+                if !model.household.comingUp.isEmpty { section("Coming up") }
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 12) {
                     ForEach(model.household.comingUp) { item in
                         GridRow {
@@ -57,9 +67,11 @@ struct HomeView: View {
                 }
                 .font(.fenir(.text, 16))
                 .padding(.vertical, 6)
-                Text("Hold a face below to talk to that bot.")
-                    .font(.fenir(.text, 14)).foregroundStyle(Color.quiet)
-                    .frame(maxWidth: .infinity).padding(.top, 26)
+                if model.canListen {
+                    Text("Hold a face below to talk to that bot.")
+                        .font(.fenir(.text, 14)).foregroundStyle(Color.quiet)
+                        .frame(maxWidth: .infinity).padding(.top, 26)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, model.safeTop + 52)
@@ -72,6 +84,7 @@ struct HomeView: View {
     }
 
     private var lead: String {
+        if model.household.isLoading { return String(localized: "Getting your bots.") }
         let names = waiting.map(\.bot.name)
         switch names.count {
         case 0: return String(localized: "Nothing needs you right now.")
@@ -104,6 +117,12 @@ struct HomeView: View {
         .background {
             LinearGradient(stops: [.init(color: .page, location: 0.85), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
         }
+    }
+
+    private func note(_ text: LocalizedStringResource) -> some View {
+        Text(text).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 18)
     }
 
     private func section(_ title: LocalizedStringResource) -> some View {
@@ -140,7 +159,7 @@ struct HomeView: View {
         .background { shape.fill(bot.color.color).onTapGesture { model.open(conversation.id) } }
         .clipShape(shape)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("card-\(conversation.id)")
+        .accessibilityIdentifier("card-\(conversation.bot.name)")
     }
 
     private func row(_ conversation: Conversation, title: String, isNew: Bool = false, @ViewBuilder detail: () -> some View) -> some View {
@@ -168,7 +187,12 @@ struct HomeView: View {
 
     private func lastWords(_ conversation: Conversation) -> String {
         for message in conversation.messages.reversed() {
-            if case .answer(let answer) = message.kind { return answer.text }
+            switch message.kind {
+            case .answer(let answer) where !answer.text.isEmpty: return answer.text
+            case .answer(let answer): if let end = answer.end { return end.title }
+            case .note(let note): return note.text.isEmpty ? note.title : note.text
+            default: break
+            }
         }
         return ""
     }

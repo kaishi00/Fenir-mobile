@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// The first page of Settings: the person in a place of their own, then an open list.
-/// Its header is built. The pages behind the rows come with the server, so for now they say so.
+/// The example shows all that is designed. Its rows lead nowhere, and say so.
 struct SettingsView: View {
     let model: AppModel
     let close: () -> Void
     @State private var scrolled: CGFloat = 0
     @State private var noteCount = 0
     @State private var triesAway = false
+    @State private var asksToLeave = false
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.openURL) private var openURL
     /// The languages Fenir is there in. iOS has the choice for each app itself, as soon as there are two.
@@ -21,33 +22,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: model.safeTop + 160 + 12)
-                row("About you", "person")
-                row("Devices & password", "iphone", value: Text(3, format: .number), line: true)
-                section(.preferences)
-                row(.notifications, "bell", value: Text(.notificationsOn))
-                row(.appearance, "circle.lefthalf.filled", value: Text(.automaticLook), line: true) {
-                    HStack(spacing: -5) {
-                        Cut().fill(Color(uiColor: Look.iris)).frame(width: 16, height: 16).offset(y: -2)
-                        Cut().fill(Color(uiColor: Look.ice)).frame(width: 16, height: 16).offset(y: 3)
-                    }
-                }
-                if languages.count > 1 {
-                    row(.language, "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
-                }
-                row("Default send action", "arrow.up", value: Text(.steer), line: true)
-                section("AI & usage")
-                broken
-                row("Web search", "globe", value: Text(verbatim: "Parallel"))
-                row("Token usage", "chart.bar", value: Text(1_000_000, format: .number.notation(.compactName).precision(.fractionLength(1))), line: true) {
-                    HStack(alignment: .bottom, spacing: 2) {
-                        ForEach(Array([12, 15, 9, 14, 17, 13, 10].enumerated()), id: \.offset) { at, height in
-                            RoundedRectangle(cornerRadius: 1).fill(at == 6 ? Color.ink : .quiet.opacity(0.55)).frame(width: 3, height: CGFloat(height))
-                        }
-                    }
-                }
-                section("Household & connection")
-                row(.people, "person.2", value: Text(2, format: .number))
-                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: Text(.automaticAccess), line: true, go: { triesAway = true }) { EmptyView() }
+                if model.household.isExample { example } else { real }
                 Color.clear.frame(height: 80)
             }
             .padding(.horizontal, 24)
@@ -60,6 +35,63 @@ struct SettingsView: View {
         .modifier(NotInThisTest(taps: noteCount))
         .accessibilityAction(.escape, close)
         .sheet(isPresented: $triesAway) { AwayTrialView() }
+    }
+
+    /// Only what is true. More comes here as it is built.
+    @ViewBuilder private var real: some View {
+        section("Household & connection")
+        row("Your Fenir", "house", value: Text(verbatim: model.household.address ?? ""))
+        row(.connection, "wifi", value: model.household.isOffline ? Text("No connection") : Text(.connected), line: true)
+        row("Try reaching it from outside", "point.topleft.down.to.point.bottomright.curvepath", line: true, go: { triesAway = true }) { EmptyView() }
+        leave("Sign out") { asksToLeave = true }
+            .confirmationDialog("Sign out on this phone?", isPresented: $asksToLeave, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { model.household.signOut?() }
+            } message: {
+                if unsent > 0 { Text("Something you wrote hasn’t been sent yet, and would be gone.") } else { Text("Your chats stay in Fenir, and nothing of them stays on this phone.") }
+            }
+    }
+
+    private var unsent: Int { model.household.unsent() }
+
+    private func leave(_ title: LocalizedStringResource, press: @escaping () -> Void) -> some View {
+        Button(action: press) {
+            Text(title).font(.fenir(.medium, 17)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 48)
+                .background(Color.raised, in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(Press())
+        .padding(.top, 28)
+        .accessibilityIdentifier("sign-out")
+    }
+
+    @ViewBuilder private var example: some View {
+        row("About you", "person")
+        row("Devices & password", "iphone", value: Text(3, format: .number), line: true)
+        section(.preferences)
+        row(.notifications, "bell", value: Text(.notificationsOn))
+        row(.appearance, "circle.lefthalf.filled", value: Text(.automaticLook), line: true) {
+            HStack(spacing: -5) {
+                Cut().fill(Color(uiColor: Look.iris)).frame(width: 16, height: 16).offset(y: -2)
+                Cut().fill(Color(uiColor: Look.ice)).frame(width: 16, height: 16).offset(y: 3)
+            }
+        }
+        if languages.count > 1 {
+            row(.language, "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
+        }
+        row("Default send action", "arrow.up", value: Text(.steer), line: true)
+        section("AI & usage")
+        broken
+        row("Web search", "globe", value: Text(verbatim: "Parallel"))
+        row("Token usage", "chart.bar", value: Text(1_000_000, format: .number.notation(.compactName).precision(.fractionLength(1))), line: true) {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(Array([12, 15, 9, 14, 17, 13, 10].enumerated()), id: \.offset) { at, height in
+                    RoundedRectangle(cornerRadius: 1).fill(at == 6 ? Color.ink : .quiet.opacity(0.55)).frame(width: 3, height: CGFloat(height))
+                }
+            }
+        }
+        section("Household & connection")
+        row(.people, "person.2", value: Text(2, format: .number))
+        row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: Text(.automaticAccess), line: true, go: { triesAway = true }) { EmptyView() }
+        if let end = model.household.signOut { leave("Leave the example", press: end) }
     }
 
     private func header(_ fold: SettingsFold) -> some View {
@@ -118,7 +150,7 @@ struct SettingsView: View {
     }
 
     private func row(_ title: LocalizedStringResource, _ sign: String, value: Text? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: @escaping () -> some View) -> some View {
-        ListRow(title: title, sign: sign, value: value, line: line, press: { if let go { go() } else { noteCount += 1 } }, picture: picture)
+        ListRow(title: title, sign: sign, value: value, line: line, press: go ?? (model.household.isExample ? { noteCount += 1 } : nil), picture: picture)
     }
 
     private var broken: some View {

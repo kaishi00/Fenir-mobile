@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "There is something new.": {
+      "comment": "Fenir's relay names this text by its key, so nothing in the code may change it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is something new."
+          }
+        }
+      }
+    },
     "ran %lld commands": {
       "extractionState": "manual",
       "localizations": {
@@ -70,14 +82,25 @@
         }
       }
     },
-    "There is something new.": {
-      "comment": "Fenir's relay names this text by its key, so nothing in the code may change it.",
+    "used %lld other tools": {
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "There is something new."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "used another tool"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "used %lld other tools"
+                }
+              }
+            }
           }
         }
       }

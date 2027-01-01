@@ -36,7 +36,7 @@ final class ChatController: UIViewController {
     private var glide = Glide()
     private var flight: Flight?
     /// The answer that still holds the place its face had. It goes with the next message.
-    private var roomy: Int?
+    private var roomy: String?
     /// Where a face was that has just been interrupted.
     private var leftFace: (place: CGPoint, at: CFTimeInterval)?
     /// Something came in while nobody looked. It is simply there when the chat opens.
@@ -47,6 +47,9 @@ final class ChatController: UIViewController {
 
     /// The header was tapped: the bot's own page.
     var openBot: () -> Void = {}
+
+    /// Puts words back into the message box.
+    var edit: (String) -> Void = { _ in }
 
     /// Where the words in the message box start, on screen. A sent message leaves from there.
     var messageBox: (_ spoken: Bool) -> CGPoint? = { _ in nil }
@@ -227,10 +230,10 @@ final class ChatController: UIViewController {
         let height: CGFloat
         switch row.kind {
         case .time(let time): height = TranscriptText.size(text.small(time), width: width).height
-        case .mine(let said, let seconds):
-            height = text.bubble(said, width: width).height + (seconds == nil ? 0 : 4 + TranscriptText.size(text.small(MineCell.spoken(seconds ?? 0)), width: width).height)
+        case .mine(let mine):
+            height = text.bubble(mine.text, width: width).height + (mine.below.map { 4 + TranscriptText.size(text.small($0), width: width).height } ?? 0)
         case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height
-        case .table, .gauge, .waiting, .decided:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .refused:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
             measure.safeAreaRegions = []
             height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -333,11 +336,18 @@ final class ChatController: UIViewController {
             return
         }
         switch change {
-        case .began(let answer, let mine): begin(answer: answer, mine: mine)
+        case .came(let messages, let mine): come(messages, mine: mine)
         case .worked(let id): work(id)
         case .wrote(let id): write(id)
         case .finished(let id): finish(id)
+        case .older:
+            // What someone reads stays where it is, also while it still rolls.
+            let offset = end - list.contentOffset.y
+            rebuild()
+            list.bounds.origin.y = end - offset
         case .replaced:
+            newer.configuration?.baseBackgroundColor = conversation.bot.color.ui
+            newer.configuration?.baseForegroundColor = conversation.bot.color.uiWords
             let offset = end - list.contentOffset.y
             rebuild()
             list.contentOffset.y = end - offset
@@ -345,17 +355,32 @@ final class ChatController: UIViewController {
         }
     }
 
-    private func begin(answer: Int, mine: Int?) {
+    /// More rows, without drawing the others again: one of them can still be on its way.
+    private func insert(_ new: [TranscriptRow], at place: Int) {
+        let isKnown = list.numberOfItems(inSection: 0) == rows.count
+        rows.insert(contentsOf: new, at: place)
+        layout.set(rows.map(height))
+        guard isKnown, !new.isEmpty else { return reload() }
+        UIView.performWithoutAnimation {
+            let offset = list.contentOffset
+            layout.invalidateLayout()
+            list.insertItems(at: new.indices.map { IndexPath(item: place + $0, section: 0) })
+            list.layoutIfNeeded()
+            setInsets()
+            list.contentOffset = offset
+        }
+        showJumps()
+    }
+
+    private func come(_ messages: [String], mine: String?) {
         let start = list.contentOffset.y
         roomy = nil
-        let added = conversation.messages.filter { $0.id == answer || $0.id == mine }
-        var before = rows.last?.at
-        for message in added {
-            rows += TranscriptRow.rows(for: message, after: before)
+        var before = rows.last?.at, added: [TranscriptRow] = []
+        for message in conversation.messages.suffix(messages.count) {
+            added += TranscriptRow.rows(for: message, after: before)
             before = message.at
         }
-        layout.set(rows.map(height))
-        reload()
+        insert(added, at: rows.count)
 
         // Someone who sends wants to see it. An answer by itself doesn't take a reader away from what they read.
         guard mine != nil || follows else {
@@ -404,25 +429,26 @@ final class ChatController: UIViewController {
         return true
     }
 
-    private func row(of answer: Int) -> Int? {
+    private func row(of answer: String) -> Int? {
         rows.lastIndex { row in
             if case .answer = row.kind { return row.message == answer }
             return false
         }
     }
 
-    private func current(_ id: Int) -> Answer? {
+    private func current(_ id: String) -> Answer? {
         guard case .answer(let answer) = conversation.messages.last(where: { $0.id == id })?.kind else { return nil }
         return answer
     }
 
-    private func work(_ id: Int) {
+    private func work(_ id: String) {
         guard let at = row(of: id), let answer = current(id) else { return }
+        if answer.state != .thinking { return write(id) }
         rows[at].kind = .answer(answer)
         (cell(at) as? AnswerCell)?.work(on: answer)
     }
 
-    private func write(_ id: Int) {
+    private func write(_ id: String) {
         guard let at = row(of: id), let answer = current(id) else { return }
         let start = list.contentOffset.y
         rows[at].kind = .answer(answer)
@@ -432,10 +458,17 @@ final class ChatController: UIViewController {
         startTicking()
     }
 
-    private func finish(_ id: Int) {
+    private func finish(_ id: String) {
         if isSeen { roomy = id }
         if let at = row(of: id), let cell = cell(at) as? AnswerCell, let place = cell.facePlace { leftFace = (place, CACurrentMediaTime()) }
         write(id)
+        if let at = row(of: id), let message = conversation.messages.last(where: { $0.id == id }) {
+            let start = list.contentOffset.y, more = TranscriptRow.rows(for: message, after: message.at).dropFirst()
+            if !more.isEmpty {
+                insert(Array(more), at: at + 1)
+                if follows { glideToEnd(from: start) }
+            }
+        }
         if conversation.isOpen, let answer = current(id) {
             UIAccessibility.post(notification: .announcement, argument: "\(conversation.bot.name): \(answer.text)")
         }
@@ -477,6 +510,15 @@ final class ChatController: UIViewController {
         return more
     }
 
+    private func act(_ action: RowAction, on message: String) {
+        switch action {
+        case .decide(let decision): conversation.decide(message, decision)
+        case .askAgain: conversation.askAgain(message)
+        case .tryAgain: conversation.tryAgain(message)
+        case .edit: if let words = conversation.takeBack(message) { edit(words) }
+        }
+    }
+
     /// Shown again, after it was away.
     func willShow(enters: Bool) {
         if isStale {
@@ -508,16 +550,21 @@ final class ChatController: UIViewController {
 
 private extension TranscriptRow {
     var isMine: Bool { if case .mine = kind { true } else { false } }
-    var isSpoken: Bool { if case .mine(_, let seconds) = kind { seconds != nil } else { false } }
+    var isSpoken: Bool { if case .mine(let mine) = kind { mine.spokenSeconds != nil } else { false } }
     var kindName: String {
         switch kind {
         case .time: "time"
-        case .mine: "mine"
+        case .mine(let mine): "mine\(mine.below ?? "")"
         case .answer(let answer): "answer\(answer.text.count)"
         case .table: "table"
         case .gauge: "gauge"
-        case .waiting: "waiting"
+        case .waiting(let message):
+            if case .approval(let approval) = message.kind { "waiting\(approval.problem ?? "")" } else { "waiting" }
         case .decided: "decided"
+        case .ended(let end): "ended\(end)"
+        case .files(let names): "files\(names)"
+        case .note: "note"
+        case .refused(let why): "refused\(why)"
         }
     }
 }
@@ -536,18 +583,18 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
             let line = cell(LineCell.name, LineCell.self)
             line.show(text.small(time))
             return line
-        case .mine(let said, let seconds):
+        case .mine(let said):
             let mine = cell(MineCell.name, MineCell.self)
-            mine.show(said, spokenSeconds: seconds, bot: bot, text: text, width: width)
+            mine.show(said, bot: bot, text: text, width: width)
             return mine
         case .answer(let answer):
             let words = cell(AnswerCell.name, AnswerCell.self)
             words.show(answer, bot: bot, text: text)
             return words
-        case .table, .gauge, .waiting, .decided:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .refused:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
-                RowCard(kind: row.kind, bot: bot) { [weak self] in self?.conversation.decide($0, $1) }
+                RowCard(kind: row.kind, bot: bot) { [weak self] in self?.act($0, on: row.message) }
             }.margins(.all, 0)
             return card
         }
@@ -557,6 +604,8 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         // The face makes room as soon as someone reads back.
         let back = end - list.contentOffset.y > 60 && layout.height > list.bounds.height - beyond
         if headerState.tucked != back { headerState.tucked = back }
+        // Older ones are there before someone gets to them.
+        if conversation.hasOlder, isSeen, list.contentOffset.y + list.contentInset.top < view.bounds.height * 1.5 { conversation.loadOlder() }
         showJumps()
         if list.isTracking || list.isDecelerating {
             follows = isAtEnd
@@ -588,7 +637,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         guard let at = indexPaths.first?.item else { return nil }
         let row = rows[at], words: String
         switch row.kind {
-        case .mine(let said, _): words = said
+        case .mine(let mine): words = mine.text
         case .answer(let answer) where answer.state == .done: words = answer.text
         default: return nil
         }

@@ -48,12 +48,16 @@ struct ChatHeader: View {
             Button(action: openBot) { who }
                 .buttonStyle(Press())
                 .accessibilityLabel(bot.name)
-                .accessibilityValue(conversation.activity.words(role: bot.role))
+                .accessibilityValue(state(bot))
                 .accessibilityHint("Opens its page")
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("bot-page")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func state(_ bot: Bot) -> String {
+        conversation.isOffline ? String(localized: "No connection") : conversation.activity.words(role: bot.role)
     }
 
     private var who: some View {
@@ -64,9 +68,9 @@ struct ChatHeader: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(bot.name).font(.fenir(.display, 21)).tracking(-0.2)
                     HStack(spacing: 6) {
-                        Sign(activity: conversation.activity, size: 14, tint: bot.color.words)
-                        Text(conversation.activity.words(role: bot.role)).font(.fenir(.medium, 13.5))
-                            .id(conversation.activity.words(role: bot.role))
+                        if !conversation.isOffline { Sign(activity: conversation.activity, size: 14, tint: bot.color.words) }
+                        Text(state(bot)).font(.fenir(.medium, 13.5))
+                            .id(state(bot))
                             // One word leaves before the next one comes, or they stand on each other.
                             .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.08))))
                     }

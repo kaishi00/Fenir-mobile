@@ -26,15 +26,39 @@ struct BotFacts: Equatable, Sendable {
     var memories = 0, tasks = 0, sessions = 0, files = 0
 }
 
-/// Everything the screens show. They take it from outside, so a server's can replace the made-up one.
-@MainActor struct Household {
+/// Everything the screens show. What fills it is a server, or the example.
+@MainActor @Observable final class Household {
+    /// Made up, to look around in.
+    let isExample: Bool
     var person: Person
-    var conversations: [Conversation]
+    var conversations: [Conversation] { didSet { if conversations.map(\.id) != oldValue.map(\.id) { conversationsChanged() } } }
     var goingOn: [GoingOn]
     var comingUp: [ComingUp]
-    var facts: [Bot.ID: BotFacts] = [:]
-    /// What the microphone would hear, word by word.
-    var hears: (_ conversation: String) -> AsyncStream<String>
+    var facts: [Bot.ID: BotFacts]
+    /// There has been no connection for long enough to say so.
+    var isOffline = false
+    /// The bots are on their way for the first time.
+    var isLoading = false
+    /// What was written can't be saved on this phone, so it is gone if the app ends before it is sent.
+    var unsentIsOnlyHere = false
+    /// Where this person's Fenir is, to show.
+    var address: String?
+    /// What the microphone hears, word by word. Nil while this app can't listen.
+    @ObservationIgnored let hears: ((_ conversation: String) -> AsyncStream<String>)?
+    @ObservationIgnored var signOut: (() -> Void)?
+    /// How many messages would be lost by that.
+    @ObservationIgnored var unsent: () -> Int = { 0 }
+    @ObservationIgnored var conversationsChanged: () -> Void = {}
+
+    init(isExample: Bool = false, person: Person, conversations: [Conversation] = [], goingOn: [GoingOn] = [], comingUp: [ComingUp] = [], facts: [Bot.ID: BotFacts] = [:], hears: ((_ conversation: String) -> AsyncStream<String>)? = nil) {
+        self.isExample = isExample
+        self.person = person
+        self.conversations = conversations
+        self.goingOn = goingOn
+        self.comingUp = comingUp
+        self.facts = facts
+        self.hears = hears
+    }
 }
 
 /// Moves the pages. The model says what should be open, the stage gets it there.
@@ -44,6 +68,8 @@ struct BotFacts: Equatable, Sendable {
     func closeSettings()
     func dockChanged()
     func buzz(strong: Bool)
+    /// Bots came or went.
+    func conversationsChanged()
 }
 
 @MainActor @Observable final class AppModel {
@@ -80,7 +106,20 @@ struct BotFacts: Equatable, Sendable {
 
     init(household: Household) {
         self.household = household
+        household.conversationsChanged = { [weak self] in self?.conversationsChanged() }
     }
+
+    /// The one that is open may be gone, on another device of this person.
+    private func conversationsChanged() {
+        if let current, conversation(current) == nil {
+            if dictation?.conversation == current { endDictation() }
+            stage?.open(nil)
+        }
+        stage?.conversationsChanged()
+        for conversation in conversations { conversation.isOpen = conversation.id == current }
+    }
+
+    var canListen: Bool { household.hears != nil }
 
     func conversation(_ id: String) -> Conversation? { conversations.first { $0.id == id } }
     var openConversation: Conversation? { current.flatMap(conversation) }
@@ -153,6 +192,8 @@ struct BotFacts: Equatable, Sendable {
     /// With another finger on the glass nothing starts: nobody could tell which one means it.
     func held(_ id: String) -> UUID {
         let hold = UUID()
+        // It is an ordinary tap then.
+        guard canListen else { return hold }
         holds.insert(hold)
         tapsWait = true
         if fingers <= 1 { listen(to: id, hold: hold) }
@@ -160,12 +201,12 @@ struct BotFacts: Equatable, Sendable {
     }
 
     private func listen(to id: String, hold: UUID?) {
-        guard dictation == nil, let conversation = conversation(id) else { return }
+        guard dictation == nil, let hears = household.hears, let conversation = conversation(id) else { return }
         dictation = Dictation(conversation: conversation.id, held: hold != nil, now: .now)
         talkingHold = hold
         talkedFrom = id
         stage?.buzz(strong: false)
-        let words = household.hears(id)
+        let words = hears(id)
         hearing = Task { [weak self] in
             for await word in words {
                 guard let self, !Task.isCancelled, self.dictation?.listens == true else { return }

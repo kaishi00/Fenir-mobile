@@ -58,20 +58,22 @@ final class MineCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    func show(_ said: String, spokenSeconds: Int?, bot: Bot, text: TranscriptText, width: CGFloat) {
+    func show(_ mine: Mine, bot: Bot, text: TranscriptText, width: CGFloat) {
+        let said = mine.text
         label.attributedText = text.words(said, color: bot.color.uiWords)
         plain.attributedText = text.words(said, color: Look.ink)
         insets = text.bubbleInsets
         bubbleSize = text.bubble(said, width: width)
         shape.fillColor = bot.color.ui.cgColor
-        spoken.attributedText = spokenSeconds.map { text.small(Self.spoken($0)) }
+        spoken.attributedText = mine.below.map(text.small)
         spoken.textAlignment = way > 0 ? .right : .left
-        spoken.isHidden = spokenSeconds == nil
-        accessibilityLabel = spokenSeconds == nil ? String(localized: "You: \(said)") : String(localized: "You: \(said), spoken")
+        spoken.isHidden = mine.below == nil
+        accessibilityLabel = mine.spokenSeconds == nil ? String(localized: "You: \(said)") : String(localized: "You: \(said), spoken")
+        accessibilityValue = mine.state == .sent ? nil : mine.below
         setNeedsLayout()
     }
 
-    static func spoken(_ seconds: Int) -> String {
+    nonisolated static func spoken(_ seconds: Int) -> String {
         String(localized: "Spoken, \(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))")
     }
 
@@ -168,7 +170,7 @@ final class AnswerCell: UICollectionViewCell {
         label.attributedText = words
         describe(answer)
         short.attributedText = answer.workInShort.map(text.small)
-        work.steps = answer.steps
+        work.show(answer)
         work.isOver = false
         dropFace()
         if answer.state != .done {
@@ -203,8 +205,8 @@ final class AnswerCell: UICollectionViewCell {
 
     /// The bot does the next thing.
     func work(on answer: Answer) {
-        work.steps = answer.steps
-        accessibilityLabel = "\(bot?.name ?? ""): \(answer.steps.last?.purpose ?? String(localized: .thinking))"
+        work.show(answer)
+        accessibilityLabel = "\(bot?.name ?? ""): \(answer.waitsFor ?? (answer.isBetweenSteps ? nil : answer.steps.last?.purpose) ?? String(localized: .thinking))"
     }
 
     /// The text grew, or is done. What wasn't there before comes up.
@@ -347,11 +349,16 @@ private extension UIColor {
     }
 }
 
+/// What someone can press in a transcript.
+enum RowAction {
+    case decide(Decision), askAgain, tryAgain, edit
+}
+
 /// Everything in a transcript that isn't just words is drawn in SwiftUI.
 struct RowCard: View {
     let kind: TranscriptRow.Kind
     let bot: Bot
-    var decide: (Int, Decision) -> Void = { _, _ in }
+    var act: (RowAction) -> Void = { _ in }
 
     var body: some View {
         switch kind {
@@ -360,18 +367,62 @@ struct RowCard: View {
         case .gauge(let gauge):
             GaugeCard(gauge: gauge)
         case .waiting(let message):
-            WaitingCard(message: message, bot: bot) { decide(message.id, $0) }
+            WaitingCard(message: message, bot: bot) { act(.decide($0)) }
                 .foregroundStyle(Color.ink)
                 .padding(15)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.raised, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 18, topTrailingRadius: 5))
-        case .decided(let decision):
-            HStack(spacing: 10) {
-                Image(systemName: decision.allows ? "checkmark" : "square.fill").imageScale(.small).foregroundStyle(decision.allows ? Color.ink : .quiet)
-                Text("You said: \(decision.words)")
+        case .decided(let decided):
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: decided.allowed ? "checkmark" : "square.fill").imageScale(.small).foregroundStyle(decided.allowed ? Color.ink : .quiet)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: decided.title)
+                    Text(verbatim: decided.words).foregroundStyle(Color.ink)
+                }
             }
             .font(.fenir(.text, 15))
             .foregroundStyle(Color.quiet)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        case .ended(let end):
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: end.title).font(.fenir(.strong, 15)).foregroundStyle(Color.ink)
+                    if let why = end.why { Text(verbatim: why).font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
+                }
+                .accessibilityElement(children: .combine)
+                if end.canAskAgain { CardButton(title: Text("Ask again"), bot: bot, atHome: false) { act(.askAgain) } }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .refused(let why):
+            VStack(alignment: .trailing, spacing: 10) {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("This wasn’t sent.").font(.fenir(.strong, 15)).foregroundStyle(Color.ink)
+                    Text(verbatim: why).font(.fenir(.text, 15)).foregroundStyle(Color.quiet)
+                }
+                .multilineTextAlignment(.trailing)
+                .accessibilityElement(children: .combine)
+                HStack(spacing: 8) {
+                    CardButton(title: Text(.editMessage), bot: bot, atHome: false) { act(.edit) }
+                    CardButton(title: Text("Try again"), bot: bot, atHome: false, main: true) { act(.tryAgain) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        case .files(let names):
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(names.enumerated()), id: \.offset) { _, name in
+                    Label { Text(verbatim: name) } icon: { Image(systemName: "doc") }
+                }
+            }
+            .font(.fenir(.medium, 15))
+            .foregroundStyle(Color.quiet)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .note(let note):
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: note.title).font(.fenir(.strong, 16)).foregroundStyle(Color.ink)
+                if let about = note.about { Text(verbatim: about).font(.fenir(.text, 14)).foregroundStyle(Color.quiet) }
+                if !note.text.isEmpty { Text(verbatim: note.text).font(.fenir(.text, 17)).foregroundStyle(Color.ink).lineSpacing(3).padding(.top, 5) }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         case .time, .mine, .answer:

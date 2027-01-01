@@ -1,0 +1,197 @@
+import Foundation
+import Observation
+
+/// The way in, step by step: where Fenir is, then who the person is.
+@MainActor @Observable final class Gate {
+    enum Step: Equatable {
+        case place, none, new, signIn, forgot, code
+        /// The code is good. `by`: who invited them. Without one they get a new password.
+        case join(name: String, by: String?)
+    }
+    /// What it is waiting for.
+    enum Busy: Equatable { case looking, checking }
+
+    private(set) var step = Step.place
+    private(set) var busy: Busy?
+    /// Why it didn't go on.
+    private(set) var problem: String?
+    var place = ""
+    var name = ""
+    var password = ""
+    var code = ""
+    var newPassword = ""
+    /// What happened before, such as that the phone was signed out.
+    private(set) var told: String?
+    /// What came out since this page is here, on whatever step the person is by now.
+    private(set) var late: String?
+    func tell(_ words: String) { (told, late) = (words, words) }
+    /// To the example household.
+    let lookAround: () -> Void
+
+    private(set) var server: URL?
+    /// The code came with the link, so nobody typed it.
+    private var codeCame = false
+    /// The code that the name on the page belongs to, whatever is typed since.
+    private var accepted = ""
+    /// Another page took its place. What it still waits for signs nobody in.
+    private var over = false
+    private let device: String
+    private let way: @Sendable (URL) -> any Way
+    /// The last one says whether this page is still there.
+    private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
+    private let remember: (String?) -> Void
+
+    static let shortest = 10
+
+    /// A name as one word of a command, whatever is in it.
+    nonisolated static func forShell(_ name: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { return "name" }
+        if name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) { return name }
+        return "\"\(name.map { "\"\\$`".contains($0) ? "\\\($0)" : String($0) }.joined())\""
+    }
+
+    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) },
+         remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void) {
+        self.told = told
+        self.device = device
+        self.way = way
+        self.remember = remember
+        self.lookAround = lookAround
+        self.done = done
+        place = before ?? ""
+    }
+
+    func end() { over = true }
+
+    func go(to step: Step) {
+        guard busy == nil else { return }
+        self.step = step
+        problem = nil
+    }
+
+    func back() {
+        switch step {
+        case .place: break
+        case .none, .new, .signIn: go(to: .place)
+        case .forgot: go(to: .signIn)
+        case .code: go(to: .forgot)
+        case .join: go(to: codeCame ? .place : .code)
+        }
+    }
+
+    private func work(_ what: Busy, _ f: @escaping @MainActor () async throws -> Void) {
+        guard busy == nil else { return }
+        busy = what
+        problem = nil
+        Task {
+            do { try await f() } catch let no as Refused { problem = no.why } catch is NoAnswer {
+                problem = String(localized: "Fenir doesn’t answer. Try again when it’s back.")
+            } catch { problem = String(localized: "This phone couldn’t save that you’re signed in. Try again.") }
+            busy = nil
+        }
+    }
+
+    // MARK: Where it is
+
+    func find() {
+        let address: Address
+        do { address = try Address(place) } catch .unencrypted {
+            problem = String(localized: "That address isn’t encrypted, so your password could be read on its way. Use one that begins with https.")
+            return
+        } catch {
+            problem = place.trimmingCharacters(in: .whitespaces).isEmpty ? String(localized: "Type its address first.") : String(localized: "That doesn’t look like an address.")
+            return
+        }
+        work(.looking) { [self] in
+            guard let found = await Address.find(address.places, way: way) else {
+                problem = String(localized: "There’s no Fenir at that address. Is its computer on, and is this phone in the same network?")
+                return
+            }
+            // A password is only ever for the Fenir that it was typed for.
+            if server != found.place { (password, newPassword) = ("", "") }
+            server = found.place
+            remember(found.place.absoluteString)
+            if let code = address.code {
+                self.code = code
+                codeCame = true
+                // The link has done its work, and holds a code that nobody has to see again.
+                place = found.place.absoluteString
+                try await look()
+            } else { step = found.house.setUp ? .signIn : .new }
+        }
+    }
+
+    private var asker: Asker? { server.map { Asker(way: way($0)) } }
+
+    // MARK: Who it is
+
+    private struct Who: Encodable { var name, code: String?; var password, device: String; var keep = "secret" }
+
+    func signIn() {
+        let name = self.name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return problem = String(localized: "Type your name first.") }
+        guard !password.isEmpty else { return problem = String(localized: "Type your password first.") }
+        work(.checking) { [self] in
+            guard let asker, let server else { return }
+            try await enter(asker.ask(Wire.SignedIn.self, "POST", "/v1/sign-in", Who(name: name, password: password, device: device)), at: server)
+        }
+    }
+
+    func useCode() {
+        codeCame = false
+        guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return problem = String(localized: "Type the code first.") }
+        work(.checking) { [self] in try await look() }
+    }
+
+    private func look() async throws {
+        struct Found: Decodable { var name: String; var by: String? }
+        guard let asker else { return }
+        let code = self.code.trimmingCharacters(in: .whitespaces)
+        do {
+            let found = try await asker.ask(Found.self, "POST", "/v1/join/look", ["code": code])
+            accepted = code
+            name = found.name
+            newPassword = ""
+            step = .join(name: found.name, by: found.by)
+        } catch let no as Refused where no.status == 403 {
+            throw Refused(status: 403, why: codeCame ? String(localized: "This link doesn’t work any more. Ask whoever sent it for a new one.") : String(localized: "That code doesn’t work. A code works once, within an hour."))
+        }
+    }
+
+    func join() {
+        guard newPassword.count >= Self.shortest else {
+            return problem = newPassword.isEmpty ? String(localized: "Choose a password first.") : String(localized: "Make it a little longer. A short sentence is easy to remember.")
+        }
+        work(.checking) { [self] in
+            guard let asker, let server else { return }
+            let chosen = newPassword, signed: Wire.SignedIn
+            do { signed = try await asker.ask(Wire.SignedIn.self, "POST", "/v1/join", Who(code: accepted, password: chosen, device: device)) } catch is NoAnswer {
+                // The code works once, so it may be used up. The password tells.
+                password = chosen
+                step = .signIn
+                throw Refused(status: 0, why: String(localized: "No answer came, so your password may be saved or not. Sign in with it to find out."))
+            }
+            do { try await enter(signed, at: server) } catch {
+                // The code is used up, and the password is saved.
+                password = chosen
+                step = .signIn
+                throw Refused(status: 0, why: String(localized: "Your password is saved, but this phone couldn’t finish signing in. Sign in with it."))
+            }
+        }
+    }
+
+    private func enter(_ signed: Wire.SignedIn, at server: URL) async throws {
+        let asker = Asker(way: way(server), secret: signed.secret)
+        do {
+            let me = try await asker.ask(Wire.Me.self, "GET", "/v1/me")
+            if over { throw CancellationError() }
+            try await done(me, server, signed.secret) { [self] in !over }
+        } catch {
+            // Nobody uses this session, so it doesn't stay in their list of devices.
+            Task { _ = try? await asker.ask(Anything.self, "DELETE", "/v1/sign-in") }
+            throw error is CancellationError ? NoAnswer() : error
+        }
+        (password, newPassword, code) = ("", "", "")
+    }
+}

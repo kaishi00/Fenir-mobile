@@ -5,8 +5,8 @@ import UIKit
 
 /// "An interrupted gesture or incoming phone call must never accidentally send a recording."
 @MainActor struct DictationTests {
-    let nova = Conversation(bot: .sample("Nova"), messages: [], source: Silent())
-    let scout = Conversation(bot: .sample("Scout"), messages: [], source: Silent())
+    let nova = MadeUp.talk(.sample("Nova"), messages: [], source: Silent())
+    let scout = MadeUp.talk(.sample("Scout"), messages: [], source: Silent())
     let model: AppModel
     let stage = FakeStage()
 
@@ -151,6 +151,7 @@ import UIKit
     func closeSettings() {}
     func dockChanged() {}
     func buzz(strong: Bool) {}
+    func conversationsChanged() {}
 }
 
 @MainActor struct Silent: Answering {
@@ -163,6 +164,6 @@ extension Bot {
 
 extension Conversation {
     var said: [String] {
-        messages.compactMap { if case .mine(let text, _) = $0.kind { text } else { nil } }
+        messages.compactMap { if case .mine(let mine) = $0.kind { mine.text } else { nil } }
     }
 }

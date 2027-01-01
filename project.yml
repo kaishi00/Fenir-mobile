@@ -35,6 +35,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Support/Info.plist # adds to the generated one
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO # iOS's own and iroh's, both standard. Apple wants a French declaration for iroh's before the App Store in France, and nothing for TestFlight.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your Fenir runs on a computer in your home. The app needs your network to reach it."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
   NotificationService: # opens notifications before iOS shows them

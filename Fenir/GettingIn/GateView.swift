@@ -1,0 +1,196 @@
+import SwiftUI
+import UIKit
+
+final class GateController: UIHostingController<GateView> {
+    init(gate: Gate) {
+        super.init(rootView: GateView(gate: gate))
+        view.backgroundColor = Look.page
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("made in code") }
+}
+
+/// Getting in. The logo rests while the person types, and thinks while Fenir checks.
+struct GateView: View {
+    @Bindable var gate: Gate
+    @FocusState private var field: Field?
+    private enum Field { case place, name, password, code, newPassword }
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        if let logo = Drawing.named("wolf") {
+                            DrawnFace(drawing: logo, mood: gate.busy == nil ? .awake : .thinks)
+                                .frame(width: 84, height: 84).clipShape(Cut()).accessibilityHidden(true)
+                        }
+                        Spacer()
+                    }
+                    .padding(.top, 28).padding(.bottom, 28)
+                    page
+                        .id(name(of: gate.step))
+                        .transition(.opacity.combined(with: .offset(y: 10)))
+                    if let problem = gate.problem {
+                        Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
+                            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 16)
+                            .accessibilityIdentifier("gate-problem").id("problem")
+                    }
+                }
+                .frame(maxWidth: 460, alignment: .leading)
+                .padding(.horizontal, 24).padding(.bottom, 40)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Color.page.ignoresSafeArea())
+            // Nothing slides under the way back.
+            .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
+                if gate.step == .place { Color.clear.frame(height: 44) } else {
+                    Button { gate.back() } label: {
+                        Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(Press()).accessibilityLabel(Text(.back)).accessibilityIdentifier("gate-back").padding(.leading, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading).background(Color.page)
+                }
+            }
+            .animation(Motion.isCalm ? nil : Motion.normal, value: gate.step)
+            .onChange(of: gate.problem) { _, now in
+                guard let now else { return }
+                AccessibilityNotification.Announcement(now).post()
+                // The keyboard may be over it, and then it looks as if nothing happened.
+                Task { withAnimation(Motion.isCalm ? nil : Motion.normal) { scroll.scrollTo("problem", anchor: .bottom) } }
+            }
+            .onChange(of: gate.step) { _, _ in
+                field = nil
+                AccessibilityNotification.ScreenChanged().post()
+            }
+        }
+    }
+
+    /// Two people's invitations are the same page.
+    private func name(of step: Gate.Step) -> String { if case .join = step { "join" } else { "\(step)" } }
+
+    @ViewBuilder private var page: some View {
+        if gate.step != .place, let late = gate.late { words(Text(verbatim: late)).padding(.bottom, 8) }
+        switch gate.step {
+        case .place:
+            title("Where’s your Fenir?")
+            if let told = gate.told { words(Text(verbatim: told)).padding(.bottom, 8) }
+            words(Text("It runs on a computer at home. Type its address, or paste the link of an invitation."))
+            entry(.address, $gate.place, .place, prompt: "fenir.local", kind: .URL, content: .URL, go: gate.find)
+            button(.goOn, .looking, go: gate.find)
+            quietly("I don’t have one yet") { gate.go(to: .none) }
+        case .none:
+            title("Fenir needs a home")
+            words(Text("This app is the way to it. Fenir itself lives on a computer of yours, and your chats stay there. Any computer that can stay on will do. When it sleeps, so does Fenir."))
+            button("Look around first", .looking, go: gate.lookAround)
+        case .new:
+            title("This Fenir is new")
+            words(Text("Nobody has set it up yet. Open it in a browser on its computer, where it shows a code, and do that first. Then sign in here."))
+            button("I’ve set it up", .looking, go: gate.find)
+        case .signIn:
+            title("Sign in")
+            entry(.name, $gate.name, .name, content: .username, capitals: .words) { field = .password }
+            secret(.password, $gate.password, .password, .password, go: gate.signIn)
+            button("Sign in", .checking, go: gate.signIn)
+            quietly("Forgot your password?") { gate.go(to: .forgot) }
+        case .forgot:
+            title("A new password")
+            words(Text("It can only be reset on the computer where Fenir runs. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour."))
+            Text(verbatim: "pnpm fenir-server reset-password \(Gate.forShell(gate.name))")
+                .font(.fenir(.mono, 14)).foregroundStyle(Color.ink)
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.raised, in: .rect(cornerRadius: 12))
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(.top, 16)
+            button("I have a code", .checking) { gate.go(to: .code) }
+        case .code:
+            title("Your code")
+            words(Text("The one from Fenir’s computer, or from whoever invited you."))
+            entry(.code, $gate.code, .code, content: .oneTimeCode, capitals: .characters, go: gate.useCode)
+            button(.goOn, .checking, go: gate.useCode)
+        case .join(let name, let by):
+            if let by {
+                title("\(by) invited you, \(name)")
+                words(Text("Fenir is the assistant for this household. You get bots and chats of your own, and in Fenir nobody else can open them, not even \(by)."))
+            } else {
+                title("A new password, \(name)")
+                words(Text("Your other devices are signed out when you save it. Your chats stay as they are."))
+            }
+            secret("New password", $gate.newPassword, .newPassword, .newPassword, go: gate.join)
+            Text(length).font(.fenir(.text, 14)).foregroundStyle(Color.quiet).padding(.top, 6)
+            if by == nil { button("Save and sign in", .checking, go: gate.join) } else { button(.join, .checking, go: gate.join) }
+        }
+    }
+
+    private var length: LocalizedStringResource {
+        gate.newPassword.count >= Gate.shortest ? "That is long enough" : "At least \(Gate.shortest) characters"
+    }
+
+    private func title(_ text: LocalizedStringResource) -> some View {
+        Text(text).font(.fenir(.display, 34)).tracking(-0.8).foregroundStyle(Color.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func words(_ text: Text) -> some View {
+        text.font(.fenir(.text, 17)).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func entry(_ label: LocalizedStringResource, _ text: Binding<String>, _ which: Field, prompt: String = "", kind: UIKeyboardType = .default, content: UITextContentType, capitals: TextInputAutocapitalization = .never, go: @escaping () -> Void) -> some View {
+        labeled(label, which) {
+            TextField(text: text, prompt: Text(verbatim: prompt).foregroundStyle(Color.quiet.opacity(0.6))) { Text(label) }
+                .keyboardType(kind).textInputAutocapitalization(capitals)
+        }
+        .textContentType(content)
+        .autocorrectionDisabled()
+        .onSubmit(go)
+    }
+
+    private func secret(_ label: LocalizedStringResource, _ text: Binding<String>, _ which: Field, _ content: UITextContentType, go: @escaping () -> Void) -> some View {
+        labeled(label, which) { SecureField(text: text, prompt: Text(verbatim: "")) { Text(label) } }
+            .textContentType(content)
+            .onSubmit(go)
+    }
+
+    private func labeled(_ label: LocalizedStringResource, _ which: Field, @ViewBuilder _ input: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.fenir(.medium, 15)).foregroundStyle(Color.quiet).accessibilityHidden(true)
+            input()
+                .font(.fenir(.text, 18)).foregroundStyle(Color.ink).tint(.turn)
+                .focused($field, equals: which)
+                .accessibilityIdentifier("gate-\(which)")
+                .padding(.horizontal, 14).frame(minHeight: 52)
+                .background(Color.raised, in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(field == which ? Color.turn : .edge.opacity(0.5), lineWidth: field == which ? 2 : 1) }
+                .contentShape(.rect)
+                .onTapGesture { field = which }
+        }
+        .padding(.top, 18)
+    }
+
+    private func button(_ title: LocalizedStringResource, _ busy: LocalizedStringResource, go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            HStack(spacing: 10) {
+                if gate.busy != nil { Sign(activity: .thinks, size: 16, tint: .page) }
+                Text(gate.busy == nil ? title : busy).font(.fenir(.strong, 17))
+            }
+            .foregroundStyle(Color.page)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Color.ink, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 7, bottomTrailingRadius: 20, topTrailingRadius: 7))
+        }
+        .buttonStyle(Press())
+        .disabled(gate.busy != nil)
+        .accessibilityIdentifier("gate-go")
+        .padding(.top, 24)
+    }
+
+    private func quietly(_ title: LocalizedStringResource, go: @escaping () -> Void) -> some View {
+        Button(action: go) { Text(title).font(.fenir(.medium, 16)).foregroundStyle(Color.turn).frame(minHeight: 48).contentShape(.rect) }
+            .buttonStyle(Press())
+            .disabled(gate.busy != nil)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+    }
+}

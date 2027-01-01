@@ -97,9 +97,9 @@ struct Dock: View {
         .accessibilityLabel(conversation.bot.name)
         .accessibilityValue(conversation.activity.words(role: conversation.bot.role))
         .accessibilityHint("Opens the chat")
-        .accessibilityAction(named: "Talk to \(conversation.bot.name)") { model.talk(to: conversation.id) }
+        .accessibilityActions { if model.canListen { Button("Talk to \(conversation.bot.name)") { model.talk(to: conversation.id) } } }
         .accessibilityHidden(!showsFaces || isTalking)
-        .accessibilityIdentifier("face-\(conversation.id)")
+        .accessibilityIdentifier("face-\(conversation.bot.name)")
         .scaleEffect(showsFaces ? 1 : isOpen ? Places.small / Places.face : 0.6)
         .opacity(showsFaces || isOpen ? 1 : 0)
         .position(place)
@@ -184,13 +184,15 @@ struct Composer: View {
                 .accessibilityLabel("Message \(name)")
                 .accessibilityIdentifier("message-box")
 
-            Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id) } } } label: {
-                Image(systemName: "mic").font(.system(size: 20)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+            if model.canListen {
+                Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id) } } } label: {
+                    Image(systemName: "mic").font(.system(size: 20)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(Press())
+                .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
+                .accessibilityLabel("Say it")
+                .accessibilityIdentifier("microphone")
             }
-            .buttonStyle(Press())
-            .gesture(Hold(talkTo: conversation?.id ?? "", model: model))
-            .accessibilityLabel("Say it")
-            .accessibilityIdentifier("microphone")
 
             if model.canSend {
                 action("arrow.up", .send, conversation?.bot.color.color ?? .turn, conversation?.bot.color.words ?? .page) { model.send() }

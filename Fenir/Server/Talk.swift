@@ -1,0 +1,291 @@
+import Foundation
+
+/// One of the person's chats on their own Fenir: shows what is known of it, and carries out what they do there.
+@MainActor final class Talk: Talking {
+    let chat: String
+    private let live: Live
+    private weak var conversation: Conversation?
+    /// What else changes when someone looks at it, such as what is unread.
+    private let looked: () -> Void
+    /// Answers to approvals that are on their way, and what went wrong with one, or with asking again.
+    private var saying: Set<String> = []
+    private var problems: [String: String] = [:]
+
+    init(_ conversation: Conversation, live: Live, looked: @escaping () -> Void) {
+        chat = conversation.id
+        self.conversation = conversation
+        self.live = live
+        self.looked = looked
+    }
+
+    func show(bot: Bot, mine: String? = nil) {
+        guard let conversation else { return }
+        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems)
+        let isLoading = all.isEmpty && live.loading.contains(chat)
+        conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told)
+        conversation.show(all, mine: mine)
+    }
+
+    private func activity(_ all: [Message]) -> Activity {
+        guard let it = live.known.state.chats[chat] else { return .rests }
+        if all.contains(where: \.waitsForPerson) || it.doing == .asks { return .needsYou }
+        if let answer = live.known.state.messages[chat]?.last(where: { $0.state == .writing }) {
+            if let tool = answer.work?.now?.tool { return .works(Step.Kind(tool: tool).doing) }
+            return answer.text.isEmpty ? .thinks : .writes
+        }
+        switch it.doing {
+        case .thinking: return .thinks
+        case .writing: return .writes
+        case .nothing, .asks: return live.isUnread(it) && conversation?.isOpen != true ? .hasNews : .rests
+        }
+    }
+
+    /// The last answer that is over is in front of the person.
+    func read() {
+        if let last = live.known.state.messages[chat]?.last(where: { $0.from != .person && $0.state != .writing }) { live.read(last) }
+    }
+
+    // MARK: What the person does
+
+    func send(_ text: String, spokenSeconds: Int?) {
+        let before = Set(live.known.unsent.map(\.id))
+        // What changes is shown on the way, so the new one is told apart by what was there before.
+        sent = { [weak live] in live?.known.unsent.last { !before.contains($0.id) }?.id }
+        live.send(text, to: chat)
+        sent = { nil }
+    }
+    /// The one that the person is sending right now.
+    private(set) var sent: () -> String? = { nil }
+
+    func stop() {
+        guard let answer = live.known.state.messages[chat]?.last(where: { $0.state == .writing }) else { return }
+        // If it doesn't get there, the answer simply goes on, which everyone sees.
+        Task { try? await live.stop(answer.id, in: chat) }
+    }
+
+    func decide(_ message: String, _ decision: Decision) {
+        guard let id = Self.approval(in: message), saying.insert(message).inserted else { return }
+        problems[message] = nil
+        again()
+        Task {
+            do { try await live.answer(id, decision.name) } catch let no as Refused {
+                problems[message] = no.why
+            } catch { problems[message] = String(localized: "Fenir can’t be reached. Try again when it’s back. The first answer counts.") }
+            saying.remove(message)
+            again()
+        }
+    }
+
+    func askAgain(_ message: String) {
+        guard saying.insert(message).inserted else { return }
+        problems[message] = nil
+        Task {
+            do { try await live.again(message, in: chat) } catch let no as Refused {
+                problems[message] = no.why
+            } catch { problems[message] = String(localized: "Fenir can’t be reached. Try again when it’s back.") }
+            saying.remove(message)
+            again()
+        }
+    }
+
+    func tryAgain(_ message: String) { live.tryAgain(message) }
+    func takeBack(_ message: String) -> String? { live.takeBack(message) }
+    func loadOlder() { live.loadOlder(chat) }
+    func looked(_ isOpen: Bool) { looked() }
+
+    private func again() { if let conversation { show(bot: conversation.bot) } }
+
+    // MARK: How it looks
+
+    private static func name(_ message: String, _ approval: String) -> String { "\(message)/\(approval)" }
+    private static func approval(in name: String) -> String? { name.split(separator: "/").dropFirst().first.map(String.init) }
+
+    private static func date(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(time) / 1000) }
+
+    /// The chat as its transcript shows it: what the server has, then what waits there, then what isn't there yet.
+    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], now: Int = Live.now()) -> [Message] {
+        let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
+        var all: [Message] = []
+        for message in there {
+            let at = date(message.created)
+            switch message.from {
+            case .person:
+                all.append(Message(id: message.id, at: at, kind: .mine(Mine(message.text, files: message.files?.map(\.name) ?? []))))
+            case .fenir:
+                if let note = note(message) { all.append(Message(id: message.id, at: at, kind: .note(note))) }
+            case .model:
+                let isLast = message.id == there.last?.id && waiting.isEmpty
+                let answer = answer(message, isLast: isLast && !saying.contains(message.id), problem: problems[message.id])
+                if answer.state != .done || !answer.text.isEmpty || answer.end != nil || !answer.files.isEmpty || !answer.steps.isEmpty {
+                    all.append(Message(id: message.id, at: at, kind: .answer(answer)))
+                }
+                for case .approval(let asked) in message.did {
+                    let id = name(message.id, asked.id)
+                    all.append(Message(id: id, at: at, kind: approval(asked, isSaying: saying.contains(id), problem: problems[id])))
+                }
+            }
+        }
+        let has = Set(there.map(\.id))
+        for message in waiting where !has.contains(message.id) {
+            all.append(Message(id: message.id, at: date(message.created), kind: .mine(Mine(message.text, files: message.files?.map(\.name) ?? [], state: .queued))))
+        }
+        let waits = Set(waiting.map(\.id))
+        for one in known.unsent where one.chat == chat && !has.contains(one.id) && !waits.contains(one.id) {
+            let state: Mine.State = switch one.how {
+            case .waiting: isOffline ? .waits : now - one.created < Live.soon ? .leaving : .behind
+            case .sending: isOffline ? .unsure : now - one.created < Live.soon ? .leaving : .sending
+            case .unsure: .unsure
+            case .refused: .refused(one.why ?? String(localized: "Fenir didn’t take this."))
+            }
+            all.append(Message(id: one.id, at: date(one.created), kind: .mine(Mine(one.text, state: state))))
+        }
+        return all
+    }
+
+    private static func answer(_ message: Wire.Message, isLast: Bool, problem: String?) -> Answer {
+        let isWriting = message.state == .writing
+        var answer = Answer(text: message.text, state: !isWriting ? .done : message.text.isEmpty ? .thinking : .writing)
+        if let work = message.work {
+            answer.steps = work.tools.flatMap { tool in Array(repeating: Step(tool: tool.tool, of: nil), count: max(0, tool.times)) }
+            answer.isBetweenSteps = true
+            if let now = work.now, let tool = now.tool {
+                // It is counted among them already, or it will be.
+                if let at = answer.steps.lastIndex(of: Step(tool: tool, of: nil)) { answer.steps.remove(at: at) }
+                answer.steps.append(Step(tool: tool, of: now.of))
+                answer.isBetweenSteps = false
+            }
+            if !isWriting || !message.text.isEmpty, work.ms >= 500 { answer.workedSeconds = max(1, Int((Double(work.ms) / 1000).rounded())) }
+        }
+        if isWriting {
+            if let why = message.problem {
+                let soon = message.until.map { $0 < Live.now() + 60_000 } ?? true
+                answer.waitsFor = soon ? String(localized: "\(why) It tries again in a moment.") : String(localized: "\(why) It tries again at \(TranscriptTime.of(date(message.until ?? 0))).")
+            }
+            return answer
+        }
+        for case .made(let made) in message.did { answer.files.append(made.name ?? String(localized: "A file that was deleted")) }
+        let isEmpty = message.text.isEmpty
+        switch message.state {
+        case .stopped:
+            answer.end = .init(title: isEmpty ? String(localized: "Stopped before it wrote anything.") : String(localized: "Stopped. What was written stays."), canAskAgain: isLast)
+        case .interrupted:
+            answer.end = .init(title: String(localized: "The answer was cut off."), why: isEmpty ? String(localized: "Nothing is asked again unless you say so.") : String(localized: "What arrived is saved. Nothing is asked again unless you say so."), canAskAgain: isLast)
+        case .failed:
+            answer.end = .init(title: String(localized: "There’s no answer."), why: message.problem ?? String(localized: "Your message is saved."), canAskAgain: isLast)
+        case .tooLong:
+            answer.end = .init(title: String(localized: "The answer reached the longest this model can write."))
+        case .writing, .done, .steered, nil: break
+        }
+        if let problem { answer.end?.why = problem }
+        return answer
+    }
+
+    private static func approval(_ asked: Wire.Did.Approval, isSaying: Bool, problem: String?) -> Message.Kind {
+        let of: Approval.Of = switch asked.of {
+        case "site": .site
+        case "doubt": .doubt
+        case "resume": .resume
+        case "file": .file
+        default: .command
+        }
+        var approval = Approval(title: asked.title, about: "", command: asked.command ?? (of == .command ? asked.value : nil), of: of,
+                                may: asked.may.compactMap { Decision(name: $0) }, isSaying: isSaying, problem: problem)
+        if asked.answer != "open" {
+            let answer = Decision(name: asked.answer)
+            return .decided(Decided(title: asked.title, words: approval.said(answer), allowed: answer != nil && answer != .declined))
+        }
+        switch of {
+        case .command: approval.more = String(localized: "It can do all that your own account on that computer can.")
+        case .site:
+            let sites = asked.value.split(whereSeparator: \.isWhitespace).map(String.init)
+            if sites.isEmpty {
+                approval.may = []
+                approval.more = String(localized: "This app can’t show which site it is. Look at it in Fenir’s web app.")
+            } else { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))).") }
+        case .file:
+            // The site, the file's ID and its name. Without all of them nobody knows what a yes would be for.
+            let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
+            // Two files can have the same name.
+            if parts.count == 3, !parts[2].allSatisfy(\.isWhitespace) { approval.more = String(localized: "\(parts[0]) gets “\(parts[2])”, which Fenir knows as file \(parts[1]). You didn’t send or name this file here, so it asks.") } else {
+                approval.may = []
+                approval.more = String(localized: "This app can’t show which file it is. Look at it in Fenir’s web app.")
+            }
+        case .doubt: approval.more = String(localized: "Look first, if doing it twice would do harm.")
+        case .resume: approval.more = String(localized: "Only you can let it go on.")
+        }
+        return .approval(approval)
+    }
+
+    /// What is only there for the bot, and what only a newer Fenir says, isn't shown.
+    private static func note(_ message: Wire.Message) -> Note? {
+        guard let card = message.card else { return nil }
+        func note(_ title: String, _ about: String? = nil) -> Note { Note(title: title, about: about, text: message.text) }
+        switch card.kind {
+        case "goal": return note(String(localized: "The task"))
+        case "told": return note(String(localized: "Passed on from the chat"))
+        case "limit": return note(String(localized: "About its tasks"))
+        case "back": return Note(title: String(localized: "You gave the browser back"), about: nil, text: "")
+        case "reminder": return note(String(localized: "A reminder"))
+        case "finding": return note(card.title ?? "", String(localized: "It found something:"))
+        case "question": return note(card.title ?? "", String(localized: "It asks this task:"))
+        case "answer": return note(card.title ?? "", String(localized: "It answers this task:"))
+        case "task", "result":
+            if card.why == "person" { return note(card.title ?? "", String(localized: "It needs an answer from you.")) }
+            if card.why == "unsaid" { return note(card.title ?? "", String(localized: "It ended without saying whether all of it is done.")) }
+            let became: String? = switch card.state {
+            case "queued": String(localized: "It waits for its turn.")
+            case "running": String(localized: "It is working on it.")
+            case "waiting": String(localized: "It waits.")
+            case "done": String(localized: "It is done.")
+            case "partly": String(localized: "Part of it is done.")
+            case "failed": String(localized: "It didn’t get to the end.")
+            case "stopped": String(localized: "It was stopped.")
+            default: nil
+            }
+            return note(card.title ?? "", became)
+        default: return nil
+        }
+    }
+}
+
+extension Step.Kind {
+    /// By the server's names. One that only a newer server has is just a tool.
+    init(tool: String) {
+        self = switch tool {
+        case "search_web", "web_search": .search
+        case "read": .read
+        case "run": .run
+        case "browser": .browse
+        case "search_memory": .recall
+        default: .other
+        }
+    }
+}
+
+extension Step {
+    /// `of`: what exactly it was for, which the server says only while it happens.
+    init(tool: String, of: String?) {
+        let kind = Kind(tool: tool)
+        let purpose = switch kind {
+        case .search: String(localized: "Searching the web")
+        case .read: String(localized: "Reading what it found")
+        case .run: String(localized: "Running a command")
+        case .browse: String(localized: "Using its browser")
+        case .recall: String(localized: "Looking into its memory")
+        case .other: String(localized: "Using a tool")
+        }
+        self.init(kind: kind, purpose: purpose, detail: of ?? "")
+    }
+}
+
+/// A day and time as a transcript says it.
+enum TranscriptTime {
+    static func of(_ date: Date) -> String { formatter.string(from: date) }
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+}

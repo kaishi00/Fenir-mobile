@@ -5,7 +5,7 @@ import Foundation
 /// It is measured from the start to wherever that place is now, so a page that moves under it does no harm.
 struct Flight {
     static let time: TimeInterval = 0.42
-    let message: Int
+    let message: String
     let start: CGPoint
     let began: TimeInterval
 

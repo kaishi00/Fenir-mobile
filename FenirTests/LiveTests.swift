@@ -1,0 +1,275 @@
+import Foundation
+import Testing
+@testable import Fenir
+
+/// A Fenir in memory, whose connection can break at any point. It keeps what was sent, by its ID, as the real one does.
+final class PretendFenir: Way, @unchecked Sendable {
+    enum Fate { case answers, loses, never, no(Int, String) }
+    private let lock = NSLock()
+    private var _fate: @Sendable (_ method: String, _ path: String) -> Fate = { _, _ in .answers }
+    private var _online = true
+    private var _asked: [String] = []
+    private var _messages: [[String: Any]] = []
+    private var n = 10
+    private var open: [UUID: AsyncThrowingStream<Piece, any Error>.Continuation] = [:]
+    private var _listens: [String] = []
+
+    var fate: @Sendable (String, String) -> Fate { get { lock.withLock { _fate } } set { lock.withLock { _fate = newValue } } }
+    var asked: [String] { lock.withLock { _asked } }
+    var listens: [String] { lock.withLock { _listens } }
+    /// By ID, in the order in which they arrived.
+    var arrived: [String] { lock.withLock { _messages.map { $0["id"] as! String } } }
+    var texts: [String] { lock.withLock { _messages.map { $0["text"] as! String } } }
+    var online: Bool {
+        get { lock.withLock { _online } }
+        set {
+            let all = lock.withLock { _online = newValue; defer { if !newValue { open = [:] } }; return newValue ? [] : Array(open.values) }
+            for one in all { one.finish(throwing: URLError(.networkConnectionLost)) }
+        }
+    }
+
+    static var chat: [String: Any] { ["id": "c", "bot": "b", "kind": "bot-chat", "n": 2, "title": "", "model": NSNull(), "created": 1, "active": 1, "doing": "nothing", "ended": NSNull(), "read": 0, "answered": NSNull()] }
+    static var bot: [String: Any] { ["id": "b", "n": 1, "name": "Kiko", "model": NSNull(), "chat": "c", "created": 1] }
+
+    func listen(_ path: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> {
+        AsyncThrowingStream { into in
+            let id = UUID(), on = lock.withLock { _listens.append(path); if _online { open[id] = into }; return _online }
+            guard on else { return into.finish(throwing: URLError(.notConnectedToInternet)) }
+            into.yield(.began(status: 200, type: "text/event-stream; charset=utf-8"))
+            if !path.contains("after=") { into.yield(.bytes(Data("id: p1\ndata: {\"kind\":\"start\"}\n\n".utf8))) }
+        }
+    }
+
+    func say(_ update: [String: Any], place: String? = nil) {
+        let data = String(decoding: try! JSONSerialization.data(withJSONObject: update), as: UTF8.self)
+        for one in lock.withLock({ Array(open.values) }) { one.yield(.bytes(Data("\(place.map { "id: \($0)\n" } ?? "")data: \(data)\n\n".utf8))) }
+    }
+
+    func ask(_ method: String, _ path: String, headers _: [String: String], body: Data?, within _: TimeInterval) async throws -> Heard {
+        let on = lock.withLock { _asked.append("\(method) \(path)"); return _online }
+        guard on else { throw URLError(.notConnectedToInternet) }
+        switch fate(method, path) {
+        case .never: throw URLError(.cannotConnectToHost)
+        case .no(let status, let why): return Heard(status: status, body: try JSONSerialization.data(withJSONObject: ["error": why]))
+        case .loses:
+            _ = answer(method, path, body)
+            throw URLError(.networkConnectionLost)
+        case .answers: return Heard(status: 200, body: try JSONSerialization.data(withJSONObject: answer(method, path, body)))
+        }
+    }
+
+    private func answer(_ method: String, _ path: String, _ body: Data?) -> [String: Any] {
+        let said = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        return lock.withLock {
+            switch (method, path) {
+            case ("GET", "/v1/bots"): return ["bots": [Self.bot]]
+            case ("GET", "/v1/chats"): return ["chats": [Self.chat], "next": NSNull()]
+            case ("GET", "/v1/chats/c/messages"): return ["messages": _messages, "next": NSNull()]
+            case ("POST", "/v1/chats/c/messages"):
+                if let have = _messages.first(where: { $0["id"] as? String == said["id"] as? String }) { return ["message": have] }
+                n += 1
+                let message: [String: Any] = ["id": said["id"]!, "chat": "c", "n": n, "created": n, "text": said["text"]!, "from": "person"]
+                _messages.append(message)
+                return ["message": message]
+            case ("PUT", "/v1/chats/c/read"): return ["chat": Self.chat]
+            default: return [:]
+            }
+        }
+    }
+}
+
+/// Waits for something that happens by itself.
+@MainActor func until(_ what: Comment = "", _ isSo: () -> Bool) async {
+    for _ in 0..<1000 {
+        if isSo() { return }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    Issue.record("It never came to this: \(what)")
+}
+
+@MainActor struct LiveTests {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private let fenir = PretendFenir()
+    private let ana = Wire.Me(person: "ana", name: "Ana", role: "owner", session: "s")
+
+    private func open(_ me: Wire.Me? = nil, version: String = "1", quiet: Duration = .milliseconds(30)) -> Live {
+        let fast = Live.Pace(connect: [.milliseconds(5)], send: [.milliseconds(5)], load: [.milliseconds(5)], quiet: quiet, save: .milliseconds(5), draw: .milliseconds(1))
+        let me = me ?? ana
+        return Live(me: me, asker: Asker(way: fenir, secret: "s", language: "en"), saves: Saves(person: me.person, in: folder, version: version), pace: fast)
+    }
+
+    @Test(.shows("chat.reconnect")) func goesOnWhereItStopped() async {
+        let live = open()
+        live.onScreen = ["c"]
+        live.begin()
+        await until("the lists are here") { live.known.listed && live.known.older["c"] != nil }
+        fenir.say(["kind": "message", "message": ["id": "m", "chat": "c", "n": 5, "created": 5, "text": "Once", "from": "model", "model": ["account": "a", "model": "m"], "state": "writing"]], place: "p2")
+        fenir.say(["kind": "text", "chat": "c", "message": "m", "at": 4, "text": " upon"])
+        await until("the words") { live.known.state.messages["c"]?.last?.text == "Once upon" }
+
+        fenir.online = false
+        await until("it says so") { live.line.told }
+        #expect(live.known.state.messages["c"]?.last?.text == "Once upon")
+        fenir.online = true
+        await until("it is back") { live.line.on }
+        #expect(fenir.listens.last == "/v1/updates?after=p2")
+        fenir.say(["kind": "text", "chat": "c", "message": "m", "at": 9, "text": " a time"])
+        await until("the rest") { live.known.state.messages["c"]?.last?.text == "Once upon a time" }
+        live.end(forget: true)
+    }
+
+    @Test func aShortDropIsNeverMentioned() async {
+        let live = open(quiet: .milliseconds(600)) // long enough for a busy computer to be back in time
+        var told = false
+        live.changed = { if $0 == .line, live.line.told { told = true } }
+        live.begin()
+        await until { live.line.on }
+        fenir.online = false
+        fenir.online = true
+        await until { live.line.on }
+        try? await Task.sleep(for: .milliseconds(700))
+        #expect(!told)
+        live.end(forget: true)
+    }
+
+    @Test func whatIsSentIsThereAtOnceAndArrivesOnce() async {
+        let live = open()
+        live.begin()
+        await until { live.known.listed }
+        // It arrives, and its answer is lost on the way back.
+        let lost = Counter()
+        fenir.fate = { method, _ in method == "POST" && lost.next() <= 2 ? .loses : .answers }
+        let id = live.send("Water the garden", to: "c")
+        #expect(live.known.unsent.map(\.id) == [id])
+        live.send("And the roses", to: "c")
+        await until("both are sent") { live.known.unsent.isEmpty }
+        #expect(fenir.texts == ["Water the garden", "And the roses"])
+        #expect(live.known.state.messages["c"]?.map(\.text) == fenir.texts)
+        live.end(forget: true)
+    }
+
+    @Test func whatIsWrittenWithoutAConnectionWaitsAndSurvivesTheApp() async {
+        var live = open()
+        live.begin()
+        await until { live.known.listed }
+        fenir.online = false
+        await until { live.line.told }
+        let first = live.send("One", to: "c"), second = live.send("Two", to: "c")
+        #expect(live.known.unsent.map(\.how) == [.waiting, .waiting])
+        #expect(live.takeBack(first) == "One")
+        live.saveAndWait()
+        live.end(forget: false)
+
+        live = open()
+        #expect(live.known.unsent.map(\.id) == [second])
+        #expect(live.known.state.bots["b"]?.name == "Kiko")
+        #expect(fenir.arrived.isEmpty)
+        fenir.online = true
+        live.begin()
+        await until("it goes by itself") { live.known.unsent.isEmpty }
+        #expect(fenir.texts == ["Two"])
+        live.end(forget: true)
+    }
+
+    @Test func oneThatWasRefusedWaitsForThePerson() async {
+        let live = open()
+        live.begin()
+        await until { live.known.listed }
+        let times = Counter()
+        fenir.fate = { method, _ in method == "POST" && times.next() == 1 ? .no(409, "This chat is full.") : .answers }
+        let id = live.send("One", to: "c")
+        await until { live.known.unsent.first?.how == .refused }
+        #expect(live.known.unsent.first?.why == "This chat is full.")
+        live.send("Two", to: "c")
+        await until("it holds up no other") { fenir.texts == ["Two"] }
+        live.tryAgain(id)
+        await until { live.known.unsent.isEmpty }
+        #expect(fenir.texts == ["Two", "One"])
+        live.end(forget: true)
+    }
+
+    @Test func theSavedCopyShowsBeforeTheServerAnswers() async {
+        var live = open()
+        live.onScreen = ["c"]
+        live.begin()
+        await until { live.known.listed && live.known.older["c"] != nil }
+        live.send("Hello", to: "c")
+        await until { live.known.unsent.isEmpty }
+        live.saveAndWait()
+        live.end(forget: false)
+
+        fenir.online = false
+        live = open()
+        #expect(live.known.state.messages["c"]?.map(\.text) == ["Hello"])
+        #expect(live.known.listed)
+        live.end(forget: false)
+
+        // Another version of the app may not have known all of it, so it shows that and loads it again.
+        live = open(version: "2")
+        #expect(live.known.state.messages["c"]?.map(\.text) == ["Hello"])
+        #expect(!live.known.listed && live.known.state.reload == ["c"])
+        live.end(forget: true)
+    }
+
+    @Test func nothingOfOnePersonIsThereForAnother() async {
+        let live = open()
+        live.onScreen = ["c"]
+        live.begin()
+        await until { live.known.older["c"] != nil }
+        fenir.fate = { method, _ in method == "POST" ? .never : .answers }
+        live.send("Only Ana's", to: "c")
+        live.saveAndWait()
+
+        // Ben's is empty while Ana's is still on the phone, and when Ana has signed out nothing of theirs is left.
+        let ben = open(Wire.Me(person: "ben", name: "Ben", role: "member", session: "t"))
+        #expect(ben.known == Known())
+        var heard = false
+        live.changed = { _ in heard = true }
+        live.end(forget: true)
+        fenir.fate = { _, _ in .answers }
+        fenir.say(["kind": "bot", "bot": ["id": "b", "n": 9, "name": "Ana's bot", "model": NSNull(), "chat": "c"]])
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(!heard && live.known == Known() && fenir.arrived.isEmpty)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty != false)
+        #expect(open().known == Known())
+        ben.end(forget: true)
+    }
+
+    @Test func aSessionThatTheServerEndedSaysSo() async {
+        let live = open()
+        var out = false
+        live.signedOut = { out = true }
+        live.begin()
+        await until { live.known.listed }
+        fenir.fate = { _, _ in .no(401, "Not signed in.") }
+        live.send("Hello", to: "c")
+        await until { out }
+        #expect(live.known.unsent.first?.how == .waiting)
+        live.end(forget: true)
+    }
+
+    @Test(.shows("chat.read")) func readingIsToldUntilItIsKnown() async throws {
+        let live = open()
+        live.begin()
+        await until { live.known.listed }
+        let answer = Wire.Message(id: "m", chat: "c", n: 20, created: 20, text: "Hi", from: .model, state: .done)
+        var chat = PretendFenir.chat
+        (chat["n"], chat["answered"]) = (21, 20)
+        fenir.say(["kind": "chat", "chat": chat], place: "p3")
+        await until { live.known.state.chats["c"].map(live.isUnread) == true }
+        let times = Counter()
+        fenir.fate = { method, _ in method == "PUT" && times.next() == 1 ? .loses : .answers }
+        live.read(answer)
+        #expect(live.known.state.chats["c"].map(live.isUnread) == false)
+        await until("it is told") { live.known.reads.isEmpty }
+        #expect(live.known.state.chats["c"].map(live.isUnread) == false)
+        #expect(fenir.asked.filter { $0.hasPrefix("PUT") }.count == 2)
+        live.end(forget: true)
+    }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.withLock { count += 1; return count } }
+}

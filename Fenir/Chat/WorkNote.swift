@@ -3,6 +3,15 @@ import SwiftUI
 
 @MainActor @Observable final class WorkState {
     var steps: [Step] = []
+    /// None of them is going on right now.
+    var isBetween = false
+    /// Why nothing goes on.
+    var waitsFor: String?
+
+    func show(_ answer: Answer) {
+        (steps, isBetween, waitsFor) = (answer.steps, answer.isBetweenSteps, answer.waitsFor)
+    }
+
     /// The answer has begun, so all this goes.
     var isOver = false
 }
@@ -21,14 +30,14 @@ struct WorkNote: View {
     /// Finished steps, the same kind in a row as one with a number.
     private var beads: [Bead] {
         var beads: [Bead] = []
-        for (at, step) in state.steps.dropLast().enumerated() {
+        for (at, step) in state.steps.dropLast(state.isBetween ? 0 : 1).enumerated() {
             if beads.last?.kind == step.kind { beads[beads.count - 1].count += 1 } else { beads.append(Bead(id: at, kind: step.kind, count: 1)) }
         }
         return beads
     }
 
     var body: some View {
-        let now = state.steps.last
+        let now = state.isBetween || state.waitsFor != nil ? nil : state.steps.last
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 ForEach(beads) { bead in
@@ -44,10 +53,10 @@ struct WorkNote: View {
             .frame(height: 21)
             .animation(Motion.isCalm ? nil : Motion.bounce, value: state.steps.count)
             HStack(spacing: 7) {
-                Sign(activity: now == nil ? .thinks : .works(""), size: 15)
-                rolling(now?.purpose ?? String(localized: .thinking), .fenir(.medium, 14.5), .working)
+                Sign(activity: state.waitsFor != nil ? .needsYou : now == nil ? .thinks : .works(""), size: 15)
+                rolling(state.waitsFor ?? now?.purpose ?? String(localized: .thinking), .fenir(.medium, 14.5), .working)
             }
-            if let now { rolling(now.detail, .fenir(.text, 13), .quiet).padding(.leading, 22) }
+            if let now, !now.detail.isEmpty { rolling(now.detail, .fenir(.text, 13), .quiet).padding(.leading, 22) }
         }
         .foregroundStyle(Color.quiet)
         .lineLimit(1)
@@ -77,6 +86,9 @@ extension Step.Kind {
         case .search: "magnifyingglass"
         case .read: "doc.text"
         case .run: "terminal"
+        case .browse: "globe"
+        case .recall: "bookmark"
+        case .other: "wrench.and.screwdriver"
         }
     }
 }

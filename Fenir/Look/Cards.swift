@@ -12,7 +12,7 @@ struct WaitingCard: View {
         case .approval(let approval):
             VStack(alignment: .leading, spacing: 12) {
                 title(approval.title)
-                Text(verbatim: approval.command)
+                if let command = approval.command { Text(verbatim: command)
                     .font(.fenir(.mono, 13))
                     .foregroundStyle(atHome ? Color(uiColor: UIColor(hex: 0xEEF2FF)) : .ink)
                     .padding(.horizontal, 12).padding(.vertical, 11)
@@ -20,11 +20,15 @@ struct WaitingCard: View {
                     .background(atHome ? Color(uiColor: Look.dark) : .page, in: .rect(cornerRadius: 10))
                     // A command reads from the left everywhere.
                     .environment(\.layoutDirection, .leftToRight)
-                    .accessibilityLabel("Command: \(approval.command)")
+                    .accessibilityLabel("Command: \(command)") }
+                if let more = approval.more { Text(verbatim: more).font(.fenir(.text, 14)).foregroundStyle(atHome ? bot.color.words : .quiet).fixedSize(horizontal: false, vertical: true) }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { approvalButtons }
-                    VStack(alignment: .leading, spacing: 8) { approvalButtons }
+                    HStack(spacing: 8) { buttons(approval) }
+                    VStack(alignment: .leading, spacing: 8) { buttons(approval) }
                 }
+                .disabled(approval.isSaying)
+                .opacity(approval.isSaying ? 0.6 : 1)
+                if let problem = approval.problem { Text(verbatim: problem).font(.fenir(.medium, 14)).foregroundStyle(atHome ? bot.color.words : .broken) }
             }
         case .question(let question):
             VStack(alignment: .leading, spacing: 12) {
@@ -51,9 +55,10 @@ struct WaitingCard: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private var approvalButtons: some View {
-        CardButton(title: Text("Run once"), bot: bot, atHome: atHome, main: true) { decide(.once) }
-        CardButton(title: Text("Don’t run"), bot: bot, atHome: atHome) { decide(.declined) }
+    @ViewBuilder private func buttons(_ approval: Approval) -> some View {
+        ForEach(Array((approval.may + [.declined]).enumerated()), id: \.element.name) { at, decision in
+            CardButton(title: Text(verbatim: approval.says(decision)), bot: bot, atHome: atHome, main: at == 0 && decision != .declined) { decide(decision) }
+        }
     }
 
     private func choices(_ question: Question, _ alignment: Alignment) -> some View {

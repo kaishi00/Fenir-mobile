@@ -30,13 +30,13 @@ import Testing
     }
 
     @Test func anAnswerComesWordByWord() async {
-        let talk = Conversation(bot: .sample("Nova"), messages: [], source: Says(words: ["Yes,", "tomorrow."]))
+        let talk = MadeUp.talk(.sample("Nova"), messages: [], source: Says(words: ["Yes,", "tomorrow."]))
         var changes: [Conversation.Change] = []
         talk.changed = { changes.append($0) }
         talk.send("Can you?")
         #expect(talk.activity == .thinks)
         while talk.isAnswering { await Task.yield() }
-        #expect(changes == [.began(answer: 2, mine: 1), .wrote(2), .wrote(2), .finished(2)])
+        #expect(changes == [.came(["1", "2"], mine: "1"), .wrote("2"), .wrote("2"), .finished("2")])
         #expect(answers(talk) == [Answer(text: "Yes, tomorrow.")])
         // Nobody was looking, so it is new until the chat is opened.
         #expect(talk.activity == .hasNews)
@@ -46,7 +46,7 @@ import Testing
 
     @Test func whatWasDoneStaysAsOneLine() async {
         let step = Step(kind: .search, purpose: "Looking", detail: "noise"), page = Step(kind: .read, purpose: "Reading", detail: "a page")
-        let talk = Conversation(bot: .sample("Scout"), messages: [], source: Says(steps: [step, step, page], words: ["Yes."]))
+        let talk = MadeUp.talk(.sample("Scout"), messages: [], source: Says(steps: [step, step, page], words: ["Yes."]))
         talk.send("Is it quiet?")
         while talk.isAnswering { await Task.yield() }
         #expect(answers(talk).first?.workInShort == "Searched twice, read a page, 1 s")
@@ -56,7 +56,7 @@ import Testing
     }
 
     @Test func stoppingEndsIt() {
-        let talk = Conversation(bot: .sample("Nova"), messages: [], source: Silent())
+        let talk = MadeUp.talk(.sample("Nova"), messages: [], source: Silent())
         talk.isOpen = true
         talk.send("Go")
         talk.stop()
@@ -65,21 +65,40 @@ import Testing
     }
 
     @Test func aDecisionIsTakenOnce() {
-        let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
-        let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Silent())
+        let ask = Message(id: "1", at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = MadeUp.talk(.sample("Nova"), messages: [ask], source: Silent())
         #expect(talk.activity == .needsYou)
-        talk.decide(1, .declined)
-        talk.decide(1, .once)
+        talk.decide("1", .declined)
+        talk.decide("1", .once)
         #expect(talk.waiting == nil)
-        #expect(talk.messages.map(\.kind) == [.decided(.declined)])
+        #expect(talk.messages.map(\.kind) == [.decided(Decided(title: "Run it?", words: "You said no, so it didn’t run.", allowed: false))])
         #expect(!talk.isAnswering)
+    }
+
+    /// Says one word and goes on thinking.
+    private struct GoesOn: Answering {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
+            AsyncStream { $0.yield(.word("Well,")) }
+        }
+    }
+
+    @Test(arguments: [false, true]) func aDecisionDuringAnAnswerEndsThatOne(hasBegun: Bool) async {
+        let ask = Message(id: "1", at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = hasBegun ? MadeUp.talk(.sample("Nova"), messages: [ask], source: GoesOn()) : MadeUp.talk(.sample("Nova"), messages: [ask], source: Silent())
+        talk.send("Go")
+        if hasBegun { await until("it writes") { answers(talk).first?.text == "Well," } }
+        talk.decide("1", .once)
+        #expect(answers(talk).filter { $0.state != .done }.count == 1)
+        #expect(answers(talk).count == (hasBegun ? 2 : 1))
+        talk.stop()
+        #expect(!talk.isAnswering && answers(talk).allSatisfy { $0.state == .done })
     }
 
     /// What a decision sends is the same in every language.
     @Test func aDecisionIsNotSentAsItIsShown() async {
-        let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
-        let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Repeats())
-        talk.decide(1, .once)
+        let ask = Message(id: "1", at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = MadeUp.talk(.sample("Nova"), messages: [ask], source: Repeats())
+        talk.decide("1", .once)
         while talk.isAnswering { await Task.yield() }
         #expect(answers(talk).map(\.text) == ["once"])
     }
@@ -100,7 +119,7 @@ struct SwipeTests {
     }
 
     @Test func aSentMessageStartsInTheBoxAndLandsInItsPlace() {
-        let flight = Flight(message: 1, start: CGPoint(x: 70, y: 800), began: 10)
+        let flight = Flight(message: "1", start: CGPoint(x: 70, y: 800), began: 10)
         #expect(flight.left(to: CGPoint(x: 200, y: 600), at: 10) == CGPoint(x: -130, y: 200))
         #expect(flight.left(to: CGPoint(x: 200, y: 500), at: 10.5) == .zero, "wherever its place is by then")
     }
