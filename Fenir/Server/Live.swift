@@ -105,7 +105,8 @@ import Foundation
     }
 
     /// Nobody gets anything of this person any more, whatever is still on its way.
-    func end(forget: Bool) {
+    /// `keepsUnsent`: what the server never got waits for them, where nobody sees it.
+    func end(forget: Bool, keepsUnsent: Bool = false) {
         over = true
         for task in [connecting, telling, drawing, saving, retry] { task?.cancel() }
         listening?.cancel()
@@ -114,8 +115,8 @@ import Foundation
         changed = { _ in }
         signedOut = {}
         if forget {
+            if keepsUnsent { saves.keepOnly(unsent: known.unsent) } else { saves.clear() }
             known = Known()
-            saves.clear()
         }
     }
 
@@ -242,7 +243,13 @@ import Foundation
         f(&known)
         if known == before { return }
         if known.unsent != before.unsent {
-            saves.write(unsent: known.unsent) { kept in Task { @MainActor [weak self] in self?.unsentKept = kept } }
+            saves.write(unsent: known.unsent) { kept in
+                Task { @MainActor [weak self] in
+                    guard let self, self.unsentKept != kept else { return }
+                    self.unsentKept = kept
+                    self.changed(.lists)
+                }
+            }
         }
         let chats = Set(before.state.messages.keys).union(known.state.messages.keys).filter { before.state.messages[$0] != known.state.messages[$0] }
         unsaved.formUnion(chats)
@@ -310,6 +317,8 @@ import Foundation
 
     private func loadLists() {
         once("lists") { [weak self, asker] in
+            // One that is new since then isn't in the answer.
+            let knew = Set(self?.known.state.bots.keys.map { $0 } ?? [])
             async let bots = asker.ask(Wire.Bots.self, "GET", "/v1/bots")
             async let chats = asker.ask(Wire.Chats.self, "GET", "/v1/chats")
             let (some, page) = try await (bots.bots, chats)
@@ -322,6 +331,7 @@ import Foundation
                 known.state.keepChats { chat in
                     chat.kind == .task || has.contains(chat.id) || self.onScreen.contains(chat.id) || (page.next != nil && chat.active < oldest) || known.unsent.contains { $0.chat == chat.id }
                 }
+                known.state.drop(bots: knew.subtracting(some.map(\.id)))
                 for bot in some { known.state.apply(.bot(bot)) }
                 for chat in page.chats {
                     known.state.apply(.chat(chat))
@@ -413,12 +423,20 @@ import Foundation
 
     // MARK: Sending
 
+    /// How long a message may take, in milliseconds, before its chat says that it isn't there yet.
+    nonisolated static let soon = 1000
+
     /// It is in the chat at once, and goes out again with the same ID until the server has said what became of it. So it
     /// is never lost and never there twice. `interrupts`: the answer that it ends.
     @discardableResult func send(_ text: String, to chat: String, interrupts: String? = nil) -> String {
         let one = Unsent(id: Self.newID(), chat: chat, text: text, created: Self.now(), interrupts: interrupts)
         change { $0.unsent.append(one) }
         sendAll(in: chat)
+        // Only then does it say that it is still on its way.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.soon + 50))
+            if let self, !self.over, self.known.unsent.contains(where: { $0.id == one.id }) { self.changed(.messages(chat: chat)) }
+        }
         return one.id
     }
 

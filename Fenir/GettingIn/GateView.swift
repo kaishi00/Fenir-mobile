@@ -26,13 +26,13 @@ struct GateView: View {
                         }
                         Spacer()
                     }
-                    .padding(.top, 72).padding(.bottom, 28)
+                    .padding(.top, 28).padding(.bottom, 28)
                     page
                         .id(name(of: gate.step))
                         .transition(.opacity.combined(with: .offset(y: 10)))
                     if let problem = gate.problem {
                         Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
-                            .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
+                            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 16)
                             .accessibilityIdentifier("gate-problem").id("problem")
                     }
                 }
@@ -43,12 +43,14 @@ struct GateView: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
             .background(Color.page.ignoresSafeArea())
-            .overlay(alignment: .topLeading) {
-                if gate.step != .place {
+            // Nothing slides under the way back.
+            .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
+                if gate.step == .place { Color.clear.frame(height: 44) } else {
                     Button { gate.back() } label: {
                         Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .buttonStyle(Press()).accessibilityLabel(Text(.back)).accessibilityIdentifier("gate-back").padding(.leading, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading).background(Color.page)
                 }
             }
             .animation(Motion.isCalm ? nil : Motion.normal, value: gate.step)
@@ -94,7 +96,7 @@ struct GateView: View {
         case .forgot:
             title("A new password")
             words(Text("It can only be reset on the computer where Fenir runs. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour."))
-            Text(verbatim: "pnpm fenir-server reset-password \(gate.name.trimmingCharacters(in: .whitespaces).isEmpty ? "name" : gate.name.trimmingCharacters(in: .whitespaces))")
+            Text(verbatim: "pnpm fenir-server reset-password \(Gate.forShell(gate.name))")
                 .font(.fenir(.mono, 14)).foregroundStyle(Color.ink)
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.raised, in: .rect(cornerRadius: 12))

@@ -169,6 +169,17 @@ final class Saves: Sendable {
     /// Nothing of this person stays. What was asked for before is done by then, so none of it comes back.
     func clear() { line.sync { try? FileManager.default.removeItem(at: folder) } }
 
+    /// What only this phone has stays for when this person is back, and nothing else of theirs.
+    func keepOnly(unsent: [Unsent]) {
+        line.sync {
+            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent != "unsent.json" {
+                try? FileManager.default.removeItem(at: file)
+            }
+            try? makeFolder()
+            try? put(unsent, "unsent")
+        }
+    }
+
     /// Waits until all is written, for when the app leaves the screen.
     func finish() { line.sync {} }
 

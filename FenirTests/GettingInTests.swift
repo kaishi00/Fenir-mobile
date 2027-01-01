@@ -34,7 +34,9 @@ struct AddressTests {
 /// A Fenir with two people, each with a bot of their own. What it gives goes by the secret alone.
 final class TwoPeople: Way, @unchecked Sendable {
     private let lock = NSLock()
-    private var _ended: Set<String> = [], _asked: [String] = [], _offline = false, _slow = false
+    private var _ended: Set<String> = [], _asked: [String] = [], _offline = false, _slow = false, _got: [String] = []
+    /// Who wrote what.
+    var got: [String] { lock.withLock { _got } }
     private var open: [(secret: String, into: AsyncThrowingStream<Piece, any Error>.Continuation)] = []
     var asked: [String] { lock.withLock { _asked } }
     var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
@@ -75,6 +77,7 @@ final class TwoPeople: Way, @unchecked Sendable {
         case ("POST", "/v1/sign-in"):
             guard let name = said["name"] as? String, said["password"] as? String == "right for \(name)" else { return try answer(["error": "That name and password don’t go together."], 403) }
             #expect(said["keep"] as? String == "secret")
+            _ = lock.withLock { _ended.remove(name.lowercased()) }
             return try answer(["person": name.lowercased(), "session": "s", "secret": name.lowercased()])
         case ("POST", "/v1/join/look"):
             return said["code"] as? String == "good" ? try answer(["kind": "invite", "name": "Ben", "by": "Ana"]) : try answer(["error": "No."], 403)
@@ -91,6 +94,10 @@ final class TwoPeople: Way, @unchecked Sendable {
         case ("GET", "/v1/bots"): return try answer(["bots": [["id": "b-\(who)", "n": 1, "name": "Bot of \(who)", "chat": "c-\(who)", "created": 1, "instructions": "Helps \(who)."]]])
         case ("GET", "/v1/chats"): return try answer(["chats": [["id": "c-\(who)", "bot": "b-\(who)", "kind": "bot-chat", "n": 2, "title": "", "created": 1, "active": 1, "doing": "nothing"]]])
         case ("GET", "/v1/chats/c-\(who)/messages"): return try answer(["messages": [["id": "m-\(who)", "chat": "c-\(who)", "n": 2, "created": 2, "text": "Secret of \(who)", "from": "person"]]])
+        case ("POST", "/v1/chats/c-\(who)/messages"):
+            let id = said["id"] as? String ?? "", text = said["text"] as? String ?? ""
+            lock.withLock { _got.append("\(who): \(text)") }
+            return try answer(["message": ["id": id, "chat": "c-\(who)", "n": 3, "created": 3, "text": text, "from": "person"]])
         default: return try answer(["error": "Not there."], 404)
         }
     }
@@ -222,6 +229,39 @@ final class TwoPeople: Way, @unchecked Sendable {
         #expect(second.feed?.household.conversations.first?.messages.count == 1)
     }
 
+    @Test func aPasswordIsOnlyForTheFenirItWasTypedFor() async {
+        let gate = gate(session())
+        gate.place = "fenir.local"
+        gate.find()
+        await until("the address is found") { gate.step == .signIn }
+        gate.password = "right for Ana"
+        gate.back()
+        gate.find()
+        await until("it is the same one") { gate.step == .signIn && gate.busy == nil }
+        #expect(gate.password == "right for Ana")
+        gate.back()
+        gate.place = "tower.local"
+        gate.find()
+        await until("it is another one") { gate.step == .signIn && gate.busy == nil }
+        #expect(gate.password.isEmpty)
+    }
+
+    @Test func aPageThatIsGoneSignsNobodyIn() async {
+        let session = session(), gate = gate(session)
+        gate.place = "fenir.local"
+        gate.find()
+        await until("the address is found") { gate.step == .signIn && gate.busy == nil }
+        (gate.name, gate.password) = ("Ana", "right for Ana")
+        gate.signIn()
+        gate.end()
+        await until("the session is ended") { fenir.asked.contains("DELETE /v1/sign-in") }
+        #expect(session.feed == nil)
+    }
+
+    @Test func aNameIsOneWordOfTheCommand() {
+        #expect(Gate.forShell(" Ana ") == "Ana" && Gate.forShell("") == "name" && Gate.forShell("Ana Maria") == "\"Ana Maria\"" && Gate.forShell("a\"$b") == "\"a\\\"\\$b\"")
+    }
+
     @Test(.shows("account.end-session")) func signedOutElsewhereIsOutHere() async {
         let session = session()
         await signIn("Ana", to: session)
@@ -229,6 +269,47 @@ final class TwoPeople: Way, @unchecked Sendable {
         fenir.end("ana")
         await until("she is out") { session.feed == nil }
         #expect(session.told != nil && ring.binding == nil && !saved.contains("Secret of ana"))
+    }
+
+    /// Ana writes something without a connection, and is signed out on another device before it can go.
+    private func anaIsOutBeforeItWent() async {
+        let session = session()
+        await signIn("Ana", to: session)
+        await until("Ana’s chat") { session.feed?.household.conversations.first?.messages.isEmpty == false }
+        fenir.offline = true
+        session.feed?.live.send("Only on this phone", to: "c-ana")
+        fenir.end("ana")
+        fenir.offline = false
+        session.feed?.live.nudge()
+        await until("she is out") { session.feed == nil }
+        #expect(fenir.got.isEmpty && session.told != nil)
+        #expect(saved.contains("Only on this phone") && !saved.contains("Secret of ana"))
+    }
+
+    @Test(.shows("account.end-session")) func whatWasNotSentWaitsForWhoWroteIt() async {
+        await anaIsOutBeforeItWent()
+        // Also while the app is closed.
+        let later = session()
+        later.open()
+        #expect(later.feed == nil && saved.contains("Only on this phone"))
+        await signIn("Ana", to: later)
+        await until("it is sent") { fenir.got == ["ana: Only on this phone"] }
+        await until("it is only in Fenir") { later.feed?.live.known.unsent.isEmpty == true }
+    }
+
+    @Test(.shows("account.end-session")) func whatWasNotSentNeverReachesSomeoneElse() async {
+        await anaIsOutBeforeItWent()
+        let next = session()
+        next.open()
+        await signIn("Ben", to: next)
+        await until("Ben’s chat") { next.feed?.household.conversations.first?.messages.isEmpty == false }
+        #expect(!saved.contains("Only on this phone") && !saved.contains("ana"))
+        #expect(next.feed?.live.known.unsent.isEmpty == true && fenir.got.isEmpty)
+        // Nor does it come back with her.
+        next.signOut(server: URL(string: "http://fenir.local")!)
+        await signIn("Ana", to: next)
+        await until("Ana’s chat") { next.feed?.household.conversations.first?.messages.isEmpty == false }
+        #expect(next.feed?.live.known.unsent.isEmpty == true && fenir.got.isEmpty)
     }
 
     @Test func leavingWorksWithoutAConnection() async {

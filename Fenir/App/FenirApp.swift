@@ -8,6 +8,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private let session = Session()
     /// Someone looks around in the example.
     private var isInExample = false
+    private var gate: Gate?
 
     func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -30,6 +31,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func show() {
         guard let window else { return }
+        gate?.end()
+        gate = nil
         let page: UIViewController
         if let feed = session.feed {
             page = RootController(model: AppModel(household: feed.household))
@@ -42,10 +45,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             page = RootController(model: AppModel(household: household))
         } else {
             let saved = UserDefaults.standard, place = "where" // the address says nothing of who was here
-            page = GateController(gate: Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
+            let gate = Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
                 self?.isInExample = true
                 self?.show()
-            }, done: { [session] in try session.signedIn($0, server: $1, secret: $2) }))
+            }, done: { [session] in try session.signedIn($0, server: $1, secret: $2) })
+            self.gate = gate
+            page = GateController(gate: gate)
         }
         window.rootViewController?.presentedViewController?.dismiss(animated: false)
         window.rootViewController = page

@@ -33,6 +33,21 @@ import Testing
         #expect(late.map(\.kind) == [.decided(Decided(title: "Kiko wants to delete a file.", words: "Nobody allowed it, so it didn’t run.", allowed: false))])
     }
 
+    @Test(.shows("commands.ask")) func whatAYesIsForIsAlwaysThere() throws {
+        func more(_ of: String, _ value: String, _ title: String) throws -> String? {
+            let all = Talk.messages(of: "c", in: try known([["id": "m", "did": [approval(["of": of, "value": value, "title": title])]]]))
+            guard case .approval(let asked) = all.last?.kind else { return nil }
+            return asked.more
+        }
+        #expect(try more("site", "example.com", "Kiko wants to run a command that reaches example.com.") == nil)
+        #expect(try more("site", "example.com", "Kiko wants to run a command.")?.contains("example.com") == true)
+        let two = try more("site", "a.example b.example", "Kiko wants to run a command that reaches 2 sites.")
+        #expect(two?.contains("a.example") == true && two?.contains("b.example") == true)
+        #expect(try more("file", "a.example f1 my notes.txt", "Kiko wants to give a.example the file “my notes.txt”.")?.contains("notes") == false)
+        let cut = try more("file", "a.example f1 my very long notes.txt", "Kiko wants to give a.example the file “my very…”.")
+        #expect(cut?.contains("a.example") == true && cut?.contains("my very long notes.txt") == true)
+    }
+
     @Test func whatItDoesIsShownWhileItDoes() throws {
         let work: [String: Any] = ["tools": [["tool": "search_web", "times": 2], ["tool": "read", "times": 1]], "ms": 4200, "now": ["tool": "read", "of": "https://example.com/beans", "started": 1]]
         let now = answer(Talk.messages(of: "c", in: try known([["id": "m", "state": "writing", "work": work]])).first)
@@ -55,9 +70,15 @@ import Testing
 
     @Test(.shows("app.slow-connection")) func whatIsSentStandsThereAtOnceAndOnce() throws {
         let one = Unsent(id: "x", chat: "c", text: "Hello", created: 9), other = Unsent(id: "y", chat: "other", text: "Not here", created: 9)
-        func mine(_ known: Known, isOffline: Bool = false) -> [Mine] { Talk.messages(of: "c", in: known, isOffline: isOffline).compactMap { if case .mine(let mine) = $0.kind { mine } else { nil } } }
+        func mine(_ known: Known, isOffline: Bool = false, now: Int = 10) -> [Mine] { Talk.messages(of: "c", in: known, isOffline: isOffline, now: now).compactMap { if case .mine(let mine) = $0.kind { mine } else { nil } } }
         #expect(mine(try known([], unsent: [one, other])) == [Mine("Hello")])
         #expect(mine(try known([], unsent: [one]), isOffline: true) == [Mine("Hello", state: .waits)])
+        // It takes longer than usual, and nobody has said that it is there.
+        var leaves = one
+        leaves.how = .sending
+        #expect(mine(try known([], unsent: [leaves])) == [Mine("Hello")])
+        #expect(mine(try known([], unsent: [leaves]), now: 5000) == [Mine("Hello", state: .sending)])
+        #expect(mine(try known([], unsent: [one]), now: 5000) == [Mine("Hello", state: .sending)])
         // It arrived, and this phone doesn't know yet.
         #expect(mine(try known([["id": "x", "text": "Hello", "from": "person"]], unsent: [one])) == [Mine("Hello")])
         let waiting: [String: Any] = ["waiting": [["id": "x", "text": "Hello", "how": "after", "created": 9]]]

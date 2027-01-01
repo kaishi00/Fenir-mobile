@@ -59,6 +59,7 @@ extension Mine {
     var below: String? {
         switch state {
         case .sent, .refused: spokenSeconds.map(MineCell.spoken)
+        case .sending: String(localized: .sending)
         case .waits: String(localized: "Waits for the connection")
         case .unsure: String(localized: "Checking whether it arrived")
         case .queued: String(localized: "Waits its turn")

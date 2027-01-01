@@ -46,5 +46,6 @@ extension LocalizedStringResource {
     static let language = LocalizedStringResource("Language // of the app", defaultValue: "Language")
     static let steer = LocalizedStringResource("Steer // what sending does while a bot works: it changes course", defaultValue: "Steer")
     static let people = LocalizedStringResource("People // of the household", defaultValue: "People")
+    static let sending = LocalizedStringResource("Sending // a message that is on its way", defaultValue: "Sending")
     static let automaticAccess = LocalizedStringResource("Automatic // how the phone reaches Fenir from elsewhere", defaultValue: "Automatic")
 }

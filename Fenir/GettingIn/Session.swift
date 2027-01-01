@@ -6,6 +6,10 @@ import Network
     /// Who it is, beside what the keychain has. `device` says that both are of the same sign-in.
     private struct Signed: Codable { var device: String; var me: Wire.Me }
 
+    /// Who was signed out by Fenir while messages of theirs hadn't been sent. Those wait for them, and go if anyone else comes.
+    /// The ID is random, so it is the same person at whatever address they find their Fenir next time.
+    private struct Left: Codable { var person: String }
+
     private(set) var feed: Feed?
     /// Somebody came or went.
     var changed: () -> Void = {}
@@ -34,6 +38,8 @@ import Network
 
     private var people: URL { folder.appending(path: "people", directoryHint: .isDirectory) }
     private var file: URL { folder.appending(path: "me.json") }
+    private var leftFile: URL { folder.appending(path: "left.json") }
+    private var left: String? { (try? Data(contentsOf: leftFile)).flatMap { try? JSONDecoder().decode(Left.self, from: $0) }?.person }
 
     /// As the app starts.
     func open() {
@@ -44,6 +50,7 @@ import Network
             // What is left of a sign-in or sign-out that was cut off belongs to nobody.
             try? unbind()
             forget()
+            if let left { Saves(person: left, in: people).keepOnly(unsent: Saves(person: left, in: people).read().unsent) }
         }
         network.pathUpdateHandler = { path in
             if path.status == .satisfied { Task { @MainActor [weak self] in self?.feed?.live.nudge() } }
@@ -54,17 +61,13 @@ import Network
     /// Someone signed in, and the server said who they are.
     func signedIn(_ me: Wire.Me, server: URL, secret: String) throws {
         end()
+        if left != me.person { try? FileManager.default.removeItem(at: leftFile) }
         // Before anything of the next person is there, nothing of anyone else is.
         Saves.keepOnly(me.person, in: people)
         do {
             try bind(server, secret)
             guard let device = binding()?.device else { throw CocoaError(.fileWriteUnknown) }
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var how: Data.WritingOptions = .atomic
-            #if os(iOS)
-            how.insert(.completeFileProtectionUntilFirstUserAuthentication)
-            #endif
-            try JSONEncoder().encode(Signed(device: device, me: me)).write(to: file, options: how)
+            try write(Signed(device: device, me: me), to: file)
         } catch {
             try? unbind()
             forget()
@@ -75,7 +78,17 @@ import Network
         changed()
     }
 
+    private func write(_ what: some Encodable, to file: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var how: Data.WritingOptions = .atomic
+        #if os(iOS)
+        how.insert(.completeFileProtectionUntilFirstUserAuthentication)
+        #endif
+        try JSONEncoder().encode(what).write(to: file, options: how)
+    }
+
     private func begin(_ me: Wire.Me, server: URL, secret: String) {
+        try? FileManager.default.removeItem(at: leftFile)
         self.secret = secret
         let live = Live(me: me, asker: Asker(way: way(server), secret: secret), saves: Saves(person: me.person, in: people))
         let feed = Feed(live: live, address: server)
@@ -104,27 +117,28 @@ import Network
     /// The server says that this phone isn't signed in any more: on another device, or with a new password.
     private func ended() {
         guard let feed else { return }
-        let lost = feed.live.known.unsent.count
-        leave()
-        told = lost == 0 ? String(localized: "This phone was signed out. Your chats are safe in Fenir.")
-            : String(localized: "This phone was signed out. Your chats are safe in Fenir, but what you wrote last wasn’t sent and is gone.")
+        let waits = !feed.live.known.unsent.isEmpty
+        if waits { try? write(Left(person: feed.live.me.person), to: leftFile) }
+        leave(keepsUnsent: waits)
+        told = waits ? String(localized: "This phone was signed out. Your chats are safe in Fenir. What you wrote last wasn’t sent yet: it goes out when you sign in here again, and is deleted if someone else does.")
+            : String(localized: "This phone was signed out. Your chats are safe in Fenir.")
         changed()
     }
 
-    private func leave() {
-        end()
+    private func leave(keepsUnsent: Bool = false) {
+        end(keepsUnsent: keepsUnsent)
         try? unbind() // without the file, the next start tries again
         forget()
     }
 
-    private func end() {
-        feed?.live.end(forget: true)
+    private func end(keepsUnsent: Bool = false) {
+        feed?.live.end(forget: true, keepsUnsent: keepsUnsent)
         feed = nil
         secret = nil
     }
 
     private func forget() {
         try? FileManager.default.removeItem(at: file)
-        Saves.keepOnly(nil, in: people)
+        Saves.keepOnly(left, in: people)
     }
 }

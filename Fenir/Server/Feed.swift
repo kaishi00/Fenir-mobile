@@ -29,6 +29,8 @@ import UIKit
         case .line:
             household.isOffline = live.line.told
             for chat in talks.keys { refresh(chat) }
+            // A picture that didn't come without it is asked for again.
+            if live.line.on { lists() }
         }
     }
 

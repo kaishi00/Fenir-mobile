@@ -103,7 +103,7 @@ import Foundation
     private static func date(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(time) / 1000) }
 
     /// The chat as its transcript shows it: what the server has, then what waits there, then what isn't there yet.
-    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:]) -> [Message] {
+    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], now: Int = Live.now()) -> [Message] {
         let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
         var all: [Message] = []
         for message in there {
@@ -132,8 +132,8 @@ import Foundation
         let waits = Set(waiting.map(\.id))
         for one in known.unsent where one.chat == chat && !has.contains(one.id) && !waits.contains(one.id) {
             let state: Mine.State = switch one.how {
-            case .waiting: isOffline ? .waits : .sent
-            case .sending: isOffline ? .unsure : .sent
+            case .waiting: isOffline ? .waits : now - one.created < Live.soon ? .sent : .sending
+            case .sending: isOffline ? .unsure : now - one.created < Live.soon ? .sent : .sending
             case .unsure: .unsure
             case .refused: .refused(one.why ?? String(localized: "Fenir didn’t take this."))
             }
@@ -196,10 +196,20 @@ import Foundation
         }
         switch of {
         case .command: approval.more = String(localized: "It can do all that your own account on that computer can.")
-        case .site: approval.more = asked.value.contains(" ") ? String(localized: "It reaches \(asked.value.split(separator: " ").map(String.init).formatted(.list(type: .and))).") : nil
+        case .site:
+            // All of them, unless the title has the only one.
+            let sites = asked.value.split(separator: " ").map(String.init)
+            if sites.count > 1 || !asked.title.contains(asked.value) { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))).") }
         case .doubt: approval.more = String(localized: "Look first, if doing it twice would do harm.")
         case .resume: approval.more = String(localized: "Only you can let it go on.")
-        case .file: approval.more = String(localized: "You didn’t send or name this file here, so it asks.")
+        case .file:
+            // The site, the file's ID and its name. The title cuts off a long one.
+            let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
+            if parts.count == 3, asked.title.contains(parts[0]), asked.title.contains(parts[2]) {
+                approval.more = String(localized: "You didn’t send or name this file here, so it asks.")
+            } else {
+                approval.more = String(localized: "\(parts.first ?? "") gets “\(parts.count == 3 ? parts[2] : asked.value)”. You didn’t send or name this file here, so it asks.")
+            }
         }
         return .approval(approval)
     }

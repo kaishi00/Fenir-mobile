@@ -61,6 +61,9 @@ struct ServerState: Equatable, Sendable {
     /// Chats that the list would have had, if they were still there. They come back by themselves if they are.
     mutating func keepChats(where stays: (Wire.Chat) -> Bool) { chats = chats.filter { stays($0.value) } }
 
+    /// Bots that were deleted while nobody was told.
+    mutating func drop(bots ids: Set<String>) { bots = bots.filter { !ids.contains($0.key) } }
+
     /// Read here, so an older copy that is still on its way doesn't make it unread again.
     mutating func read(_ chat: String, upTo created: Int) {
         if let was = chats[chat], (was.read ?? 0) < created { chats[chat]?.read = created }
