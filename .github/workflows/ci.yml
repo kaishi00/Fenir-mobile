@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-          other=$(grep -vE '^[^/]+\.md$|^LICENSE$|^opencode\.json$|^\.github/(pull_request_template\.md|workflows/(ci-rerun|contributor-label|opencode-review)\.yml)$' <<<"$changed" || true)
+          other=$(grep -vE '^[^/]+\.md$|^LICENSE$|^scripts/needs(\.test)?\.mjs$|^opencode\.json$|^\.github/(pull_request_template\.md|workflows/(ci-rerun|contributor-label|needs|opencode-review)\.yml)$' <<<"$changed" || true)
           if [ -n "$changed" ] && [ -z "$other" ]; then
             echo "app=no" >> "$GITHUB_OUTPUT"
             echo "Nothing here is part of the app, so it isn't built and tested." >> "$GITHUB_STEP_SUMMARY"
@@ -85,6 +85,8 @@ jobs:
           "$(go env GOPATH)/bin/actionlint"
       - name: Check that texts can be translated
         run: node scripts/texts.mjs
+      - name: Test the list of what the phone needs
+        run: node --test scripts/needs.test.mjs
       # The review workflow reads its providers from this file.
       - name: Check opencode.json
         run: jq -e '.provider | length > 0' opencode.json

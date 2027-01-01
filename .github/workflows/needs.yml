@@ -1,0 +1,71 @@
+name: What the phone needs
+
+# Keeps one issue current with what Fenir promises and the phone doesn't have yet.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "40 5 * * *"
+  workflow_dispatch:
+
+concurrency: needs
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs what it got from Fenir's repository, so it may only read.
+  list:
+    name: Work out what the phone needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main # also when an older run is started again
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Work it out
+        run: |
+          mkdir "$RUNNER_TEMP/fenir"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/fenir/behaviors.ts" https://raw.githubusercontent.com/kaishi00/Fenir/main/contract/behaviors.ts
+          node scripts/needs.mjs "$RUNNER_TEMP/fenir/behaviors.ts" > "$RUNNER_TEMP/needs.md" && good=yes || good=no
+          cat "$RUNNER_TEMP/needs.md" >> "$GITHUB_STEP_SUMMARY"
+          [ "$good" = yes ]
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: needs
+          path: ${{ runner.temp }}/needs.md
+          retention-days: 7
+
+  # Also when a name is wrong, which turns the run red: the rest of the list is right.
+  issue:
+    name: Keep the issue current
+    needs: list
+    # Only at the first try: started again, it would bring back a list that can be older than what is there.
+    if: ${{ !cancelled() && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: needs
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: What the phone still needs
+        run: |
+          [ -s needs.md ]
+          # Only the one that this workflow opened: anyone can open one with the same title. The oldest come first.
+          issue=$(gh api -X GET "repos/$GH_REPO/issues" -f state=all -f creator="github-actions[bot]" -f sort=created -f direction=asc -f per_page=100 \
+            --jq "[.[] | select(.title == \"$TITLE\" and .pull_request == null)][0].number // empty")
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file needs.md
+          else
+            gh issue create --title "$TITLE" --body-file needs.md
+          fi

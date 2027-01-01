@@ -127,8 +127,17 @@ from the right. English is the only language for now.
 What Fenir promises is listed once, in
 [contract/behaviors.ts](https://github.com/kaishi00/Fenir/blob/main/contract/behaviors.ts)
 in Fenir's repository. A test here names the behavior it shows by the same id,
-and a new behavior gets its id there. There is no second list in this
-repository. What clients are tested against is recorded from the real server, in
+and a new behavior gets its id there: `@Test(.shows("chat.reply"))`, on a test
+that would fail if the promise broke here, or `shows("chat.reply")` in a UI test.
+There is no second list in this
+repository.
+
+What the phone doesn't have yet is worked out from that, in the issue "What the
+phone still needs". `scripts/needs.mjs` makes it every day and with each merge, so
+something new on the server is in it by itself. Nobody edits it. What can't
+matter on a phone is named, with the reason, in that script.
+
+What clients are tested against is recorded from the real server, in
 [contract/recordings/](https://github.com/kaishi00/Fenir/tree/main/contract/recordings).
 
 ## Pull requests
