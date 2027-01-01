@@ -377,9 +377,7 @@ struct BotFacts: Equatable, Sendable {
 
     /// The microphone is gone, and nobody did that.
     private func lost() {
-        let hadSomething = dictation?.hasSomething == true
-        interrupted()
-        if !hadSomething { stage?.tell(String(localized: "The microphone can’t be used right now. Another app may have it."), settings: false) }
+        interrupted { [weak self] in self?.stage?.tell(String(localized: "The microphone can’t be used right now. Another app may have it."), settings: false) }
     }
 
     /// What was said before the app broke off waits for the person, as if it had just been interrupted.
@@ -414,12 +412,21 @@ struct BotFacts: Equatable, Sendable {
         if hold == talkingHold { interrupted() }
     }
 
-    /// Anything but the person's own lift or button. Never sends.
-    func interrupted() {
+    /// Anything but the person's own lift or button. Never sends, and keeps whatever was recorded, however short.
+    func interrupted(butNothingWasThere: @escaping @MainActor () -> Void = {}) {
         guard let now = dictation, now.listens || now.phase != .interrupted else { return }
-        if dictation?.interrupt(now: .now) == false { return endDictation() }
+        let sound = recording?.isSound == true ? recording : nil
+        if dictation?.interrupt(now: .now, hasSound: sound != nil) == false {
+            endDictation()
+            return butNothingWasThere()
+        }
         // The microphone goes back at once, and what was said is safe on the phone.
-        if let recording { Task { _ = await recording.end() } }
+        guard let sound else { return }
+        Task { [weak self] in
+            guard await sound.end() == nil, let self, self.recording === sound else { return }
+            self.endDictation()
+            butNothingWasThere()
+        }
     }
 
     func sendDictation() {

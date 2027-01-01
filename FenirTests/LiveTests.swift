@@ -11,7 +11,7 @@ final class PretendFenir: Way, @unchecked Sendable {
     private var _asked: [String] = []
     private var _messages: [[String: Any]] = []
     private var _files: [String: (size: Int, bytes: Data)] = [:]
-    private var _words: String?
+    private var _words: String?, _writes = false
     private var n = 10
     private var open: [UUID: AsyncThrowingStream<Piece, any Error>.Continuation] = [:]
     private var _listens: [String] = []
@@ -26,6 +26,8 @@ final class PretendFenir: Way, @unchecked Sendable {
     var files: [String: Data] { lock.withLock { _files.mapValues(\.bytes) } }
     /// What it hears in a recording. Nil: nobody.
     var words: String? { get { lock.withLock { _words } } set { lock.withLock { _words = newValue } } }
+    /// It is still writing out what was said.
+    var writes: Bool { get { lock.withLock { _writes } } set { lock.withLock { _writes = newValue } } }
     var online: Bool {
         get { lock.withLock { _online } }
         set {
@@ -100,8 +102,8 @@ private extension PretendFenir {
         guard let file = _files[id] else { return [:] }
         let isWhole = file.bytes.count == file.size
         var all: [String: Any] = ["id": id, "size": file.size, "has": file.bytes.count, "state": isWhole ? "ready" : "arriving"]
-        if isWhole { all["heard"] = ["state": _words == nil ? "none" : "done"] }
-        if isWhole, let _words { all["words"] = _words }
+        if isWhole { all["heard"] = ["state": _writes ? "waits" : _words == nil ? "none" : "done"] }
+        if isWhole, !_writes, let _words { all["words"] = _words }
         return ["file": all]
     }
 }

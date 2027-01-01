@@ -67,9 +67,9 @@ struct Dictation: Equatable, Sendable {
     }
 
     /// A phone call, a canceled gesture, a second finger, the lock button, another app: nothing is ever sent.
-    /// Returns false when nothing was said, so there is nothing to keep.
-    mutating func interrupt(now: Date) -> Bool {
-        if !hasSomething { return false }
+    /// Returns false when nothing was said, so there is nothing to keep. `hasSound`: it was recorded, however short.
+    mutating func interrupt(now: Date, hasSound: Bool = false) -> Bool {
+        if !hasSomething, !hasSound { return false }
         phase = .interrupted
         fallSilent(now: now)
         return true

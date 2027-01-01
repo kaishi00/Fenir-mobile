@@ -7,6 +7,9 @@ import Testing
     let live: Live
     var isAllowed: Bool? = true
     private var taken: Set<String> = []
+    /// How much there is as soon as it listens.
+    enum Much { case enough, little, nothing }
+    var much = Much.enough
     init(_ live: Live) { self.live = live }
 
     func ask() async -> Bool { true }
@@ -14,22 +17,33 @@ import Testing
         let spoken = Spoken(id: Live.newID(), chat: chat, started: Live.now())
         taken.insert(spoken.id)
         say(spoken)
-        return Sound(spoken, live.recordings) {}
+        return Sound(spoken, live.recordings, much) {}
     }
     func say(_ spoken: Spoken) {
         try! live.recordings.write(spoken)
         try! SpokenTests.sound.write(to: live.recordings.sound(spoken.id))
     }
     func left() -> [(spoken: Spoken, recording: any Recording)] {
-        live.leftSpoken().filter { !taken.contains($0.id) }.map { spoken in (spoken, Sound(spoken, live.recordings) { [weak self] in self?.taken.insert(spoken.id) }) }
+        live.leftSpoken().filter { !taken.contains($0.id) }.map { spoken in (spoken, Sound(spoken, live.recordings, .enough) { [weak self] in self?.taken.insert(spoken.id) }) }
     }
 
     private final class Sound: Recording {
-        let heard = AsyncStream<Caught> { $0.yield(.loud(0.5)); $0.yield(.something) }
+        let heard: AsyncStream<Caught>, much: Much
         let isSound = true
         let spoken: Spoken, saves: Saves, decided: () -> Void
-        init(_ spoken: Spoken, _ saves: Saves, _ decided: @escaping () -> Void) { (self.spoken, self.saves, self.decided) = (spoken, saves, decided) }
-        func end() async -> Spoken? { decided(); return spoken }
+        init(_ spoken: Spoken, _ saves: Saves, _ much: Much, _ decided: @escaping () -> Void) {
+            (self.spoken, self.saves, self.much, self.decided) = (spoken, saves, much, decided)
+            heard = AsyncStream {
+                $0.yield(.loud(0.5))
+                if much == .enough { $0.yield(.something) }
+                if much == .nothing { $0.yield(.cut) }
+            }
+        }
+        func end() async -> Spoken? {
+            decided()
+            if much == .nothing { drop() }
+            return much == .nothing ? nil : spoken
+        }
         func drop() { decided(); saves.forget(spoken: spoken.id, sound: true) }
     }
 }
@@ -115,6 +129,56 @@ import Testing
         model.sendDictation()
         await until { fenir.arrived.count == 1 && live.known.uploads.isEmpty }
         #expect(model.dictation == nil)
+        live.end(forget: true)
+    }
+
+    /// A call in the first moment of it. Only a finger that lifts so early didn't mean it.
+    @Test func howeverShortItWasAnInterruptionKeepsIt() async {
+        let (live, _, model) = await open()
+        (model.household.microphone as? Hears)?.much = .little
+        let finger = model.held("c")
+        model.taken(finger)
+        #expect(model.dictation?.phase == .interrupted)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(model.dictation != nil && fenir.arrived.isEmpty && !files().isEmpty)
+        model.sendDictation()
+        await until("it is sent") { fenir.arrived.count == 1 && live.known.uploads.isEmpty }
+        model.lifted(model.held("c"))
+        #expect(model.dictation == nil)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(fenir.arrived.count == 1)
+        live.end(forget: true)
+    }
+
+    @Test func aMicrophoneThatNeverBeganLeavesNothing() async {
+        let (live, _, model) = await open()
+        (model.household.microphone as? Hears)?.much = .nothing
+        model.talk(to: "c")
+        await until("it says so") { stage.told.count == 1 }
+        #expect(model.dictation == nil && files().isEmpty)
+        live.end(forget: true)
+    }
+
+    /// The server needs long for the words, or doesn't take one of them. Everything else goes on, and that one too, later.
+    @Test func whatHasToWaitHoldsUpNothingElse() async throws {
+        let (live, conversation, model) = await open()
+        fenir.writes = true
+        fenir.words = "Water the garden"
+        model.talk(to: "c")
+        await until { model.dictation?.hasSomething == true }
+        model.editDictation()
+        await until("all of it is there") { fenir.files.values.first == Self.sound }
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data([1, 2, 3]).write(to: file)
+        _ = await conversation.attach([Picked(file: file, name: "a.txt")])
+        await until("the file is there") { fenir.files.values.contains(Data([1, 2, 3])) }
+        let said = live.known.uploads.first { $0.writes }!.id, asked = fenir.asked.count
+        fenir.fate = { _, path in path.contains(said) ? .no(404, "Not here") : .answers }
+        await until("it is asked for more than a few times") { fenir.asked.dropFirst(asked).filter { $0.contains(said) }.count > 8 }
+        #expect(live.known.uploads.contains { $0.writes } && model.dictation == nil && stage.told.isEmpty)
+        fenir.fate = { _, _ in .answers }
+        fenir.writes = false
+        await until("the words") { model.draft == "Water the garden" }
         live.end(forget: true)
     }
 

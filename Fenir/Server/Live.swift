@@ -64,6 +64,7 @@ import Foundation
     private var connecting: Task<Void, Never>?
     private var listening: Task<Bool, Never>?
     private var waits: [UUID: Task<Void, any Error>] = [:]
+    private let resting = UUID()
     private var tries = 0
     private var lastHeard = ContinuousClock.now
     private var telling: Task<Void, Never>?
@@ -209,8 +210,8 @@ import Foundation
     }
 
     /// Until then, or until someone is back or the connection is.
-    private func pause(_ time: Duration) async {
-        let id = UUID(), wait = Task { try await Task.sleep(for: time) }
+    private func pause(_ time: Duration, as id: UUID = UUID()) async {
+        let wait = Task { try await Task.sleep(for: time) }
         waits[id] = wait
         _ = try? await withTaskCancellationHandler { try await wait.value } onCancel: { wait.cancel() }
         waits[id] = nil
@@ -626,11 +627,18 @@ import Foundation
 
     /// One after the other, and the one with the least left first. It goes on after a lost connection or a closed app.
     private func uploadAll() {
-        guard begun, !over, !uploading else { return }
+        guard begun, !over else { return }
+        // What is new doesn't wait for one that only waits for its time.
+        if uploading {
+            waits[resting]?.cancel()
+            return
+        }
         uploading = true
         Task {
             defer { uploading = false }
             var tries = 0
+            // One that has to wait, for the words of it or because the server doesn't take it now, holds up no other.
+            var later: [String: ContinuousClock.Instant] = [:], failed: [String: Int] = [:]
             while !over {
                 for upload in known.uploads where upload.has >= upload.size && isSent(upload) && copy(of: upload.id).map({ $0.has >= $0.size }) != false { drop(upload) }
                 let all = known.uploads.filter { upload in
@@ -639,13 +647,19 @@ import Foundation
                     if let picture = upload.smallOf, let of = known.uploads.first(where: { $0.id == picture }), of.has < of.size || of.picked?.problem != nil { return false }
                     return upload.has < upload.size || upload.writes
                 }
-                guard let next = all.min(by: { ($0.size - $0.has, $0.id) < ($1.size - $1.has, $1.id) }) else { return }
+                if all.isEmpty { return }
                 if !line.on {
                     await pause(.seconds(30))
                     continue
                 }
+                let now = ContinuousClock.now
+                guard let next = all.filter({ later[$0.id].map { $0 <= now } != false }).min(by: { ($0.size - $0.has, $0.id) < ($1.size - $1.has, $1.id) }) else {
+                    await pause((all.compactMap { later[$0.id] }.min() ?? now) - now, as: resting)
+                    continue
+                }
                 do {
-                    try await step(next)
+                    later[next.id] = try await step(next).map { .now + $0 }
+                    if let has = known.uploads.first(where: { $0.id == next.id })?.has, has > next.has { failed[next.id] = nil }
                     tries = 0
                 } catch let no as Refused where no.status == 401 {
                     return signedOut()
@@ -658,9 +672,10 @@ import Foundation
                     // One whose message is there was deleted, or can't be used, and the chat says so. Another begins anew.
                     if isSent(next) { drop(next) } else if next.picked != nil || next.smallOf != nil, no.status != 404 {
                         change { if let at = $0.uploads.firstIndex(where: { $0.id == next.smallOf ?? next.id }) { $0.uploads[at].picked?.problem = no.why } }
-                    } else if next.writes, no.status != 404 || tries > 2 { notWritten(next, no.why) } else {
-                        await pause(pace.send[min(tries, pace.send.count - 1)])
-                        tries += 1
+                    } else if next.writes, no.status != 404 { notWritten(next, no.why) } else {
+                        let before = failed[next.id, default: 0]
+                        later[next.id] = .now + pace.send[min(before, pace.send.count - 1)]
+                        failed[next.id] = before + 1
                     }
                 } catch {
                     if over { return }
@@ -671,29 +686,33 @@ import Foundation
         }
     }
 
-    private func step(_ upload: Upload) async throws {
+    /// Gives how long to leave it alone, if there is nothing to do but wait.
+    private func step(_ upload: Upload) async throws -> Duration? {
         if !there.contains(upload.id) {
-            if !isSent(upload) { return try await begin(upload) }
+            if !isSent(upload) {
+                try await begin(upload)
+                return nil
+            }
             // To begin one again whose message has arrived would bring back what was deleted.
             took(try await asker.ask(Wire.OneFile.self, "GET", "/v1/files/\(upload.id)").file)
             there.insert(upload.id)
-            return
+            return nil
         }
         if upload.has < upload.size {
             guard let some = await saves.bytes(of: upload, from: upload.has, most: piece), !some.isEmpty else {
                 // This phone can't read it any more.
                 if upload.picked?.inBox == true {
                     change { if let at = $0.uploads.firstIndex(where: { $0.id == upload.id }) { $0.uploads[at].picked?.problem = String(localized: "This phone can’t read it any more. Add it again.") } }
-                    return
+                    return nil
                 }
                 if upload.writes { change { $0.uploads.removeAll { $0.id == upload.id } } } else { drop(upload) }
-                return
+                return nil
             }
             let start = ContinuousClock.now
             took(try await asker.ask(Wire.OneFile.self, "PUT", "/v1/files/\(upload.id)/bytes?at=\(upload.has)", data: some, type: "application/octet-stream", within: 120).file)
             let time = ContinuousClock.now - start
             if time < .milliseconds(700) { piece = min(1 << 20, piece * 2) } else if time > .seconds(4) { piece = max(32 * 1024, piece / 2) }
-            return
+            return nil
         }
         let file = try await asker.ask(Wire.OneFile.self, "GET", "/v1/files/\(upload.id)").file
         if file.state == "ready", file.heard == nil {
@@ -706,7 +725,8 @@ import Foundation
             notWritten(upload, file.problem ?? file.heard?.problem ?? String(localized: "What you said couldn’t be written out."))
         } else if file.heard?.state == "none" {
             notWritten(upload, String(localized: "Nobody was heard in it."))
-        } else { await pause(pace.words) }
+        } else { return pace.words }
+        return nil
     }
 
     /// Nothing of what was said is lost by that. It waits for the person again.

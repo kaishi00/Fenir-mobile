@@ -71,7 +71,7 @@ import Foundation
         guard let recorder else { return spoken }
         let seconds = await recorder.end()
         guard !isDropped else { return nil }
-        guard let seconds, saves.size(of: spoken.id) > 0 else {
+        guard let seconds, seconds > 0, saves.size(of: spoken.id) > 0 else {
             drop()
             return nil
         }
