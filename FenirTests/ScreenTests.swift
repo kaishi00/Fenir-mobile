@@ -11,10 +11,34 @@ import UIKit
         }
     }
 
-    @Test func everyPictureGivesAColor() {
-        let colors = MadeUp.household(now: .now, quick: true).conversations.map(\.bot.color)
-        #expect(colors.count == 4)
+    @Test func everyFaceGivesAColor() {
+        let green = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.systemGreen.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        let colors = MadeUp.household(now: .now, quick: true).conversations.map(\.bot.color) + [Bot.Face.picture(green).color]
+        #expect(Set(colors.map { "\($0)" }).count == 5)
         for color in colors { #expect(color != .gray && color.takesDarkWords) }
+    }
+
+    /// All sixteen in each mood, to look at, and none of them looks asleep as it does awake.
+    @Test func theDrawnFacesAreDrawn() throws {
+        func picture(_ view: some View) throws -> UIImage {
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            return try #require(renderer.uiImage)
+        }
+        #expect(Drawing.all.count == 16)
+        let moods: [Pose.Mood] = [.sleeps, .awake, .thinks, .works, .needsYou]
+        let sheet = try picture(VStack(spacing: 2) { ForEach(0..<moods.count, id: \.self) { mood in
+            HStack(spacing: 2) { ForEach(Drawing.all) { DrawnFace(drawing: $0, mood: moods[mood]).frame(width: 60, height: 60) } }
+        } })
+        Attachment.record(try #require(sheet.pngData()), named: "drawn faces.png")
+        for drawing in Drawing.all {
+            let asleep = try picture(DrawnFace(drawing: drawing, mood: .sleeps).frame(width: 60, height: 60))
+            let awake = try picture(DrawnFace(drawing: drawing, mood: .awake).frame(width: 60, height: 60))
+            #expect(drawing.id == "balloon" || asleep.pngData() != awake.pngData(), "\(drawing.id)")
+        }
     }
 
     /// Four hundred messages open at their end, and someone who reads back isn't moved by what comes in.

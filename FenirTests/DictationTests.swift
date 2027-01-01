@@ -157,7 +157,7 @@ import Testing
 }
 
 extension Bot {
-    static func sample(_ name: String) -> Bot { Bot(id: name, name: name, role: "", picture: name, color: .gray) }
+    static func sample(_ name: String) -> Bot { Bot(id: name, name: name, role: "", face: .picture(UIImage()), color: .gray) }
 }
 
 extension Conversation {

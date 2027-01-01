@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A bot's picture. Whatever it shows, it moves as its bot does: it nods while thinking, bobs while
-/// working, leans in when it needs the person, and rests in the dark.
+/// A bot's face, which goes along with what its bot does. A drawn one moves its own parts and closes its eyes at rest.
+/// Someone's own picture moves as a whole: it nods while thinking, bobs while working, leans in when it needs the person,
+/// and rests in the dark.
 struct Avatar: View {
     let bot: Bot
     let size: CGFloat
@@ -11,15 +12,36 @@ struct Avatar: View {
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        picture
+        face
             .frame(width: size, height: size)
             .clipShape(Cut())
             .accessibilityHidden(true)
     }
 
-    @ViewBuilder private var picture: some View {
-        let sleeps = !awake && (activity == .rests || activity == .hasNews)
-        let image = Image(bot.picture).resizable().scaledToFill()
+    private var sleeps: Bool { !awake && (activity == .rests || activity == .hasNews) }
+    private var mood: Pose.Mood {
+        switch activity {
+        case .rests, .hasNews: sleeps ? .sleeps : .awake
+        case .thinks: .thinks
+        case .writes, .works: .works
+        case .needsYou: .needsYou
+        }
+    }
+
+    @ViewBuilder private var face: some View {
+        switch bot.face {
+        case .drawn(let drawing):
+            DrawnFace(drawing: drawing, mood: mood)
+                .saturation(sleeps ? 0.75 : 1)
+                .brightness(sleeps ? -0.1 : 0)
+                .animation(.easeOut(duration: 0.5), value: sleeps)
+        case .picture(let picture):
+            moving(picture)
+        }
+    }
+
+    @ViewBuilder private func moving(_ picture: UIImage) -> some View {
+        let image = Image(uiImage: picture).resizable().scaledToFill()
             .scaleEffect(sleeps ? 1 : 1.06)
             .saturation(sleeps ? 0.5 : 1)
             .brightness(sleeps ? -0.14 : 0)
