@@ -7,17 +7,22 @@ struct PlanText: View {
     let zone: String
     var next: Int?
     let bot: String
+    /// With which model it is done.
+    var doer: String?
     /// How much of a long one shows.
     var long = Long.whole
     enum Long { case whole, short, opens }
     @State private var isWhole = false
+    /// Only then it is cut where it can be opened, so that nothing is hidden without a button.
+    private var isLong: Bool { plan.words.count > 240 || plan.words.count(where: \.isNewline) > 5 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let job = plan.job {
-                Text(verbatim: plan.words).font(.fenir(.text, 16)).foregroundStyle(Color.ink).lineLimit(long == .whole || isWhole ? nil : 6)
-                if long == .opens, !isWhole, plan.words.count > 240 { Button("Show all of it") { isWhole = true }.font(.fenir(.strong, 15)).foregroundStyle(Color.turn).frame(minHeight: 44) }
+                Text(verbatim: plan.words).font(.fenir(.text, 16)).foregroundStyle(Color.ink).lineLimit(long == .whole || isWhole || long == .opens && !isLong ? nil : 6)
+                if long == .opens, !isWhole, isLong { Button("Show all of it") { isWhole = true }.font(.fenir(.strong, 15)).foregroundStyle(Color.turn).frame(minHeight: 44) }
                 Text(verbatim: job.goes(bot).joined(separator: " ")).padding(.top, 3)
+                if let doer { Text(verbatim: doer) }
             }
             Text(verbatim: plan.when(zone, next: next))
             if let often = plan.repeat { Text(verbatim: often.inWords) }
@@ -53,11 +58,11 @@ struct PlanningCard: View {
     @ViewBuilder private var wish: some View {
         Text(verbatim: it.wish(of: bot.name)).font(.fenir(.text, 15)).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
         if let set = it.wants?.set {
-            part(.nowIs, it.planned, zone: it.zone, next: it.next)
-            part(.thenIs, set, zone: set.zone ?? it.zone)
+            part(.nowIs, it.planned, zone: it.zone, next: it.next, doer: planning.doer)
+            part(.thenIs, set, zone: set.zone ?? it.zone, doer: planning.doerThen)
         } else {
             name(it.name)
-            PlanText(plan: it.planned, zone: it.zone, next: it.next, bot: bot.name)
+            PlanText(plan: it.planned, zone: it.zone, next: it.next, bot: bot.name, doer: planning.doer)
         }
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { answers }
@@ -78,7 +83,7 @@ struct PlanningCard: View {
             name(it.name)
         }
         .accessibilityElement(children: .combine)
-        if it.isStill { PlanText(plan: it.planned, zone: it.zone, next: it.next, bot: bot.name, long: .short) }
+        if it.isStill { PlanText(plan: it.planned, zone: it.zone, next: it.next, bot: bot.name, doer: planning.doer, long: .short) }
         if it.undo || seeAll != nil && it.isStill {
             HStack(spacing: 20) {
                 if it.undo { quiet(.undo) { act(.undo) }.disabled(planning.isSaying).accessibilityLabel(Text("Undo, \(it.name)")) }
@@ -87,11 +92,11 @@ struct PlanningCard: View {
         }
     }
 
-    private func part(_ title: LocalizedStringResource, _ plan: Wire.Planned, zone: String, next: Int? = nil) -> some View {
+    private func part(_ title: LocalizedStringResource, _ plan: Wire.Planned, zone: String, next: Int? = nil, doer: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.fenir(.strong, 14)).foregroundStyle(Color.quiet)
             name(plan.name)
-            PlanText(plan: plan, zone: zone, next: next, bot: bot.name)
+            PlanText(plan: plan, zone: zone, next: next, bot: bot.name, doer: doer)
         }
     }
     private func name(_ text: String) -> some View { Text(verbatim: text).font(.fenir(.strong, 17)).foregroundStyle(Color.ink).strikethrough(["canceled", "declined"].contains(it.state)).fixedSize(horizontal: false, vertical: true) }

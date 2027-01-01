@@ -12,6 +12,8 @@ import Observation
     private(set) var inbox: Wire.Inbox?
     /// Why they can't be had now.
     private(set) var problem: String?
+    /// Counts how often they came, also when the list is the same: a run can be over without that.
+    private(set) var loads = 0
     private var older: (runs: [Wire.Arrived], from: String?, next: String?)?
     @ObservationIgnored private let live: Live
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -53,7 +55,7 @@ import Observation
                     guard self.live.line.on else { break }
                     self.isWanted = true
                     wait = min(wait * 2, 60)
-                    try? await Task.sleep(for: .seconds(wait))
+                    try? await Task.sleep(for: .seconds(max(wait, (error as? Refused)?.wait ?? 0)))
                 }
             }
             self?.loading = nil
@@ -64,14 +66,23 @@ import Observation
         let before = changes
         async let some = live.ask(Wire.Schedules.self, "GET", "/v1/schedules")
         async let runs = live.ask(Wire.Inbox.self, "GET", "/v1/inbox")
-        let (now, arrived) = try await (some, runs)
-        if before == changes { show(now) } else { isWanted = true }
-        if inbox != arrived {
-            inbox = arrived
-            live.keep(arrived, as: "inbox")
-        }
-        live.take(arrived.runs.map(\.chat))
-        look()
+        // What came of one of them shows also when the other failed.
+        var failed: (any Error)?
+        do {
+            let now = try await some
+            if before == changes { show(now) } else { isWanted = true }
+        } catch { failed = error }
+        do {
+            let arrived = try await runs
+            if inbox != arrived {
+                inbox = arrived
+                live.keep(arrived, as: "inbox")
+            }
+            live.take(arrived.runs.map(\.chat))
+            look()
+        } catch { failed = failed ?? error }
+        loads += 1
+        if let failed { throw failed }
     }
 
     private func show(_ now: Wire.Schedules) {
@@ -102,7 +113,8 @@ import Observation
             some += page.runs
             before = page.next
         }
-        older = ((older?.runs ?? []) + some.filter { !has.contains($0.id) }, from, before)
+        let there = Set(((inbox?.runs ?? []) + (older?.runs ?? [])).map(\.id)) // they can have been asked for twice
+        older = ((older?.runs ?? []) + some.filter { !there.contains($0.id) }, from, before)
         live.take(some.map(\.chat))
         look()
     }
@@ -123,25 +135,29 @@ import Observation
         fileprivate let id = Live.newID()
         /// What was sent when no answer came. It may be there, as it was then.
         fileprivate var lost: Wire.Planned?
+        /// Its bot can't be another one any more then.
+        var mayBeThere: Bool { lost != nil }
     }
 
     /// `bot`: its chat. What happens once is meant for where the person is now. What repeats goes by their own time zone.
     @discardableResult func set(_ plan: Wire.Planned, with bot: String, _ setting: inout Setting) async throws -> Wire.Schedule {
         guard let bot = live.known.state.bots.values.first(where: { $0.chat == bot }) else { throw NoAnswer() }
+        if plan.repeat != nil, all == nil { show(try await live.ask(Wire.Schedules.self, "GET", "/v1/schedules")) } // theirs may be there already
         if plan.repeat != nil, all?.zone.own == nil { try await use(zone: TimeZone.current.identifier) }
         do {
             let body = plan.body.merging(["id": .text(setting.id), "bot": .text(bot.id), "zone": plan.repeat == nil ? .text(TimeZone.current.identifier) : .null]) { $1 }
             let one = try await one("POST", "", body)
-            return if let lost = setting.lost, lost != plan { try await change(one, to: plan) } else { one }
+            return if let lost = setting.lost, lost != plan { try await change(one, from: lost, to: plan) } else { one }
         } catch let no as NoAnswer {
             setting.lost = setting.lost ?? plan
             throw no
         }
     }
 
-    /// Only what differs is sent, so that nothing is lost that only a newer Fenir knows.
-    @discardableResult func change(_ it: Wire.Schedule, to plan: Wire.Planned) async throws -> Wire.Schedule {
-        let was = it.planned.body, body = plan.body.filter { was[$0.key] != $0.value }
+    /// Only what differs is sent, so that nothing is lost that only a newer Fenir knows. `from`: what the person began with, if
+    /// that isn't how it is now. What was changed elsewhere meanwhile stays then.
+    @discardableResult func change(_ it: Wire.Schedule, from before: Wire.Planned? = nil, to plan: Wire.Planned) async throws -> Wire.Schedule {
+        let was = (before ?? it.planned).body, body = plan.body.filter { was[$0.key] != $0.value }
         if body.isEmpty { return it }
         return try await one("PATCH", "/\(it.id)", body.merging(["version": .number(it.version)]) { $1 })
     }

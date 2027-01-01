@@ -171,12 +171,12 @@ private struct Tuning: View {
                     Spacer(minLength: 12)
                     Menu {
                         Picker("How much it thinks", selection: Binding { effort ?? "" } set: { choose(of.with(effort: $0.isEmpty ? nil : $0, fast: isFast)) }) {
-                            Text(of.effort.map { "As it does by itself: \(Self.name($0))" } ?? "As it does by itself").tag("")
-                            ForEach(of.efforts.filter { $0 != of.effort }, id: \.self) { Text(verbatim: Self.name($0)).tag($0) }
+                            Text(of.effort.map { "As it does by itself: \(Wire.Offered.name($0))" } ?? "As it does by itself").tag("")
+                            ForEach(of.efforts.filter { $0 != of.effort }, id: \.self) { Text(verbatim: Wire.Offered.name($0)).tag($0) }
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            Text(verbatim: effort.map(Self.name) ?? of.effort.map(Self.name) ?? String(localized: "By itself"))
+                            Text(verbatim: effort.map(Wire.Offered.name) ?? of.effort.map(Wire.Offered.name) ?? String(localized: "By itself"))
                             Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
                         }
                         .font(.fenir(.medium, 16)).foregroundStyle(Color.turn).frame(minHeight: 44)
@@ -195,20 +195,6 @@ private struct Tuning: View {
             }
         }
         .padding(.top, 14)
-    }
-
-    /// A newer Fenir may know others.
-    static func name(_ effort: String) -> String {
-        switch effort {
-        case "off": String(localized: .effortOff)
-        case "minimal": String(localized: .effortMinimal)
-        case "low": String(localized: .effortLow)
-        case "medium": String(localized: .effortMedium)
-        case "high": String(localized: .effortHigh)
-        case "xhigh": String(localized: "Extra high")
-        case "max": String(localized: .effortMost)
-        default: effort
-        }
     }
 
     static func costs(_ fast: Wire.Offered.Fast) -> String {

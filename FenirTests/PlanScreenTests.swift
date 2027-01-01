@@ -55,7 +55,8 @@ import UIKit
         plans.here = "Europe/Lisbon"
         let (feed, model) = try await begun(plans), name = look == .dark ? "dark" : "light"
         defer { feed.live.end(forget: true) }
-        for (place, title) in [(PlanPlace.comingUp, "coming up"), (.inbox, "inbox"), (.schedule("job"), "a scheduled task"), (.add(isTask: false), "a new reminder"), (.add(isTask: true), "a new scheduled task"), (.change("daily"), "changing a reminder"), (.zone, "time zone")] {
+        let daily = try #require(feed.household.schedules?.all?.schedules.first { $0.id == "daily" })
+        for (place, title) in [(PlanPlace.comingUp, "coming up"), (.inbox, "inbox"), (.schedule("job"), "a scheduled task"), (.add(isTask: false), "a new reminder"), (.add(isTask: true), "a new scheduled task"), (.change(daily), "changing a reminder"), (.zone, "time zone")] {
             try await picture(window(UIHostingController(rootView: PlanPages(model: model, root: place, open: { _ in }, close: {})), look), "\(title) \(name)")
         }
     }

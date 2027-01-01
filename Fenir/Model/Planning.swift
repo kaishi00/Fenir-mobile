@@ -3,9 +3,20 @@ import Foundation
 /// A reminder or a scheduled task under a bot's answer: what it set, or would like to.
 struct Planning: Equatable, Sendable {
     var schedule: Wire.Schedule
+    /// With which model it is done, and would be after the change that a bot wishes for.
+    var doer: String?
+    var doerThen: String?
     /// What the person said about it is on its way.
     var isSaying = false
     var problem: String?
+
+    init(schedule: Wire.Schedule, models: Wire.Models?, bot: String, isSaying: Bool = false, problem: String? = nil) {
+        (self.schedule, self.isSaying, self.problem) = (schedule, isSaying, problem)
+        // The usual one is only said where it is part of the change.
+        let now = schedule.job, then = schedule.wants?.set?.job, differs = then != nil && now?.model != then?.model
+        doer = now?.doer(bot, models, always: differs)
+        doerThen = then?.doer(bot, models, always: differs)
+    }
 }
 
 /// A reminder that came.
@@ -49,7 +60,8 @@ enum PlanPlace: Hashable, Sendable {
     case comingUp, inbox, schedule(String), zone
     /// A new one, of a scheduled task or a reminder.
     case add(isTask: Bool)
-    case change(String)
+    /// As the person saw it. What they change is compared with that.
+    case change(Wire.Schedule)
 }
 
 /// One thing that is in Inbox: what came of a scheduled task.
@@ -176,7 +188,12 @@ extension Wire.Planned {
     }
 }
 
-extension Wire.Schedule {
+extension Wire.Schedule: Hashable {
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(version)
+    }
+
     var name: String { job?.title ?? words }
     var nextDate: Date? { next.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
     var when: String { planned.when(zone, next: next) }
@@ -215,6 +232,16 @@ extension Wire.Schedule {
 }
 
 extension Wire.Errand {
+    /// With which model it is done, in full: what the person agrees to is never less than what is set.
+    func doer(_ bot: String, _ models: Wire.Models?, always: Bool = false) -> String? {
+        guard let model else { return always ? String(localized: "The model that \(bot) uses does it.") : nil }
+        let offered = models?.offered(model)
+        var all = [offered.map { String(localized: "\($0.name) does it, on \($0.accountName).", comment: "A model, and the account it is on") } ?? String(localized: "\(model.model) does it.", comment: "A model")]
+        if let effort = model.effort { all.append(String(localized: "How much it thinks: \(Wire.Offered.name(effort)).")) }
+        if model.fast == true { all.append(String(localized: "It is set to faster answers.")) }
+        return all.joined(separator: " ")
+    }
+
     /// Where what comes of it goes, and what else happens with it.
     func goes(_ bot: String) -> [String] {
         let place = switch to {
@@ -237,7 +264,7 @@ extension Wire.Coming {
     /// How it came out. `state`: of its task, while it isn't over.
     func outcome(_ task: Beside?) -> String {
         if state == "skipped" { return String(localized: "Left out, since Fenir was off.") }
-        guard let run else { return String(localized: "It came.") }
+        guard let run else { return done == nil ? String(localized: "It came.") : String(localized: "It came, and you marked it as done.") }
         var all: [String] = []
         if run.tried { all.append(String(localized: "You tried it.")) }
         switch run.how {

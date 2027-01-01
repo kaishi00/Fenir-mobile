@@ -17,7 +17,9 @@ extension Feed: Caring {
 
     func loadModels() async throws {
         let models = try await live.ask(Wire.Models.self, "GET", "/v1/models")
-        if household.models != models { household.models = models }
+        guard household.models != models else { return }
+        household.models = models
+        modelsCame()
     }
     func pin(_ choice: ModelChoice, _ on: Bool) async throws {
         struct What: Encodable { var model: ModelChoice; var on: Bool }

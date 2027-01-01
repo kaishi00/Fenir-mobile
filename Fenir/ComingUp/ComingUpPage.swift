@@ -26,7 +26,7 @@ struct PlanPages: View {
             case .schedule(let id): SchedulePage(model: model, schedules: schedules, id: id, open: open) { path.append($0) }
             case .zone: ZonePage(schedules: schedules)
             case .add(let isTask): PlanForm(model: model, schedules: schedules, isTask: isTask)
-            case .change(let id): if let it = schedules.all?.schedules.first(where: { $0.id == id }) { PlanForm(model: model, schedules: schedules, of: it) }
+            case .change(let it): PlanForm(model: model, schedules: schedules, of: it)
             }
         }
     }
@@ -134,8 +134,11 @@ struct AskedPlan: View {
     @State private var trying = Trying()
 
     var body: some View {
-        PlanningCard(planning: Planning(schedule: it, isSaying: trying.isBusy, problem: trying.problem), bot: model.bot(of: it) ?? model.conversations[0].bot) { act in
-            if case .agree(let yes) = act { trying.go { try await schedules.answer(it, yes) } }
+        // The bots can come after it.
+        if let bot = model.bot(of: it) {
+            PlanningCard(planning: Planning(schedule: it, models: model.household.models, bot: bot.name, isSaying: trying.isBusy, problem: trying.problem), bot: bot) { act in
+                if case .agree(let yes) = act { trying.go { try await schedules.answer(it, yes) } }
+            }
         }
     }
 }
@@ -258,7 +261,7 @@ struct SchedulePage: View {
     @State private var turns = 0
     @Environment(\.dismiss) private var dismiss
 
-    private struct Asked: Equatable { var all: Wire.Schedules?; var turns: Int }
+    private struct Asked: Equatable { var all: Wire.Schedules?; var loads: Int; var turns: Int }
     /// The newer of what the list and the page say.
     private var it: Wire.Schedule? {
         guard let listed = schedules.all?.schedules.first(where: { $0.id == id }) else { return whole?.schedule }
@@ -269,7 +272,7 @@ struct SchedulePage: View {
         SettingsPage(title: it?.job == nil ? .reminder : "Scheduled task") {
             if let it { about(it) } else { NotYet(problem: problem, isOffline: model.household.isOffline) { turns += 1 } }
         }
-        .task(id: Asked(all: schedules.all, turns: turns)) {
+        .task(id: Asked(all: schedules.all, loads: schedules.loads, turns: turns)) {
             do {
                 whole = try await schedules.whole(id)
                 problem = nil
@@ -285,15 +288,14 @@ struct SchedulePage: View {
         if it.asks { AskedPlan(model: model, schedules: schedules, it: it) } else {
             Text(verbatim: it.name).font(.fenir(.display, 24)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 6).accessibilityAddTraits(.isHeader)
             if it.state != "on" { Text(verbatim: it.kind).font(.fenir(.medium, 15)).foregroundStyle(Color.ink).padding(.top, 4) }
-            PlanText(plan: it.planned, zone: it.zone, next: it.next, bot: bot, long: .opens).padding(.top, 8)
-            if let job = it.job?.model, let models = model.household.models { Text("\(models.name(of: job)) does it.").aside().padding(.top, 3) }
+            PlanText(plan: it.planned, zone: it.zone, next: it.next, bot: bot, doer: it.job?.doer(bot, model.household.models), long: .opens).padding(.top, 8)
             if model.conversations.count > 1 { Group { if isTask { Text("\(bot) does it") } else { Text("From \(bot)") } }.font(.fenir(.text, 15)).foregroundStyle(Color.quiet).padding(.top, 3) }
         }
         Trouble(why: trying.problem)
         if it.isStill {
             Color.clear.frame(height: 14)
             Group {
-                ListRow(title: .change, sign: "pencil") { go(.change(it.id)) }
+                ListRow(title: .change, sign: "pencil") { go(.change(it)) }
                 if it.state == "paused" { ListRow(title: "Turn on again", sign: "play", line: true, leads: false) { turn(it, .resume) } } else if it.repeat != nil, it.state == "on" {
                     ListRow(title: .pause, sign: "pause", line: true, leads: false) { turn(it, .pause) }
                 }
@@ -308,6 +310,10 @@ struct SchedulePage: View {
         }
         Text("What came of it").modifier(ListHead())
         if let whole {
+            if let problem, !model.household.isOffline {
+                Trouble(why: problem)
+                Quiet(title: "Try again") { turns += 1 }
+            }
             if whole.used > 0 { Text("About \(whole.used.formatted(.number.notation(.compactName))) tokens in the last 30 days.").aside().padding(.bottom, 4) }
             if whole.comings.isEmpty { Text("Nothing yet.").aside() }
             ForEach(whole.comings) { came($0, it) }

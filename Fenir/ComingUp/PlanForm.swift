@@ -10,6 +10,8 @@ struct PlanForm: View {
     @State private var words: String
     /// As a clock shows it. The same moment in Greenwich stands for it.
     @State private var at: Date
+    /// What stood there before they chose a time.
+    @State private var suggested: Date
     @State private var often: Wire.Repeat?
     @State private var missed: String
     /// The chat of the one that does it.
@@ -27,12 +29,13 @@ struct PlanForm: View {
 
     init(model: AppModel, schedules: Schedules, isTask: Bool = false, of before: Wire.Schedule? = nil) {
         (self.model, self.schedules, self.before, self.isTask) = (model, schedules, before, before.map { $0.job != nil } ?? isTask)
-        let job = before?.job, chat = before.flatMap { it in model.conversations.first { $0.bot.id == it.bot }?.id } ?? model.currentBot ?? model.conversations.first?.id ?? ""
+        let job = before?.job, at = before.flatMap { PlanTime.clock($0.at) } ?? PlanTime.soon()
         _words = State(initialValue: before?.words ?? "")
-        _at = State(initialValue: before.flatMap { PlanTime.clock($0.at) } ?? PlanTime.soon())
+        _at = State(initialValue: at)
+        _suggested = State(initialValue: at)
         _often = State(initialValue: before?.repeat)
         _missed = State(initialValue: before?.missed ?? "once")
-        _bot = State(initialValue: chat)
+        _bot = State(initialValue: Self.chat(of: before, in: model))
         _title = State(initialValue: job?.title ?? "")
         _to = State(initialValue: job?.to ?? "inbox")
         _tell = State(initialValue: job?.tell ?? "always")
@@ -41,6 +44,10 @@ struct PlanForm: View {
         _choice = State(initialValue: job?.model)
     }
 
+    private static func chat(of before: Wire.Schedule?, in model: AppModel) -> String {
+        if let before { return model.conversations.first { $0.bot.id == before.bot }?.id ?? "" }
+        return model.currentBot ?? model.conversations.first?.id ?? ""
+    }
     private static func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var plan: Wire.Planned {
         let job = isTask ? Wire.Errand(title: Self.clean(title), to: to, act: acts ? Self.clean(act) : nil, tell: often == nil ? "always" : tell, model: choice) : nil
@@ -60,29 +67,42 @@ struct PlanForm: View {
 
     var body: some View {
         SettingsPage(title: page) {
-            if isTask {
-                head(.taskName)
-                TextField("The name of this scheduled task", text: $title, prompt: Text(verbatim: "")).focused($isWriting).modifier(PlaceToWrite(color: .raised))
-                head("What it should do")
-                TextField("What it should do", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(3...12).modifier(PlaceToWrite(color: .raised))
-            } else {
-                head("What to remind you of")
-                TextField("What to remind you of", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(1...6).focused($isWriting).modifier(PlaceToWrite(color: .raised))
+            // What is changed while it is being saved would be lost.
+            Group {
+                if isTask {
+                    head(.taskName)
+                    TextField("The name of this scheduled task", text: $title, prompt: Text(verbatim: "")).focused($isWriting).modifier(PlaceToWrite(color: .raised))
+                    head("What it should do")
+                    TextField("What it should do", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(3...12).modifier(PlaceToWrite(color: .raised))
+                } else {
+                    head("What to remind you of")
+                    TextField("What to remind you of", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(1...6).focused($isWriting).modifier(PlaceToWrite(color: .raised))
+                }
+                when
+                choosing("If Fenir is off then", $missed, [
+                    ("once", isTask ? String(localized: "Do it once it’s back") : String(localized: "Remind me once it’s back")),
+                    ("skip", String(localized: "Leave it out"))
+                ])
+                if before == nil, model.conversations.count > 1, !setting.mayBeThere {
+                    choosing(isTask ? "Who does it" : "In the Bot Chat with", $bot, model.conversations.map { ($0.id, $0.bot.name) })
+                }
+                // It may be there already, with the bot that it was sent for.
+                if setting.mayBeThere, model.conversations.count > 1 { (isTask ? Text("\(name) does it") : Text("From \(name)")).aside() }
+                if isTask { task }
             }
-            when
-            choosing("If Fenir is off then", $missed, [
-                ("once", isTask ? String(localized: "Do it once it’s back") : String(localized: "Remind me once it’s back")),
-                ("skip", String(localized: "Leave it out"))
-            ])
-            if before == nil, model.conversations.count > 1 {
-                choosing(isTask ? "Who does it" : "In the Bot Chat with", $bot, model.conversations.map { ($0.id, $0.bot.name) })
-            }
-            if isTask { task }
+            .disabled(trying.isBusy)
             Trouble(why: trying.problem)
             Go(title: before == nil ? "Set it" : "Save it", busy: "Saving it", trying: trying, isOff: lacks || !isChanged, press: save)
         }
         .interactiveDismissDisabled(isChanged)
         .onAppear { if before == nil { isWriting = true } }
+        // The bots can come after the form.
+        .onChange(of: model.conversations.map(\.id), initial: true) { if bot.isEmpty { bot = Self.chat(of: before, in: model) } }
+        .onChange(of: zone) {
+            guard before == nil, at == suggested else { return }
+            at = PlanTime.soon(in: PlanTime.zone(zone))
+            suggested = at
+        }
     }
 
     private var page: LocalizedStringResource {

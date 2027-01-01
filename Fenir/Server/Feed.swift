@@ -59,6 +59,9 @@ import UIKit
         }
     }
 
+    /// A card in a chat can name one.
+    func modelsCame() { for chat in talks.keys { refresh(chat) } }
+
     private func lists() {
         let bots = live.known.state.bots.values.sorted { ($0.created ?? 0, $0.id) < ($1.created ?? 0, $1.id) }
         let before = Dictionary(uniqueKeysWithValues: household.conversations.map { ($0.id, $0) })
@@ -66,7 +69,7 @@ import UIKit
         for bot in bots {
             let shown = self.bot(bot), conversation = before[bot.chat] ?? Conversation(id: bot.chat, bot: shown)
             if talks[bot.chat] == nil {
-                let talk = Talk(conversation, live: live, schedules: schedules) { [weak self] in self?.looked(bot.chat) }
+                let talk = Talk(conversation, live: live, schedules: schedules, models: { [weak self] in self?.household.models }) { [weak self] in self?.looked(bot.chat) }
                 talks[bot.chat] = talk
                 conversation.talk = talk
             }
@@ -130,7 +133,7 @@ import UIKit
         let shown = zip(chats, all).filter { chat, it in chat.id == opened || chat.doing == .asks || spokenIn.contains(chat.id) || before[chat.id]?.isOpen == true }.map { chat, it in
             let bot = self.bot(of[chat.bot]!), conversation = before[chat.id] ?? Conversation(id: chat.id, bot: bot)
             if talks[chat.id] == nil {
-                let talk = Talk(conversation, live: live, schedules: schedules) { [weak self] in self?.looked(chat.id) }
+                let talk = Talk(conversation, live: live, schedules: schedules, models: { [weak self] in self?.household.models }) { [weak self] in self?.looked(chat.id) }
                 talks[chat.id] = talk
                 conversation.talk = talk
             }

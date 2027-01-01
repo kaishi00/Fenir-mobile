@@ -12,6 +12,12 @@ final class Plans: Way, @unchecked Sendable {
     /// How many of the next changes get there while their answer is lost.
     var lost: Int { get { lock.withLock { _lost } } set { lock.withLock { _lost = newValue } } }
     var own: Any { get { lock.withLock { _own } } set { lock.withLock { _own = newValue } } }
+    var ids: [String] { lock.withLock { Array(_all.keys) } }
+    private var _off: Set<String> = [], _putOff: Int?
+    var putOff: Int? { lock.withLock { _putOff } }
+    /// What the server can't give now.
+    var off: Set<String> { get { lock.withLock { _off } } set { lock.withLock { _off = newValue } } }
+    func elsewhere(_ id: String, _ what: [String: Any]) { lock.withLock { _all[id] = _all[id]!.merging(what) { $1 }.merging(["version": _all[id]!["version"] as! Int + 1]) { $1 } } }
     var here: Any { get { lock.withLock { _here } } set { lock.withLock { _here = newValue } } }
     func all(_ id: String) -> [String: Any]? { lock.withLock { _all[id] } }
 
@@ -43,6 +49,7 @@ final class Plans: Way, @unchecked Sendable {
     func ask(_ method: String, _ path: String, headers _: [String: String], body: Data?, within _: TimeInterval) async throws -> Heard {
         if isBroken { throw URLError(.notConnectedToInternet) }
         let sent = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        if off.contains(path) { return try says(["error": "Not now."], 503) }
         let heard = try answer(method, path, sent)
         guard method != "GET" else { return heard }
         return try lock.withLock {
@@ -92,6 +99,7 @@ final class Plans: Way, @unchecked Sendable {
             switch (method, parts.dropFirst(3).first) {
             case ("PATCH", _): it.merge(sent.filter { $0.key != "version" }) { $1 }
             case (_, "answer"): it["state"] = sent["answer"] as? String == "done" ? "on" : "declined"
+            case (_, "put-off"): lock.withLock { _putOff = sent["at"] as? Int }
             case (_, "turn"):
                 switch sent["what"] as? String {
                 case "cancel": (it["state"], it["next"]) = ("canceled", NSNull())
@@ -189,6 +197,37 @@ final class Plans: Way, @unchecked Sendable {
         #expect(plans.did == ["POST /v1/schedules/came/put-off at", "POST /v1/schedules/came/done due"])
     }
 
+    /// Nobody agrees to another model without reading it.
+    @Test(.shows("remind.consent")) func aWishSaysWithWhichModel() throws {
+        func job(_ model: ModelChoice?) -> Wire.Errand { Wire.Errand(title: "Weather", to: "inbox", act: nil, tell: "always", model: model) }
+        let models = try JSONDecoder().decode(Wire.Models.self, from: Data(#"{"models":[{"ref":{"account":"a","model":"big-1"},"name":"Big","accountName":"Home key","efforts":["low","high"]}],"problems":[],"loading":[],"pins":[]}"#.utf8))
+        let usual = job(nil), other = job(ModelChoice(account: "a", model: "big-1", effort: "high", fast: true))
+        #expect(usual.doer("Kiko", models) == nil && usual.doer("Kiko", models, always: true) == "The model that Kiko uses does it.")
+        #expect(other.doer("Kiko", models) == "Big does it, on Home key. How much it thinks: High. It is set to faster answers.")
+        #expect(other.doer("Kiko", nil)?.hasPrefix("big-1 does it.") == true, "also before the models are there")
+        var wish = try JSONDecoder().decode(Wire.Schedule.self, from: JSONSerialization.data(withJSONObject: Plans().all("job")!))
+        wish.job?.model = nil
+        var set = wish.planned
+        set.job?.model = other.model
+        wish.wants = Wire.Schedule.Wish(what: "change", set: set)
+        let card = Planning(schedule: wish, models: models, bot: "Kiko")
+        #expect(card.doer == "The model that Kiko uses does it." && card.doerThen?.hasPrefix("Big does it") == true)
+    }
+
+    @Test(.shows("remind.on-time")) func puttingItOffAgainAfterALostAnswerAsksForTheSameTime() async throws {
+        let (feed, _) = try await begun(), talk = feed.household.conversations[0]
+        defer { feed.live.end(forget: true) }
+        plans.lost = 1
+        talk.plan("m2", .later(.minutes))
+        await until("it says so") { reminder(feed)?.problem != nil }
+        let first = plans.putOff
+        try #require(talk.talk as? Talk).clock = { .now + 180 }
+        talk.plan("m2", .later(.minutes))
+        await until("it comes again") { reminder(feed)?.again != nil }
+        #expect(first != nil && plans.putOff == first)
+        #expect(reminder(feed)?.again.map { Int($0.timeIntervalSince1970 * 1000) } == first)
+    }
+
     /// Days and times in an overview are those of this phone, so tomorrow there never stands above today here.
     @Test func overviewsGoByThisPhonesClock() async throws {
         let feed = Self.feed(Plans()), schedules = try #require(feed.household.schedules)
@@ -233,6 +272,34 @@ final class Plans: Way, @unchecked Sendable {
         #expect(one.words == "Call Ben back" && schedules.all?.schedules.filter { $0.words.hasPrefix("Call Ben") }.count == 1)
         #expect(plans.did.last == "PATCH /v1/schedules/\(one.id) version,words")
         #expect(one.zone == TimeZone.current.identifier, "what comes once is meant for where the person is")
+    }
+
+    @Test(.shows("remind.change")) func whatWasChangedElsewhereMeanwhileStays() async throws {
+        let (feed, schedules) = try await begun()
+        defer { feed.live.end(forget: true) }
+        var setting = Schedules.Setting()
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
+        #expect(setting.mayBeThere)
+        let id = try #require(plans.did.last { $0.hasPrefix("POST") }.flatMap { _ in plans.ids.first { !["daily", "wish", "came", "job"].contains($0) } })
+        plans.elsewhere(id, ["at": "2027-01-09T10:00"])
+        let one = try await schedules.set(plan("Call Ben back"), with: "c", &setting)
+        #expect(one.words == "Call Ben back" && one.at == "2027-01-09T10:00")
+    }
+
+    /// One of the two lists shows also while the other can't be had, and asking twice for older ones has each once.
+    @Test func oneListDoesntHoldUpTheOther() async throws {
+        plans.off = ["/v1/inbox"]
+        let feed = Self.feed(plans), schedules = try #require(feed.household.schedules)
+        defer { feed.live.end(forget: true) }
+        await until("those that come are there") { schedules.all != nil && schedules.problem != nil }
+        #expect(schedules.inbox == nil)
+        plans.off = []
+        await until("Inbox is there") { schedules.came.count == 2 }
+        async let first: Void = schedules.more()
+        async let second: Void = schedules.more()
+        _ = try await (first, second)
+        #expect(schedules.came.map(\.id) == ["r2", "r1", "r0"])
     }
 
     @Test(.shows("remind.change")) func onlyWhatChangedIsSentAndNothingOlderComesBack() async throws {

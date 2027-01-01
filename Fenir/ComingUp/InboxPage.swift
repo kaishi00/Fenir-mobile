@@ -11,7 +11,7 @@ struct InboxPage: View {
     @State private var trying = Trying()
 
     private var all: [Came] {
-        let by = Dictionary(uniqueKeysWithValues: schedules.came.map { ($0.id, $0) })
+        let by = Dictionary(schedules.came.map { ($0.id, $0) }) { first, _ in first }
         return Came.order(schedules.came.map(\.id), seen: seen).compactMap { by[$0] }
     }
 
