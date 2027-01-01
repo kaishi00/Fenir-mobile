@@ -13,13 +13,10 @@ final class Plans: Way, @unchecked Sendable {
     var lost: Int { get { lock.withLock { _lost } } set { lock.withLock { _lost = newValue } } }
     var own: Any { get { lock.withLock { _own } } set { lock.withLock { _own = newValue } } }
     var ids: [String] { lock.withLock { Array(_all.keys) } }
-    private var _losesOnly: String?
-    var losesOnly: String? { get { lock.withLock { _losesOnly } } set { lock.withLock { _losesOnly = newValue } } }
     private var _off: Set<String> = [], _putOff: Int?
     var putOff: Int? { lock.withLock { _putOff } }
     /// What the server can't give now.
     var off: Set<String> { get { lock.withLock { _off } } set { lock.withLock { _off = newValue } } }
-    func put(_ id: String, _ it: [String: Any]) { lock.withLock { _all[id] = it } }
     func elsewhere(_ id: String, _ what: [String: Any]) { lock.withLock { _all[id] = _all[id]!.merging(what) { $1 }.merging(["version": _all[id]!["version"] as! Int + 1]) { $1 } } }
     var here: Any { get { lock.withLock { _here } } set { lock.withLock { _here = newValue } } }
     func all(_ id: String) -> [String: Any]? { lock.withLock { _all[id] } }
@@ -57,7 +54,7 @@ final class Plans: Way, @unchecked Sendable {
         guard method != "GET" else { return heard }
         return try lock.withLock {
             _did.append("\(method) \(path) \(sent.keys.sorted().joined(separator: ","))".trimmingCharacters(in: .whitespaces))
-            if _lost > 0, _losesOnly == nil || _losesOnly == method {
+            if _lost > 0 {
                 _lost -= 1
                 throw URLError(.timedOut)
             }
@@ -264,68 +261,24 @@ final class Plans: Way, @unchecked Sendable {
 
     private func plan(_ words: String, every: Wire.Repeat? = nil) -> Wire.Planned { Wire.Planned(words: words, at: "2027-01-08T15:00", zone: nil, repeat: every, missed: "once", job: nil) }
 
+    /// Whether it is there is found out first, with exactly what was sent. A change elsewhere meanwhile stays.
     @Test(.shows("remind.change")) func aLostAnswerNeverSetsItTwice() async throws {
         let (feed, schedules) = try await begun()
         defer { feed.live.end(forget: true) }
         var setting = Schedules.Setting()
         plans.lost = 1
         await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
-        // They wrote it differently before they tried again.
-        let one = try await schedules.set(plan("Call Ben back"), with: "c", &setting)
-        #expect(one.words == "Call Ben back" && schedules.all?.schedules.filter { $0.words.hasPrefix("Call Ben") }.count == 1)
-        #expect(plans.did.last == "PATCH /v1/schedules/\(one.id) version,words")
-        #expect(one.zone == TimeZone.current.identifier, "what comes once is meant for where the person is")
-    }
-
-    @Test(.shows("remind.change")) func whatWasChangedElsewhereMeanwhileStays() async throws {
-        let (feed, schedules) = try await begun()
-        defer { feed.live.end(forget: true) }
-        var setting = Schedules.Setting()
-        plans.lost = 1
-        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
         #expect(setting.mayBeThere)
-        let id = try #require(plans.did.last { $0.hasPrefix("POST") }.flatMap { _ in plans.ids.first { !["daily", "wish", "came", "job"].contains($0) } })
-        plans.elsewhere(id, ["at": "2027-01-09T10:00"])
-        let one = try await schedules.set(plan("Call Ben back"), with: "c", &setting)
-        #expect(one.words == "Call Ben back" && one.at == "2027-01-09T10:00")
-    }
-
-    /// The change after it got lost too, and then they want the first words again.
-    @Test(.shows("remind.change")) func whatTheyWroteLastIsWhatIsSet() async throws {
-        let (feed, schedules) = try await begun()
-        defer { feed.live.end(forget: true) }
-        var setting = Schedules.Setting()
-        plans.lost = 1
-        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
-        plans.losesOnly = "PATCH"
-        plans.lost = 1
-        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben back"), with: "c", &setting) }
-        #expect(plans.ids.contains { plans.all($0)?["words"] as? String == "Call Ben back" }, "it got there")
-        plans.lost = 1
-        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
-        // Another device writes the same as they did once. Nobody can tell then whose it is, so nothing is written over it.
         let id = try #require(plans.ids.first { !["daily", "wish", "came", "job"].contains($0) })
-        plans.elsewhere(id, ["words": "Call Ben back"])
+        plans.elsewhere(id, ["at": "2027-01-09T10:00"])
+        plans.off = ["/v1/schedules"]
         await #expect(throws: Refused.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
-        #expect(plans.all(id)?["words"] as? String == "Call Ben back")
-        let one = try await schedules.set(plan("Call Ben at noon"), with: "c", &setting)
-        #expect(one.words == "Call Ben at noon")
-    }
-
-    /// A change that never got there is sent again.
-    @Test func aChangeThatGotLostOnItsWayIsMade() async throws {
-        let (feed, schedules) = try await begun()
-        defer { feed.live.end(forget: true) }
-        var setting = Schedules.Setting()
-        plans.lost = 1
-        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
-        plans.losesOnly = "PATCH"
-        plans.lost = 1
-        let id = try #require(plans.ids.first { !["daily", "wish", "came", "job"].contains($0) }), before = try #require(plans.all(id))
-        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben back"), with: "c", &setting) }
-        plans.put(id, before)
-        let one = try await schedules.set(plan("Call Ben back"), with: "c", &setting)
-        #expect(one.words == "Call Ben back")
+        #expect(setting.mayBeThere, "a server that can't answer now doesn't say that it isn't there")
+        plans.off = []
+        let one = try await schedules.set(plan("Something else"), with: "c", &setting)
+        #expect(one.id == id && one.words == "Call Ben" && one.at == "2027-01-09T10:00" && !setting.mayBeThere)
+        #expect(plans.ids.count == 5 && !plans.did.contains { $0.hasPrefix("PATCH") })
+        #expect(one.zone == TimeZone.current.identifier, "what comes once is meant for where the person is")
     }
 
     /// One of the two lists shows also while the other can't be had, and asking twice for older ones has each once.

@@ -133,61 +133,35 @@ import Observation
     /// One that is being set. The ID stays until it worked, so that a lost answer never sets it twice.
     struct Setting {
         fileprivate let id = Live.newID()
-        /// What was sent last when no answer came. It may be there.
-        fileprivate var sent: [String: JSON]?
-        /// How it was when a change was sent and got no answer. Nil while only setting it did.
-        fileprivate var seen: Wire.Schedule?
-        /// What was changed elsewhere and stays, with what the person had there.
-        fileprivate var theirs: [String: JSON] = [:]
-        /// Its bot can't be another one any more then.
-        var mayBeThere: Bool { sent != nil }
+        /// What was sent when no answer came. It may be there, so exactly this is asked for again, and nothing else, until it is
+        /// known. What should be otherwise is changed then, like in any other one.
+        fileprivate var lost: [String: JSON]?
+        var mayBeThere: Bool { lost != nil }
     }
 
     /// `bot`: its chat. What happens once is meant for where the person is now. What repeats goes by their own time zone.
     @discardableResult func set(_ plan: Wire.Planned, with bot: String, _ setting: inout Setting) async throws -> Wire.Schedule {
-        guard let bot = live.known.state.bots.values.first(where: { $0.chat == bot }) else { throw NoAnswer() }
-        if plan.repeat != nil, all == nil { show(try await live.ask(Wire.Schedules.self, "GET", "/v1/schedules")) } // theirs may be there already
-        if plan.repeat != nil, all?.zone.own == nil { try await use(zone: TimeZone.current.identifier) }
-        let body = plan.body.merging(["id": .text(setting.id), "bot": .text(bot.id), "zone": plan.repeat == nil ? .text(TimeZone.current.identifier) : .null]) { $1 }
-        let one: Wire.Schedule
-        do { one = try await self.one("POST", "", body) } catch let no as NoAnswer {
-            setting.sent = setting.sent ?? plan.body
-            throw no
+        if setting.lost == nil {
+            guard let bot = live.known.state.bots.values.first(where: { $0.chat == bot }) else { throw NoAnswer() }
+            if plan.repeat != nil, all == nil { show(try await live.ask(Wire.Schedules.self, "GET", "/v1/schedules")) } // theirs may be there already
+            if plan.repeat != nil, all?.zone.own == nil { try await use(zone: TimeZone.current.identifier) }
+            setting.lost = plan.body.merging(["id": .text(setting.id), "bot": .text(bot.id), "zone": plan.repeat == nil ? .text(TimeZone.current.identifier) : .null]) { $1 }
         }
-        let more = try missing(in: one, of: plan, &setting)
-        if more.isEmpty { return one }
-        do { return try await change(one, more) } catch let no as NoAnswer {
-            (setting.sent, setting.seen) = (plan.body, one)
+        do {
+            let it = try await one("POST", "", setting.lost ?? [:])
+            setting.lost = nil
+            return it
+        } catch let no as Refused {
+            if no.status < 500 { setting.lost = nil } // it isn't there, so it can be written otherwise
             throw no
-        }
-    }
-
-    /// What still has to be changed in one that was there already. What was changed elsewhere stays, unless the person wrote
-    /// something else here since. Each change makes the version one higher, and only one change can follow a version.
-    private func missing(in one: Wire.Schedule, of plan: Wire.Planned, _ setting: inout Setting) throws -> [String: JSON] {
-        guard let sent = setting.sent else { return [:] }
-        let now = one.planned.body
-        return try plan.body.filter { key, value in
-            if now[key] == value || setting.theirs[key] == value { return false }
-            if sent[key] != value { return true }
-            if let seen = setting.seen, seen.planned.body[key] == now[key] {
-                if one.version <= seen.version + 1 { return true } // the one that got no answer wasn't made
-                // It may have been, and been changed back since. Only the person can say what it should be.
-                refresh()
-                throw Refused(status: 409, why: String(localized: "This was changed in the meantime. Look at it again under Coming up."))
-            }
-            setting.theirs[key] = value
-            return false
         }
     }
 
     /// Only what differs is sent, so that nothing is lost that only a newer Fenir knows.
     @discardableResult func change(_ it: Wire.Schedule, to plan: Wire.Planned) async throws -> Wire.Schedule {
         let was = it.planned.body, body = plan.body.filter { was[$0.key] != $0.value }
-        return body.isEmpty ? it : try await change(it, body)
-    }
-    private func change(_ it: Wire.Schedule, _ body: [String: JSON]) async throws -> Wire.Schedule {
-        try await one("PATCH", "/\(it.id)", body.merging(["version": .number(it.version)]) { $1 })
+        if body.isEmpty { return it }
+        return try await one("PATCH", "/\(it.id)", body.merging(["version": .number(it.version)]) { $1 })
     }
 
     enum Turn: String, Sendable { case cancel, pause, resume, tryNow = "try" }

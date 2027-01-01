@@ -67,7 +67,7 @@ struct PlanForm: View {
 
     var body: some View {
         SettingsPage(title: page) {
-            // What is changed while it is being saved would be lost.
+            // What is changed while it is being saved would be lost, and so it would until it is known whether it was.
             Group {
                 if isTask {
                     head(.taskName)
@@ -83,14 +83,12 @@ struct PlanForm: View {
                     ("once", isTask ? String(localized: "Do it once it’s back") : String(localized: "Remind me once it’s back")),
                     ("skip", String(localized: "Leave it out"))
                 ])
-                if before == nil, model.conversations.count > 1, !setting.mayBeThere {
+                if before == nil, model.conversations.count > 1 {
                     choosing(isTask ? "Who does it" : "In the Bot Chat with", $bot, model.conversations.map { ($0.id, $0.bot.name) })
                 }
-                // It may be there already, with the bot that it was sent for.
-                if setting.mayBeThere, model.conversations.count > 1 { (isTask ? Text("\(name) does it") : Text("From \(name)")).aside() }
                 if isTask { task }
             }
-            .disabled(trying.isBusy)
+            .disabled(trying.isBusy || setting.mayBeThere)
             Trouble(why: trying.problem)
             Go(title: before == nil ? "Set it" : "Save it", busy: "Saving it", trying: trying, isOff: lacks || !isChanged, press: save)
         }
@@ -172,7 +170,7 @@ struct PlanForm: View {
     private func save() {
         isWriting = false
         let plan = plan, bot = bot
-        trying.go(unsure: String(localized: "No answer came, so it isn’t certain that it was saved. Press the button again. It is never set twice.")) {
+        trying.go(unsure: before == nil ? String(localized: "No answer came, so it isn’t certain that it was set. Press the button again. It is never set twice, and you can change it afterwards.") : String(localized: "No answer came, so it isn’t certain that it was saved. Press the button again, or look at it under Coming up.")) {
             var setting = setting
             defer { self.setting = setting } // also when no answer came
             if let before { try await schedules.change(before, to: plan) } else { try await schedules.set(plan, with: bot, &setting) }
