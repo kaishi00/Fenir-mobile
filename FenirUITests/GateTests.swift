@@ -39,6 +39,9 @@ import XCTest
         let problem = app.staticTexts["gate-problem"]
         XCTAssert(problem.waitForExistence(timeout: 40))
         XCTAssert(problem.label.contains(part), problem.label)
+        sleep(1)
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists { XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "it can be read while the keyboard is up") }
     }
 
     func testSigningIn() {

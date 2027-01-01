@@ -16,45 +16,52 @@ struct GateView: View {
     private enum Field { case place, name, password, code, newPassword }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    if let logo = Drawing.named("wolf") {
-                        DrawnFace(drawing: logo, mood: gate.busy == nil ? .awake : .thinks)
-                            .frame(width: 84, height: 84).clipShape(Cut()).accessibilityHidden(true)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        if let logo = Drawing.named("wolf") {
+                            DrawnFace(drawing: logo, mood: gate.busy == nil ? .awake : .thinks)
+                                .frame(width: 84, height: 84).clipShape(Cut()).accessibilityHidden(true)
+                        }
+                        Spacer()
                     }
-                    Spacer()
+                    .padding(.top, 72).padding(.bottom, 28)
+                    page
+                        .id(name(of: gate.step))
+                        .transition(.opacity.combined(with: .offset(y: 10)))
+                    if let problem = gate.problem {
+                        Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
+                            .accessibilityIdentifier("gate-problem").id("problem")
+                    }
                 }
-                .padding(.top, 72).padding(.bottom, 28)
-                page
-                    .id(name(of: gate.step))
-                    .transition(.opacity.combined(with: .offset(y: 10)))
-                if let problem = gate.problem {
-                    Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
-                        .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
-                        .accessibilityIdentifier("gate-problem")
+                .frame(maxWidth: 460, alignment: .leading)
+                .padding(.horizontal, 24).padding(.bottom, 40)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Color.page.ignoresSafeArea())
+            .overlay(alignment: .topLeading) {
+                if gate.step != .place {
+                    Button { gate.back() } label: {
+                        Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(Press()).accessibilityLabel(Text(.back)).accessibilityIdentifier("gate-back").padding(.leading, 8)
                 }
             }
-            .frame(maxWidth: 460, alignment: .leading)
-            .padding(.horizontal, 24).padding(.bottom, 40)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Color.page.ignoresSafeArea())
-        .overlay(alignment: .topLeading) {
-            if gate.step != .place {
-                Button { gate.back() } label: {
-                    Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
-                }
-                .buttonStyle(Press()).accessibilityLabel(Text(.back)).accessibilityIdentifier("gate-back").padding(.leading, 8)
+            .animation(Motion.isCalm ? nil : Motion.normal, value: gate.step)
+            .onChange(of: gate.problem) { _, now in
+                guard let now else { return }
+                AccessibilityNotification.Announcement(now).post()
+                // The keyboard may be over it, and then it looks as if nothing happened.
+                Task { withAnimation(Motion.isCalm ? nil : Motion.normal) { scroll.scrollTo("problem", anchor: .bottom) } }
             }
-        }
-        .animation(Motion.isCalm ? nil : Motion.normal, value: gate.step)
-        .onChange(of: gate.problem) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
-        .onChange(of: gate.step) { _, _ in
-            field = nil
-            AccessibilityNotification.ScreenChanged().post()
+            .onChange(of: gate.step) { _, _ in
+                field = nil
+                AccessibilityNotification.ScreenChanged().post()
+            }
         }
     }
 
@@ -139,7 +146,7 @@ struct GateView: View {
     }
 
     private func secret(_ label: LocalizedStringResource, _ text: Binding<String>, _ which: Field, _ content: UITextContentType, go: @escaping () -> Void) -> some View {
-        labeled(label, which) { SecureField(text: text) { Text(label) } }
+        labeled(label, which) { SecureField(text: text, prompt: Text(verbatim: "")) { Text(label) } }
             .textContentType(content)
             .onSubmit(go)
     }
