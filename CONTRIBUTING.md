@@ -53,6 +53,13 @@ server, its API and the web app are there.
   - **A real resource is measured,** such as memory, disk or processes, and not
     guessed with a count. Its limit is a setting of the household that can be
     off. Only what Fenir itself needs to keep running stays fixed.
+  - **Nothing is stopped for its length alone.** Work that takes long isn't hung.
+    Fenir keeps watching it, shows how long it has run and what it does, says when
+    that is unusual, and the person can stop it at any time. A time limit on work
+    is optional, can be set for the one thing it is about, and has no largest
+    value. What can be seen to have failed, such as a single request or a
+    connection that stands still, has a timeout of its own. A runner that is gone
+    is something else than one that is busy.
   - **How much a model reads follows its own room,** request by request, in parts
     and with summaries. No sum of tokens that were read stops a task.
   - **What is supported and permitted is on from the start.** The owner restricts
