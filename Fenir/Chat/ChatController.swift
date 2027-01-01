@@ -49,6 +49,7 @@ final class ChatController: UIViewController {
     var openBot: () -> Void = {}
 
     var openTask: (String) -> Void = { _ in }
+    var openComingUp: () -> Void = {}
 
     /// Puts words back into the message box.
     var edit: (String) -> Void = { _ in }
@@ -239,7 +240,7 @@ final class ChatController: UIViewController {
         case .mine(let mine):
             height = text.bubble(mine.shown, width: width).height + (mine.below.map { 4 + TranscriptText.size(text.small($0), width: width).height } ?? 0)
         case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + AnswerBody.of(answer.text, in: text, width: width).height
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .planning, .reminder, .refused:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
             measure.safeAreaRegions = []
             height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -522,6 +523,8 @@ final class ChatController: UIViewController {
         case .askAgain: conversation.askAgain(message)
         case .tryAgain: conversation.tryAgain(message)
         case .open(let task): openTask(task)
+        case .plan(let act): conversation.plan(message, act)
+        case .comingUp: openComingUp()
         case .edit: if let words = conversation.takeBack(message) { edit(words) }
         }
     }
@@ -571,6 +574,8 @@ private extension TranscriptRow {
         case .ended(let end): "ended\(end)"
         case .files(let files, _, let below): "files\(files)\(below ?? "")"
         case .note: "note"
+        case .planning(let planning): "planning\(planning)"
+        case .reminder(let reminder): "reminder\(reminder)"
         case .refused(let why): "refused\(why)"
         }
     }
@@ -598,7 +603,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
             let words = cell(AnswerCell.name, AnswerCell.self)
             words.show(answer, bot: bot, text: text, width: width)
             return words
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .planning, .reminder, .refused:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
                 RowCard(kind: row.kind, bot: bot, acts: fileActs) { [weak self] in self?.act($0, on: row.message) }

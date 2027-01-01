@@ -37,6 +37,7 @@ enum AnswerPart: Equatable, Sendable {
         begin(after: mine, said: text, spoken: spokenSeconds != nil)
     }
 
+    func plan(_: String, _: PlanAct) {} // the example has none
     func decide(_ message: String, _ decision: Decision) {
         guard let at = messages.firstIndex(where: { $0.id == message }) else { return }
         switch messages[at].kind {

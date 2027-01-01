@@ -12,7 +12,7 @@ export const not = {
     "work.recover.no-redispatch", "work.recover.result-arrives", "work.recover.power-loss", "work.disconnect.waits", "work.disconnect.result-arrives",
     "work.shutdown.confirmed", "work.shutdown.restart", "work.stop", "work.local", "work.household", "work.files-go", "work.room", "work.home-closed", "work.contain", "work.loops",
     "authority.person", "settings.live", "chat.long-answer", "web.read", "schedule.quiet", "task.order", "task.tell", "task.ask", "task.helpers", "task.long", "task.recover",
-    "bot.personality", "tokens.every-request", "tokens.reuse", "file.seen", "memory.own-bot", "commands.long", "commands.restart", "commands.box",
+    "bot.personality", "tokens.reuse", "file.seen", "memory.own-bot", "commands.long", "commands.restart", "commands.box",
     "browser.box", "browser.use", "browser.look", "browser.secrets", "update.back", "update.signed",
   ],
   "Only on a computer": ["app.tabs", "browser.app", "browser.shared", "desktop.open", "desktop.own"],

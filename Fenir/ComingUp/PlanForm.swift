@@ -1,0 +1,153 @@
+import SwiftUI
+
+/// To set a reminder or a scheduled task, or to change one.
+struct PlanForm: View {
+    let model: AppModel
+    let schedules: Schedules
+    /// The one that is changed, as it was when the form opened. Someone else's change since then is never overwritten: the server refuses.
+    private let before: Wire.Schedule?
+    private let isTask: Bool
+    @State private var words: String
+    /// As a clock shows it. The same moment in Greenwich stands for it.
+    @State private var at: Date
+    @State private var often: Wire.Repeat?
+    @State private var missed: String
+    /// The chat of the one that does it.
+    @State private var bot: String
+    @State private var title: String
+    @State private var to: String
+    @State private var tell: String
+    @State private var acts: Bool
+    @State private var act: String
+    @State private var choice: ModelChoice?
+    @State private var setting = Schedules.Setting()
+    @State private var trying = Trying()
+    @FocusState private var isWriting: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(model: AppModel, schedules: Schedules, isTask: Bool = false, of before: Wire.Schedule? = nil) {
+        (self.model, self.schedules, self.before, self.isTask) = (model, schedules, before, before.map { $0.job != nil } ?? isTask)
+        let job = before?.job, chat = before.flatMap { it in model.conversations.first { $0.bot.id == it.bot }?.id } ?? model.currentBot ?? model.conversations.first?.id ?? ""
+        _words = State(initialValue: before?.words ?? "")
+        _at = State(initialValue: before.flatMap { PlanTime.clock($0.at) } ?? PlanTime.soon())
+        _often = State(initialValue: before?.repeat)
+        _missed = State(initialValue: before?.missed ?? "once")
+        _bot = State(initialValue: chat)
+        _title = State(initialValue: job?.title ?? "")
+        _to = State(initialValue: job?.to ?? "inbox")
+        _tell = State(initialValue: job?.tell ?? "always")
+        _acts = State(initialValue: job?.act != nil)
+        _act = State(initialValue: job?.act ?? "")
+        _choice = State(initialValue: job?.model)
+    }
+
+    private static func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var plan: Wire.Planned {
+        let job = isTask ? Wire.Errand(title: Self.clean(title), to: to, act: acts ? Self.clean(act) : nil, tell: often == nil ? "always" : tell, model: choice) : nil
+        return Wire.Planned(words: Self.clean(words), at: PlanTime.written(at), zone: before?.zone, repeat: often, missed: missed, job: job)
+    }
+    /// What happens once is meant for where the person is now. What repeats goes by their own time zone.
+    private var zone: String { before?.zone ?? (often == nil ? nil : schedules.all?.zone.own) ?? TimeZone.current.identifier }
+    private var lacks: Bool { Self.clean(words).isEmpty || bot.isEmpty || isTask && (Self.clean(title).isEmpty || acts && Self.clean(act).isEmpty) }
+    private var isChanged: Bool { before.map { $0.planned.body != plan.body } ?? !(words + title + act).isEmpty }
+    private var name: String { model.conversation(bot)?.bot.name ?? "Fenir" }
+
+    /// The usual ones, and what was set otherwise, such as by a bot.
+    private var choices: [Wire.Repeat?] {
+        let usual: [Wire.Repeat?] = [nil, .init(unit: "day", every: 1), .init(unit: "week", every: 1, days: [1, 2, 3, 4, 5]), .init(unit: "week", every: 1), .init(unit: "week", every: 2), .init(unit: "month", every: 1), .init(unit: "year", every: 1)]
+        return usual.contains(before?.repeat) ? usual : usual + [before?.repeat]
+    }
+
+    var body: some View {
+        SettingsPage(title: page) {
+            if isTask {
+                head(.taskName)
+                TextField("The name of this scheduled task", text: $title, prompt: Text(verbatim: "")).focused($isWriting).modifier(PlaceToWrite(color: .raised))
+                head("What it should do")
+                TextField("What it should do", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(3...12).modifier(PlaceToWrite(color: .raised))
+            } else {
+                head("What to remind you of")
+                TextField("What to remind you of", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(1...6).focused($isWriting).modifier(PlaceToWrite(color: .raised))
+            }
+            when
+            choosing("If Fenir is off then", $missed) {
+                Text(isTask ? "Do it once it’s back" : "Remind me once it’s back").tag("once")
+                Text("Leave it out").tag("skip")
+            }
+            if before == nil, model.conversations.count > 1 {
+                choosing(isTask ? "Who does it" : "In the Bot Chat with", $bot) { ForEach(model.conversations) { Text(verbatim: $0.bot.name).tag($0.id) } }
+            }
+            if isTask { task }
+            Trouble(why: trying.problem)
+            Go(title: before == nil ? "Set it" : "Save it", busy: "Saving it", trying: trying, isOff: lacks || !isChanged, press: save)
+        }
+        .interactiveDismissDisabled(isChanged)
+        .onAppear { if before == nil { isWriting = true } }
+    }
+
+    private var page: LocalizedStringResource {
+        if before != nil { return isTask ? "Change a scheduled task" : "Change a reminder" }
+        return isTask ? "New scheduled task" : "New reminder"
+    }
+
+    @ViewBuilder private var when: some View {
+        head(often == nil ? .firstWhen : "First time")
+        DatePicker(selection: $at, displayedComponents: [.date, .hourAndMinute]) { Text(often == nil ? .firstWhen : "First time") }
+            .labelsHidden()
+            .environment(\.timeZone, .gmt) // the clock is shown as it was set, wherever this phone is
+            .frame(minHeight: 48)
+        Text(verbatim: plan.when(zone)).aside()
+        choosing("How often", $often) { ForEach(choices, id: \.self) { one in Text(verbatim: one?.inWords ?? String(localized: .onlyOnce)).tag(one) } }
+        if let ends = often?.ends { Text(verbatim: ends).aside() }
+    }
+
+    @ViewBuilder private var task: some View {
+        choosing("What comes of it goes to", $to) {
+            Text(.inbox).tag("inbox")
+            Text("The Bot Chat").tag("bot-chat")
+            if before?.job?.to == "chat" { Text("The chat it was asked for in").tag("chat") }
+            Text("Only its schedule, without telling me").tag("history")
+        }
+        if often != nil {
+            choosing("You hear of it", $tell) {
+                Text("Each time").tag("always")
+                Text("Only when there is something to tell").tag("news")
+                Text("Once there is something to tell, then it ends").tag("once")
+            }
+        }
+        NavigationLink {
+            ModelPage(model: model, bot: bot, forTasks: true, picked: $choice)
+        } label: {
+            HStack {
+                Text(.model).font(.fenir(.text, 17)).foregroundStyle(Color.ink)
+                Spacer(minLength: 12)
+                Text(verbatim: choice.map { model.household.models?.name(of: $0) ?? $0.model } ?? String(localized: "The one \(name) uses")).font(.fenir(.text, 15)).foregroundStyle(Color.quiet).multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
+            }
+            .frame(minHeight: 48).contentShape(.rect)
+        }
+        .buttonStyle(Press())
+        .padding(.top, 8)
+        if let paid = model.household.owns[bot].flatMap({ choice ?? $0.taskModel ?? $0.model })?.account, let plan = ["claude": "Claude", "chatgpt": "ChatGPT"][paid] { Text("Each time uses some of what your \(plan) plan allows.").aside() }
+        Turn(title: "Let \(name) act on what comes of it", more: Text("Without this you only get to read it, and no further model is asked."), isOn: acts) { acts = $0 }
+        if acts { TextField("What \(name) should do with it", text: $act, prompt: Text("What \(name) should do with it").foregroundStyle(Color.quiet.opacity(0.6)), axis: .vertical).lineLimit(2...8).modifier(PlaceToWrite(color: .raised)) }
+    }
+
+    private func head(_ text: LocalizedStringResource) -> some View { Text(text).modifier(ListHead()).accessibilityHidden(true) }
+
+    private func choosing<Value: Hashable>(_ title: LocalizedStringResource, _ value: Binding<Value>, @ViewBuilder _ some: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            head(title)
+            Picker(selection: value, content: some) { Text(title) }.pickerStyle(.menu).tint(.turn).padding(.leading, -12).frame(minHeight: 44)
+        }
+    }
+
+    private func save() {
+        isWriting = false
+        let plan = plan, bot = bot
+        trying.go(unsure: String(localized: "No answer came, so it isn’t certain that it was saved. Press the button again. It is never set twice.")) {
+            if let before { try await schedules.change(before, to: plan) } else { try await schedules.set(plan, with: bot, &setting) }
+            dismiss()
+        }
+    }
+}

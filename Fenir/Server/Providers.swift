@@ -156,7 +156,7 @@ import Observation
 
 /// What goes into a change where null means something else than nothing.
 enum JSON: Encodable, Equatable, Sendable {
-    case text(String), yes(Bool), number(Int), list([String]), null
+    case text(String), yes(Bool), number(Int), list([String]), numbers([Int]), all([String: JSON]), null
 
     func encode(to encoder: any Encoder) throws {
         var one = encoder.singleValueContainer()
@@ -165,6 +165,8 @@ enum JSON: Encodable, Equatable, Sendable {
         case .yes(let x): try one.encode(x)
         case .number(let x): try one.encode(x)
         case .list(let x): try one.encode(x)
+        case .numbers(let x): try one.encode(x)
+        case .all(let x): try one.encode(x)
         case .null: try one.encodeNil()
         }
     }

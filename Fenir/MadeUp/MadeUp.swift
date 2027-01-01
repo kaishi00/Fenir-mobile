@@ -53,9 +53,9 @@ import UIKit
             ],
             goingOn: [GoingOn(id: "photos", bot: "Nova", name: "Smaller photos", state: "46 of 120"),
                       GoingOn(id: "pumps", bot: "Scout", name: "Noise tests for heat pumps", state: "Reading")],
-            comingUp: [ComingUp(id: 1, when: "21:00", what: "Atlas asks for the boiler reading"),
-                       ComingUp(id: 2, when: "7:30", what: "Nova tells you what the day looks like"),
-                       ComingUp(id: 3, when: "9:00", what: "Nova reminds you to call the dentist")],
+            comingUp: [ComingUp(id: "1", when: "21:00", what: "Atlas asks for the boiler reading"),
+                       ComingUp(id: "2", when: "7:30", what: "Nova tells you what the day looks like"),
+                       ComingUp(id: "3", when: "9:00", what: "Nova reminds you to call the dentist")],
             facts: [
                 "Nova": BotFacts(model: "Claude Opus 5.6", memories: 3, tasks: 2, sessions: 1, files: 2),
                 "Scout": BotFacts(model: "Claude Opus 5.6", memories: 2, tasks: 1, sessions: 1, files: 2),

@@ -12,6 +12,9 @@ struct Recorded: Decodable {
         var bots: Wire.Bots?
         var chats: Wire.Chats?
         var messages: Wire.Messages?
+        var schedules: Wire.Schedules?
+        var inbox: Wire.Inbox?
+        var schedule: Wire.ScheduleAndAll?
         var updates: [Came]?
 
         private enum Key: CodingKey { case ask, status, answer, updates }
@@ -22,6 +25,9 @@ struct Recorded: Decodable {
             updates = try all.decodeIfPresent([Came].self, forKey: .updates)
             guard let ask, ask.method == "GET", status == 200 else { return }
             if ask.path == "/v1/bots" { bots = try all.decode(Wire.Bots.self, forKey: .answer) }
+            if ask.path == "/v1/schedules" { schedules = try all.decode(Wire.Schedules.self, forKey: .answer) }
+            if ask.path == "/v1/inbox" { inbox = try all.decode(Wire.Inbox.self, forKey: .answer) }
+            if ask.path.hasPrefix("/v1/schedules/") { schedule = try all.decode(Wire.ScheduleAndAll.self, forKey: .answer) }
             if ask.path == "/v1/chats" { chats = try all.decode(Wire.Chats.self, forKey: .answer) }
             if ask.path.wholeMatch(of: /\/v1\/chats\/[^\/?]+\/messages(\?.*)?/) != nil { messages = try all.decode(Wire.Messages.self, forKey: .answer) }
         }

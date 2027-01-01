@@ -6,6 +6,8 @@ struct ModelPage: View {
     let bot: String
     /// For its tasks, where none means that of the chat.
     let forTasks: Bool
+    /// Chosen for something else, such as a scheduled task, where none means that of the bot.
+    var picked: Binding<ModelChoice?>?
     @State private var words = ""
     /// It shows as chosen at once, while Fenir saves it.
     @State private var asked: ModelChoice??
@@ -14,7 +16,8 @@ struct ModelPage: View {
 
     private var own: OwnBot? { model.household.owns[bot] }
     private var models: Wire.Models? { model.household.models }
-    private var now: ModelChoice? { asked ?? (forTasks ? own?.taskModel : own?.model) }
+    private var now: ModelChoice? { if let picked { picked.wrappedValue } else { saved } }
+    private var saved: ModelChoice? { asked ?? (forTasks ? own?.taskModel : own?.model) }
 
     var body: some View {
         ScrollView {
@@ -27,7 +30,7 @@ struct ModelPage: View {
             .padding(.horizontal, 24).padding(.bottom, 32)
         }
         .background(Color.raised)
-        .navigationTitle(forTasks ? Text("Model for tasks") : Text(.model))
+        .navigationTitle(forTasks && picked == nil ? Text("Model for tasks") : Text(.model))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $words, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("Find a model"))
         .onAppear(perform: load)
@@ -54,7 +57,7 @@ struct ModelPage: View {
             }
             if forTasks {
                 head("Without one of its own")
-                line(title: Text("The one of the chat it belongs to"), under: nil, on: now == nil) { choose(nil) }
+                line(title: picked == nil ? Text("The one of the chat it belongs to") : Text("The one \(model.conversation(bot)?.bot.name ?? "Fenir") uses"), under: nil, on: now == nil) { choose(nil) }
             }
             let pinned = models.pins.compactMap(models.offered)
             if !pinned.isEmpty {
@@ -120,6 +123,7 @@ struct ModelPage: View {
     }
 
     private func choose(_ choice: ModelChoice?) {
+        if let picked { return picked.wrappedValue = choice }
         guard let caring = model.household.caring else { return }
         asked = .some(choice)
         turn += 1

@@ -440,6 +440,10 @@ enum RowAction {
     case decide(Decision), askAgain, tryAgain, edit
     /// A task.
     case open(String)
+    /// With a reminder or a scheduled task.
+    case plan(PlanAct)
+    /// All that comes up.
+    case comingUp
 }
 
 /// Everything in a transcript that isn't just words is drawn in SwiftUI.
@@ -499,6 +503,10 @@ struct RowCard: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .files(let files, let isMine, let below):
             FileCards(files: files, isMine: isMine, below: below, acts: acts)
+        case .planning(let planning):
+            PlanningCard(planning: planning, bot: bot, seeAll: { act(.comingUp) }) { act(.plan($0)) }
+        case .reminder(let reminder):
+            ReminderCard(reminder: reminder, bot: bot) { act(.plan($0)) }
         case .note(let note):
             let words = VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: note.title).font(.fenir(.strong, 16)).foregroundStyle(Color.ink)

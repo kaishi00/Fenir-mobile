@@ -10,6 +10,7 @@ import UIKit
     private var pictures: [String: UIImage] = [:]
     private var fetching: Set<String> = []
     private let voice: Voice
+    private let schedules: Schedules
     /// The app is in front of the person. What comes in behind it stays unread.
     var isInFront = true { didSet { if isInFront { readOpen() } } }
 
@@ -19,11 +20,13 @@ import UIKit
         household = Household(person: Person(name: live.me.name, role: role))
         household.address = address.host() ?? address.absoluteString
         voice = Voice(live: live)
+        schedules = Schedules(live: live)
         household.unsent = { [weak live] in live?.waitsHere ?? 0 }
         household.besidesSource = self
         household.caring = self
         household.account = AccountSource(live: live, home: address)
         household.providers = Providers(live: live)
+        household.schedules = schedules
         live.changed = { [weak self] in self?.changed($0) }
         lists()
     }
@@ -37,6 +40,7 @@ import UIKit
             household.changes["models", default: 0] += 1
             if household.models != nil { Task { try? await loadModels() } }
         case .other("memory"): household.memoryChanges += 1
+        case .other("schedules"): schedules.refresh()
         case .other(let what): household.changes[what, default: 0] += 1
         case .wrote(let words, let chat): household.wrote(words, chat)
         case .notWritten(let why, _):
@@ -48,6 +52,7 @@ import UIKit
             // A picture that didn't come without it is asked for again.
             if live.line.on {
                 lists()
+                schedules.refresh()
                 // Home says so if there is none to answer.
                 if household.models == nil { Task { try? await loadModels() } }
             }
@@ -61,7 +66,7 @@ import UIKit
         for bot in bots {
             let shown = self.bot(bot), conversation = before[bot.chat] ?? Conversation(id: bot.chat, bot: shown)
             if talks[bot.chat] == nil {
-                let talk = Talk(conversation, live: live) { [weak self] in self?.looked(bot.chat) }
+                let talk = Talk(conversation, live: live, schedules: schedules) { [weak self] in self?.looked(bot.chat) }
                 talks[bot.chat] = talk
                 conversation.talk = talk
             }
@@ -83,6 +88,7 @@ import UIKit
         // Home shows what each bot said last, and what it asks.
         let chats = Set(bots.map(\.chat) + beside.map(\.id))
         if live.onScreen != chats { live.onScreen = chats }
+        schedules.look()
         readOpen()
     }
 
@@ -124,7 +130,7 @@ import UIKit
         let shown = zip(chats, all).filter { chat, it in chat.id == opened || chat.doing == .asks || spokenIn.contains(chat.id) || before[chat.id]?.isOpen == true }.map { chat, it in
             let bot = self.bot(of[chat.bot]!), conversation = before[chat.id] ?? Conversation(id: chat.id, bot: bot)
             if talks[chat.id] == nil {
-                let talk = Talk(conversation, live: live) { [weak self] in self?.looked(chat.id) }
+                let talk = Talk(conversation, live: live, schedules: schedules) { [weak self] in self?.looked(chat.id) }
                 talks[chat.id] = talk
                 conversation.talk = talk
             }

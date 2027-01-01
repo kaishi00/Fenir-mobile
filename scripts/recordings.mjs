@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
-const names = ["address", "answer-in-pieces", "bots", "failed-answer", "first-chat", "interrupted", "long-away", "own-bots", "read", "reconnect", "scheduled", "sign-in", "stop", "task", "tasks", "tools", "two-people", "web", "while-working"]
+const names = ["address", "answer-in-pieces", "bots", "failed-answer", "first-chat", "interrupted", "long-away", "own-bots", "read", "reconnect", "reminders", "scheduled", "sign-in", "stop", "task", "tasks", "tools", "two-people", "web", "while-working"]
 const fenir = path.resolve(process.argv[2] ?? "../Fenir")
 const { play } = await import(pathToFileURL(path.join(fenir, "contract/recording.ts")).href)
 const by = (all, f) => Object.fromEntries(Object.entries(all).map(([id, x]) => [id, f(x)]))

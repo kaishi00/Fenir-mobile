@@ -171,6 +171,12 @@ enum Wire {
         var due: Int?
         var zone: String?
         var again: Bool?
+        /// Of a reminder that came: nil once what it came from is gone.
+        var schedule: String?
+        /// How many times before it were left out, since Fenir was off.
+        var more: Int?
+        /// When the person marked it so.
+        var done: Int?
     }
 
     struct Work: Codable, Equatable, Sendable {
@@ -184,7 +190,7 @@ enum Wire {
 
     /// What a bot did beside answering.
     enum Did: Codable, Equatable, Sendable {
-        case approval(Approval), command(Command), task(Task), web(Web), made(Made)
+        case approval(Approval), command(Command), task(Task), web(Web), made(Made), schedule(Planning)
 
         /// It asks before it does something.
         struct Approval: Codable, Equatable, Identifiable, Sendable {
@@ -233,6 +239,11 @@ enum Wire {
             var size: Int
             var source: String?
         }
+        /// A reminder or a scheduled task that it set or changed, or would like to.
+        struct Planning: Codable, Equatable, Sendable {
+            var kind = "schedule"
+            var schedule: Schedule
+        }
 
         struct Unfamiliar: Error {}
 
@@ -244,6 +255,7 @@ enum Wire {
             case "task": self = .task(try .init(from: decoder))
             case "web": self = .web(try .init(from: decoder))
             case "made": self = .made(try .init(from: decoder))
+            case "schedule": self = .schedule(try .init(from: decoder))
             default: throw Unfamiliar()
             }
         }
@@ -255,6 +267,7 @@ enum Wire {
             case .task(let it): try it.encode(to: encoder)
             case .web(let it): try it.encode(to: encoder)
             case .made(let it): try it.encode(to: encoder)
+            case .schedule(let it): try it.encode(to: encoder)
             }
         }
     }
@@ -344,6 +357,117 @@ extension KeyedDecodingContainer {
     func decode(_: Familiar.Type, forKey key: Key) throws -> Familiar {
         try decodeIfPresent(Familiar.self, forKey: key) ?? Familiar(wrappedValue: [])
     }
+}
+
+/// Reminders and scheduled tasks: Fenir's `packages/protocol/src/schedules.ts`. The server works out each moment.
+extension Wire {
+    /// With it a schedule starts a task each time, and its words say what that is to do.
+    struct Errand: Codable, Equatable, Sendable {
+        var title: String
+        /// Where what came of it goes: "inbox", "chat", "bot-chat" or "history".
+        var to: String
+        /// What the bot does with it then. Nil: nothing.
+        var act: String?
+        /// When the person hears of it: "always", "news" or "once".
+        var tell: String
+        /// Nil for the one the bot has by then.
+        var model: Choice?
+    }
+    struct Repeat: Codable, Equatable, Hashable, Sendable {
+        /// "minute", "day", "week", "month" or "year".
+        var unit: String
+        var every: Int
+        /// 1 for Monday.
+        var days: [Int]?
+        /// With "month": the first to the fourth of the one day in `days`, or -1 for the last.
+        var nth: Int?
+        /// The last day it can come, such as 2027-01-08.
+        var until: String?
+    }
+    /// What a person or a bot sets. `at`: as a clock there shows it, such as 2027-01-08T15:00.
+    struct Planned: Codable, Equatable, Sendable {
+        var words: String
+        var at: String
+        /// Nil: the person's own, wherever that is by then.
+        var zone: String?
+        var `repeat`: Repeat?
+        /// What happens if Fenir was off: "once" or "skip".
+        var missed: String
+        /// Nil for a reminder.
+        var job: Errand?
+    }
+    struct Schedule: Codable, Equatable, Identifiable, Sendable {
+        struct Wish: Codable, Equatable, Sendable {
+            /// "change", "cancel", "pause" or "resume".
+            var what: String
+            var set: Planned?
+        }
+        var id: String
+        var bot: String
+        var chat: String
+        var words: String
+        var at: String
+        /// By which `at` goes now. `own`: that is the person's own.
+        var zone: String
+        var own: Bool
+        var `repeat`: Repeat?
+        var missed: String
+        var job: Errand?
+        /// "proposed" counts once the person agrees. Else "on", "paused", "over", "canceled" or "declined".
+        var state: String
+        /// Goes up with each change.
+        var version: Int
+        /// When it comes next, also after it was put off.
+        var next: Int?
+        /// A bot changed it, and that can be taken back.
+        var undo: Bool
+        /// What a bot would like to do with it, which counts only once the person agrees.
+        var wants: Wish?
+        var last: Coming?
+
+        var planned: Planned { Planned(words: words, at: at, zone: zone, repeat: `repeat`, missed: missed, job: job) }
+        var asks: Bool { state == "proposed" || wants != nil }
+        var isStill: Bool { ["on", "paused", "proposed"].contains(state) }
+    }
+    /// One time that it came, or was left out. `due`: when it was meant for.
+    struct Coming: Codable, Equatable, Identifiable, Sendable {
+        struct Run: Codable, Equatable, Sendable {
+            /// Its chat. Nil once that is deleted.
+            var task: String?
+            /// How it came out: "done", "partly", "failed", "stopped" or "nothing". Nil until then.
+            var how: String?
+            var used: Int
+            /// The schedule was changed while it ran, which it still did as before.
+            var old: Bool
+            /// The person had it done then, beside its times.
+            var tried: Bool
+        }
+        var due: Int
+        var state: String
+        var more: Int
+        var done: Int?
+        var run: Run?
+        var id: Int { due }
+    }
+    /// `own`: the person's time zone. `here`: that of the device they wrote from last, if it is another one and they haven't said yet that theirs stays.
+    struct Zones: Codable, Equatable, Sendable { var own: String?; var here: String? }
+    /// `fails`: after how many failures in a row a scheduled task is paused. Nil: never.
+    struct Schedules: Codable, Equatable, Sendable { var schedules: [Schedule]; var zone: Zones; var fails: Int? }
+    struct OneSchedule: Decodable { var schedule: Schedule }
+    /// `used`: about how many tokens it took in the last 30 days.
+    struct ScheduleAndAll: Decodable, Equatable, Sendable { var schedule: Schedule; var comings: [Coming]; var used: Int }
+    struct NewZones: Decodable { var zone: Zones }
+    struct Fails: Decodable { var fails: Int? }
+    /// What came of a run. `chat`: the run itself. `said`: the first of its bot's last words.
+    struct Arrived: Codable, Equatable, Identifiable, Sendable {
+        var schedule: String
+        var due: Int
+        var chat: Chat
+        var said: String
+        var id: String { chat.id }
+    }
+    /// `next`: what to ask before for older ones.
+    struct Inbox: Codable, Equatable, Sendable { var runs: [Arrived]; var next: String? }
 }
 
 /// The answers of the server, by what is in them.
