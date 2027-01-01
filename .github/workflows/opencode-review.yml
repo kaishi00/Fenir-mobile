@@ -836,7 +836,8 @@ jobs:
               can't do legitimate follow-up work. Flag as well any restriction
               that materially changes what the product does or conflicts with an
               earlier decision, even one that is configurable and has a good
-              reason: it needs Eric's decision before merging. Each is major,
+              reason: Eric decides on it before it is built, and if that was
+              missed, before it merges. Each is major,
               unless the PR description links Eric's approval of that
               restriction. An author's reason alone doesn't settle it.
               Household isolation, authentication, data integrity and the

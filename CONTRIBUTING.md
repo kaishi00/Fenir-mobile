@@ -38,7 +38,8 @@ server, its API and the web app are there.
   - If a proposed restriction materially changes the product's behavior or
     conflicts with an earlier decision, bring it to Eric before implementation.
     Don't merge it as a small engineering choice and mention it afterward. The
-    PR's description links their answer.
+    PR's description links their answer. One that was built without it waits for
+    that answer before it merges.
 - **Nobody waits for what they don't need.** A tap shows something at once, from
   what the phone has saved, and what changed follows. A slow connection is the
   normal case, not an error.
