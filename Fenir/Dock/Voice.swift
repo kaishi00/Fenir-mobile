@@ -52,7 +52,7 @@ import Foundation
     /// It is for the person to decide after all.
     var undecided: () -> Void = {}
     private(set) var wasCut = false
-    private let spoken: Spoken
+    private var spoken: Spoken
     private let saves: Saves
     private let recorder: Recorder?
     private var isDropped = false
@@ -83,12 +83,16 @@ import Foundation
             drop()
             return nil
         }
-        var spoken = spoken
         spoken.seconds = seconds
         return spoken
     }
 
-    func keep() { if !isDropped { undecided() } }
+    func keep() {
+        guard !isDropped else { return }
+        // With its length, which wasn't known before.
+        try? saves.write(spoken)
+        undecided()
+    }
 
     func drop() {
         decided()

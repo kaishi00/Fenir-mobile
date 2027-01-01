@@ -411,13 +411,14 @@ struct BotFacts: Equatable, Sendable {
     private func lifted(_ recording: any Recording, _ said: Dictation, sends: Bool) {
         letGo()
         guard let conversation = conversation(said.conversation) else { return recording.drop() }
-        if sends {
-            if current != conversation.id { stage?.open(conversation.id) }
-            stage?.buzz(strong: false)
-        }
+        // Its chat opens at once, also if what was said turns out to wait there.
+        if sends, current != conversation.id { stage?.open(conversation.id) }
         Task { [weak self] in
             let spoken = await recording.end()
-            if recording.wasCut { if spoken != nil { recording.keep() } } else if sends, let spoken { conversation.say(spoken) } else { recording.drop() }
+            if recording.wasCut { if spoken != nil { recording.keep() } } else if sends, let spoken {
+                self?.stage?.buzz(strong: false)
+                conversation.say(spoken)
+            } else { recording.drop() }
             self?.offerWhatIsLeft()
         }
     }

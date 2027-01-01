@@ -602,6 +602,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
                 RowCard(kind: row.kind, bot: bot, acts: fileActs) { [weak self] in self?.act($0, on: row.message) }
+                    .id(row.id) // the cell may have been another row's, with another picture
             }.margins(.all, 0)
             return card
         }
