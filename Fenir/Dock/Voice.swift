@@ -154,6 +154,8 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
         if let recorder {
             if recorder.isRecording { seconds = recorder.currentTime }
             recorder.stop()
+            // The system can end it before anyone looked how long it is. Then what is in the file counts.
+            if (seconds ?? 0) <= 0, let file = try? AVAudioFile(forReading: recorder.url) { seconds = Double(file.length) / file.fileFormat.sampleRate }
         }
         recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

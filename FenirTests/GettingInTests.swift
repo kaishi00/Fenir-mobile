@@ -391,6 +391,37 @@ final class TwoPeople: Way, @unchecked Sendable {
         #expect(next.feed?.live.known.unsent.isEmpty == true && fenir.got.isEmpty)
     }
 
+    /// Ana is signed out on another device while she records, and nobody has decided yet about what she said.
+    private func anaIsOutWhileRecording() async throws -> Session {
+        let session = session()
+        await signIn("Ana", to: session)
+        await until("Ana’s chat") { session.feed?.household.conversations.first?.messages.isEmpty == false }
+        let saves = session.feed!.live.recordings
+        try saves.write(Spoken(id: "hers", chat: "c-ana", started: 1000))
+        try Data("Ana’s voice".utf8).write(to: saves.sound("hers"))
+        fenir.end("ana")
+        await until("she is out") { session.feed == nil }
+        await until("only that is left of hers") { saved.contains("Ana’s voice") && !saved.contains("Secret of ana") }
+        return session
+    }
+
+    @Test(.shows("account.end-session")) func aRecordingWaitsForWhoMadeIt() async throws {
+        let session = try await anaIsOutWhileRecording()
+        await signIn("Ana", to: session)
+        let live = session.feed!.live
+        #expect(live.leftSpoken().map(\.chat) == ["c-ana"] && live.recordings.size(of: "hers") > 0 && fenir.got.isEmpty)
+    }
+
+    @Test(.shows("household.isolation")) func aRecordingNeverReachesSomeoneElse() async throws {
+        let session = try await anaIsOutWhileRecording()
+        await signIn("Ben", to: session)
+        #expect(session.feed!.live.leftSpoken().isEmpty && session.feed!.live.recordings.size(of: "hers") == 0 && !saved.contains("Ana’s voice"))
+        // Nor does it come back with her.
+        session.signOut(server: URL(string: "http://fenir.local")!)
+        await signIn("Ana", to: session)
+        #expect(session.feed!.live.leftSpoken().isEmpty && fenir.got.isEmpty)
+    }
+
     /// The phone may be locked, or its disk in trouble. That says nothing about what is in it.
     @Test(.shows("account.end-session")) func anOutboxThatCantBeReadStays() async throws {
         let all = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

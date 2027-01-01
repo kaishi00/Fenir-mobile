@@ -559,8 +559,11 @@ import Foundation
         return saves.spoken().filter { !gone.contains($0.id) }
     }
     var recordings: Saves { saves }
-    /// How much there is that only this phone has: messages, what was said, and files in a message box.
-    var waitsHere: Int { known.unsent.count + leftSpoken().count + known.uploads.filter { $0.writes || $0.picked?.inBox == true }.count }
+    /// How much there is that only this phone has: messages, what was said, files in a message box, and what Fenir has
+    /// the message of but not all the bytes.
+    var waitsHere: Int {
+        known.unsent.count + leftSpoken().count + known.uploads.filter { $0.writes || $0.picked?.inBox == true || $0.smallOf == nil && $0.has < $0.size && isSent($0) }.count
+    }
 
     /// What was said is in the chat at once. Its words come from the server.
     @discardableResult func say(_ spoken: Spoken, to chat: String) -> String {
@@ -640,6 +643,11 @@ import Foundation
             var tries = 0
             // One that has to wait, for the words of it or because the server doesn't take it now, holds up no other.
             var later: [String: ContinuousClock.Instant] = [:], failed: [String: Int] = [:]
+            func leave(_ upload: Upload, _ seconds: Int) {
+                let before = failed[upload.id, default: 0]
+                later[upload.id] = .now + max(.seconds(seconds), pace.send[min(before, pace.send.count - 1)])
+                failed[upload.id] = before + 1
+            }
             while !over {
                 for upload in known.uploads where upload.has >= upload.size && isSent(upload) && copy(of: upload.id).map({ $0.has >= $0.size }) != false { drop(upload) }
                 let all = known.uploads.filter { upload in
@@ -673,11 +681,9 @@ import Foundation
                     // One whose message is there was deleted, or can't be used, and the chat says so. Another begins anew.
                     if isSent(next) { drop(next) } else if next.picked != nil || next.smallOf != nil, no.status != 404 {
                         change { if let at = $0.uploads.firstIndex(where: { $0.id == next.smallOf ?? next.id }) { $0.uploads[at].picked?.problem = no.why } }
-                    } else if next.writes, no.status != 404 { notWritten(next, no.why) } else {
-                        let before = failed[next.id, default: 0]
-                        later[next.id] = .now + pace.send[min(before, pace.send.count - 1)]
-                        failed[next.id] = before + 1
-                    }
+                    } else if next.writes, no.status != 404 { notWritten(next, no.why) } else { leave(next, 0) }
+                } catch let no as Refused where no.status >= 500 {
+                    leave(next, no.wait)
                 } catch {
                     if over { return }
                     await pause(max(.seconds((error as? Refused)?.wait ?? 0), pace.send[min(tries, pace.send.count - 1)]))

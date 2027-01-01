@@ -222,6 +222,30 @@ import Testing
         live.end(forget: true)
     }
 
+    /// Fenir has the message before it has the recording. Until the last byte is there, signing out would lose it. Files that
+    /// the server takes meanwhile don't wait for it.
+    @Test func aMessageThatArrivedStillCountsUntilAllOfItIsThere() async throws {
+        let (live, conversation, model) = await open()
+        fenir.fate = { method, _ in method == "PUT" ? .no(503, "Busy") : .answers }
+        model.talk(to: "c")
+        await until { model.dictation?.hasSomething == true }
+        model.sendDictation()
+        await until("the message is there") { fenir.arrived.count == 1 && live.known.unsent.isEmpty }
+        #expect(live.waitsHere == 1)
+        let said = live.known.uploads[0].id
+        fenir.fate = { _, path in path.contains(said) ? .no(503, "Busy") : .answers }
+        // Larger, so that the recording would always go first.
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), large = Self.sound + Self.sound
+        try large.write(to: file)
+        _ = await conversation.attach([Picked(file: file, name: "a.txt")])
+        await until("the file is there") { fenir.files.values.contains(large) }
+        #expect(live.known.uploads.contains { $0.id == said && $0.has < $0.size })
+        fenir.fate = { _, _ in .answers }
+        await until("all of it is there") { fenir.files[said] == Self.sound }
+        await until("only the file in the message box is left") { live.waitsHere == 1 && !live.known.uploads.contains { $0.id == said } }
+        live.end(forget: true)
+    }
+
     @Test func thrownAwayIsGone() async {
         let (live, _, model) = await open()
         model.talk(to: "c")

@@ -16,6 +16,8 @@ struct BesidesPage: View {
     @State private var hasMore = false
     @State private var isGetting = false
     @State private var problem: String?
+    /// How often a new session was asked for.
+    @State private var begins = 0
 
     private var all: [Beside] {
         let those = model.household.besides.filter { $0.bot == bot && $0.isTask == (list == .tasks) }
@@ -31,7 +33,7 @@ struct BesidesPage: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if list == .sessions {
                     Button {
-                        Task { if let new = await model.begin(with: bot) { open(new) } }
+                        begins += 1
                     } label: {
                         Label("New session", systemImage: "plus").font(.fenir(.strong, 16)).foregroundStyle(Color.turn).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(.rect)
                     }
@@ -60,6 +62,12 @@ struct BesidesPage: View {
         .navigationTitle(Text(list == .tasks ? .tasks : .sessions))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(Searched(words: $words, isOn: list == .tasks))
+        .task(id: begins) {
+            guard begins > 0 else { return }
+            // It is made also if they leave this page, and then nothing takes them away from where they are.
+            let making = Task { await model.begin(with: bot) }
+            if let new = await making.value, !Task.isCancelled { open(new) }
+        }
         .task(id: words) {
             // Not for each letter.
             if !words.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
