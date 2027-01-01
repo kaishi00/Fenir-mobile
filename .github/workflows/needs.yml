@@ -14,16 +14,15 @@ permissions:
   contents: read
 
 jobs:
-  needs:
-    name: What the phone needs
+  # Runs what it got from Fenir's repository, so it may only read.
+  list:
+    name: Work out what the phone needs
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main # also when an older run is started again
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -35,19 +34,37 @@ jobs:
           node scripts/needs.mjs "$RUNNER_TEMP/fenir/behaviors.ts" > "$RUNNER_TEMP/needs.md" && good=yes || good=no
           cat "$RUNNER_TEMP/needs.md" >> "$GITHUB_STEP_SUMMARY"
           [ "$good" = yes ]
-      # Also when a name is wrong, which turns this run red: the rest of the list is right.
-      - name: Keep the issue current
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
-        env:
+        with:
+          name: needs
+          path: ${{ runner.temp }}/needs.md
+          retention-days: 7
+
+  # Also when a name is wrong, which turns the run red: the rest of the list is right.
+  issue:
+    name: Keep the issue current
+    needs: list
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: needs
+      - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: What the phone still needs
         run: |
-          [ -s "$RUNNER_TEMP/needs.md" ]
-          # Only the one that this workflow opened: anyone can open one with the same title. The oldest comes first.
-          issue=$(gh issue list --state all --author "app/github-actions" --search "in:title \"$TITLE\" sort:created-asc" --limit 100 --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          [ -s needs.md ]
+          # Only the one that this workflow opened: anyone can open one with the same title. The oldest come first.
+          issue=$(gh api -X GET "repos/$GH_REPO/issues" -f state=all -f creator="github-actions[bot]" -f sort=created -f direction=asc -f per_page=100 \
+            --jq "[.[] | select(.title == \"$TITLE\" and .pull_request == null)][0].number // empty")
           if [ -n "$issue" ]; then
-            gh issue edit "$issue" --body-file "$RUNNER_TEMP/needs.md"
+            gh issue edit "$issue" --body-file needs.md
           else
-            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/needs.md"
+            gh issue create --title "$TITLE" --body-file needs.md
           fi

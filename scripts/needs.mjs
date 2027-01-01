@@ -34,9 +34,10 @@ function inside(text, at) {
   }
   return text.slice(at + 1)
 }
-/** The promises that the tests in a file show. One that is turned off shows none. In a UI test, which has no traits, it is a call: `shows("chat.reply")`. */
+/** The promises that the tests in a file show. One that is turned off shows none, and neither does a file with a suite that is. In a UI test, which has no traits, it is a call: `shows("chat.reply")`. */
 function shownIn(text) {
-  const code = text.replace(/^\s*\/\/.*$/gm, ""), lists = []
+  const code = text.replace(/"(?:\\.|[^"\\\n])*"|\/\*[^]*?\*\/|\/\/.*/g, (x) => (x[0] === '"' ? x : " ")), lists = []
+  for (const m of code.matchAll(/@Suite\s*\(/g)) if (/\.disabled\b/.test(inside(code, m.index + m[0].length - 1))) return []
   for (const m of code.matchAll(/@(?:Test|Suite)\s*\(/g)) {
     const traits = inside(code, m.index + m[0].length - 1)
     if (!/\.disabled\b/.test(traits)) for (const s of traits.matchAll(/\.shows\s*\(/g)) lists.push(inside(traits, s.index + s[0].length - 1))
