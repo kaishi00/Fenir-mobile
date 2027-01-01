@@ -7,7 +7,9 @@ struct ListRow<Picture: View>: View {
     var value: Text?
     /// A thin line above it, where it goes on from another row.
     var line = false
-    /// Nil if nothing is behind it.
+    /// It does something at once, and no page is behind it.
+    var leads = true
+    /// Nil if nothing happens.
     let press: (() -> Void)?
     @ViewBuilder var picture: () -> Picture
 
@@ -31,7 +33,7 @@ struct ListRow<Picture: View>: View {
                 picture()
                 if let value { value.font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
             }
-            if press != nil { Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet) }
+            if press != nil, leads { Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet) }
         }
         .padding(.vertical, 6)
         .frame(minHeight: 48)
@@ -40,8 +42,8 @@ struct ListRow<Picture: View>: View {
 }
 
 extension ListRow where Picture == EmptyView {
-    init(title: LocalizedStringResource, sign: String, value: Text? = nil, line: Bool = false, press: (() -> Void)? = nil) {
-        self.init(title: title, sign: sign, value: value, line: line, press: press) { EmptyView() }
+    init(title: LocalizedStringResource, sign: String, value: Text? = nil, line: Bool = false, leads: Bool = true, press: (() -> Void)? = nil) {
+        self.init(title: title, sign: sign, value: value, line: line, leads: leads, press: press) { EmptyView() }
     }
 }
 

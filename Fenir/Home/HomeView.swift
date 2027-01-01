@@ -5,7 +5,7 @@ struct HomeView: View {
     let model: AppModel
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var waiting: [Conversation] { model.conversations.filter { $0.waiting != nil } }
+    private var waiting: [Conversation] { (model.conversations + model.household.conversationsBeside).filter { $0.waiting != nil } }
     private var news: [Conversation] { model.conversations.filter { $0.activity == .hasNews } }
 
     var body: some View {
@@ -28,6 +28,7 @@ struct HomeView: View {
                 }
                 if model.household.isOffline { note("No connection. This is what was here last.") }
                 if model.household.unsentIsOnlyHere { note("This phone can’t save what waits to be sent. Keep the app open until it’s gone.") }
+                if let models = model.household.models, models.models.isEmpty, models.loading.isEmpty { needsModel }
                 ForEach(waiting) { conversation in
                     if let message = conversation.waiting {
                         card(conversation, message)
@@ -38,10 +39,10 @@ struct HomeView: View {
                 if !model.household.goingOn.isEmpty { section("Going on") }
                 ForEach(model.household.goingOn) { item in
                     if let conversation = model.conversation(item.bot) {
-                        row(conversation, title: item.name) {
+                        row(conversation, title: item.name, press: { if model.household.isExample { model.open(conversation.id) } else { model.openBeside(item.id) } }) {
                             HStack(spacing: 7) {
-                                Sign(activity: .works(""))
-                                Text(item.state).font(.fenir(.text, 14)).foregroundStyle(Color.working).monospacedDigit()
+                                Sign(activity: item.activity, tint: item.activity == .needsYou ? .broken : nil)
+                                Text(item.state).font(.fenir(.text, 14)).foregroundStyle(item.activity == .needsYou ? Color.broken : .working).monospacedDigit()
                             }
                         }
                     }
@@ -85,7 +86,7 @@ struct HomeView: View {
 
     private var lead: String {
         if model.household.isLoading { return String(localized: "Getting your bots.") }
-        let names = waiting.map(\.bot.name)
+        let names = model.household.needing
         switch names.count {
         case 0: return String(localized: "Nothing needs you right now.")
         case 1: return String(localized: "\(names[0]) needs you.", comment: "One bot")
@@ -119,6 +120,17 @@ struct HomeView: View {
         }
     }
 
+    /// Without one, no bot can say anything.
+    private var needsModel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("What should answer?").font(.fenir(.strong, 18)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Text("Your bots need a model before they can answer: a plan you already pay for, a key, or a model at home.").font(.fenir(.text, 16)).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+            Button("Add a model account") { model.stage?.openSettings(at: .accounts) }.font(.fenir(.strong, 16)).foregroundStyle(Color.turn).frame(minHeight: 48)
+        }
+        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.raised, in: .rect(cornerRadius: 20)).padding(.bottom, 14)
+    }
+
     private func note(_ text: LocalizedStringResource) -> some View {
         Text(text).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
             .fixedSize(horizontal: false, vertical: true)
@@ -135,11 +147,11 @@ struct HomeView: View {
         let bot = conversation.bot
         let shape = UnevenRoundedRectangle(topLeadingRadius: 44, bottomLeadingRadius: 9, bottomTrailingRadius: 44, topTrailingRadius: 9)
         return VStack(alignment: .leading, spacing: 9) {
-            Button { model.open(conversation.id) } label: {
+            Button { open(conversation) } label: {
                 HStack(spacing: 10) {
                     Avatar(bot: bot, size: 58, activity: conversation.activity)
                         .background { Cut().fill(bot.color.words).padding(-3) }
-                    Text(bot.name).font(.fenir(.strong, 16))
+                    Text(verbatim: conversation.beside?.title ?? bot.name).font(.fenir(.strong, 16))
                     // With large text the title says enough.
                     if !textSize.isAccessibilitySize { Text(message.about).font(.fenir(.text, 14)) }
                     Spacer(minLength: 4)
@@ -156,14 +168,18 @@ struct HomeView: View {
         .foregroundStyle(bot.color.words)
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { shape.fill(bot.color.color).onTapGesture { model.open(conversation.id) } }
+        .background { shape.fill(bot.color.color).onTapGesture { open(conversation) } }
         .clipShape(shape)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("card-\(conversation.bot.name)")
     }
 
-    private func row(_ conversation: Conversation, title: String, isNew: Bool = false, @ViewBuilder detail: () -> some View) -> some View {
-        Button { model.open(conversation.id) } label: {
+    private func open(_ conversation: Conversation) {
+        if conversation.beside == nil { model.open(conversation.id) } else { model.openBeside(conversation.id) }
+    }
+
+    private func row(_ conversation: Conversation, title: String, isNew: Bool = false, press: (() -> Void)? = nil, @ViewBuilder detail: () -> some View) -> some View {
+        Button { if let press { press() } else { model.open(conversation.id) } } label: {
             HStack(alignment: isNew ? .top : .center, spacing: 12) {
                 Avatar(bot: conversation.bot, size: 36, activity: isNew ? .rests : conversation.activity)
                 VStack(alignment: .leading, spacing: 2) {
@@ -188,7 +204,7 @@ struct HomeView: View {
     private func lastWords(_ conversation: Conversation) -> String {
         for message in conversation.messages.reversed() {
             switch message.kind {
-            case .answer(let answer) where !answer.text.isEmpty: return answer.text
+            case .answer(let answer) where !answer.text.isEmpty: return Written.plain(answer.text)
             case .answer(let answer): if let end = answer.end { return end.title }
             case .note(let note): return note.text.isEmpty ? note.title : note.text
             default: break

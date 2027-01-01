@@ -82,7 +82,7 @@ struct Dock: View {
     }
 
     private func face(_ conversation: Conversation, at: Int, _ places: Places) -> some View {
-        let isOpen = model.current == conversation.id
+        let isOpen = model.currentBot == conversation.id
         let place = showsFaces ? places.slot(at + (model.choosing ? 1 : 0)) : isOpen ? places.inBox : CGPoint(x: places.slot(at).x, y: places.inBox.y)
         return Button { model.open(conversation.id) } label: {
             Avatar(bot: conversation.bot, size: Places.face, activity: conversation.activity, awake: isOpen)
@@ -128,7 +128,7 @@ struct Dock: View {
     }
 
     private func chosenPlace(_ places: Places) -> some View {
-        let at = bots.firstIndex { $0.id == (model.current ?? model.lastOpen) } ?? 0
+        let open = model.current ?? model.lastOpen, at = bots.firstIndex { $0.id == (model.under(open) ?? open) } ?? 0
         return RoundedRectangle(cornerRadius: 20).fill(Color.raisedMore)
             .frame(width: places.slotWidth, height: 58)
             .position(places.slot(at + 1))
@@ -143,9 +143,21 @@ struct Composer: View {
 
     private var conversation: Conversation? { (model.current ?? model.lastOpen).flatMap(model.conversation) }
 
+    private var writesOut: Bool { conversation.map { model.household.writesOut.contains($0.id) } ?? false }
+
     var body: some View {
+        VStack(spacing: 0) {
+            if hasAttached { AttachedRow(model: model).transition(.opacity) }
+            row
+        }
+        .onChange(of: hasAttached, initial: true) { _, now in Motion.with(Motion.quick) { model.attachedHeight = now ? AppModel.attachedRow : 0 } }
+    }
+
+    private var hasAttached: Bool { !model.attached.isEmpty || model.takesIn > 0 }
+
+    private var row: some View {
         let name = conversation?.bot.name ?? ""
-        HStack(alignment: .bottom, spacing: 0) {
+        return HStack(alignment: .bottom, spacing: 0) {
             // The face itself is drawn by the bar, because it travels.
             Button { Motion.with(Motion.panel) { model.toggleChoosing() } } label: {
                 ZStack(alignment: .bottomTrailing) {
@@ -164,7 +176,7 @@ struct Composer: View {
             .accessibilityLabel(model.choosing ? Text("\(name). Hide all bots") : Text("\(name). Show all bots"))
             .accessibilityIdentifier("message-face")
 
-            TextField("", text: Binding { model.draft } set: { model.write($0) }, prompt: Text("Message \(name)").foregroundStyle(Color.quiet), axis: .vertical)
+            TextField("", text: Binding { model.draft } set: { model.write($0) }, prompt: (writesOut ? Text("Writing out what you said") : Text("Message \(name)")).foregroundStyle(Color.quiet), axis: .vertical)
                 .font(.fenir(.text, 17))
                 .foregroundStyle(Color.ink)
                 .tint(.turn)
@@ -183,6 +195,18 @@ struct Composer: View {
                 .onTapGesture { writes.wrappedValue = true }
                 .accessibilityLabel("Message \(name)")
                 .accessibilityIdentifier("message-box")
+
+            if !model.household.isExample {
+                Menu {
+                    Button { model.pick(.photos) } label: { Label(.photos, systemImage: "photo.on.rectangle") }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { model.pick(.camera) } label: { Label("Take a photo", systemImage: "camera") } }
+                    Button { model.pick(.files) } label: { Label(.filesApp, systemImage: "folder") }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Color.ink).frame(width: 40, height: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Add something")
+                .accessibilityIdentifier("add")
+            }
 
             if model.canListen {
                 Button { if let conversation { Motion.with(Motion.panel) { model.talk(to: conversation.id) } } } label: {

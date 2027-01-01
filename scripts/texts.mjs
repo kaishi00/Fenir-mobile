@@ -14,7 +14,7 @@ const slips = [
   [/textAlignment = \.(left|right)\s*$|\b(left|right)Anchor\b/, "go by leading, trailing or way"],
 ]
 // One word can mean several things, so it has a key that says which: Shared/OneWord.swift.
-const oneWord = /(?<!verbatim: )"\p{Lu}\p{Ll}[\p{L}’]*"/u, names = /"(Fenir|Base)"/g
+const oneWord = /(?<!verbatim: )"\p{Lu}\p{Ll}[\p{L}’]*"/u, names = /"(Fenir|Base|Anthropic|OpenAI|Google|OpenRouter|ChatGPT|Claude|Parallel|SearXNG|Firecrawl)"/g
 let found = 0
 for (const file of globSync("{Fenir,Shared,NotificationService}/**/*.swift").map((f) => f.replaceAll("\\", "/")).filter((f) => !not.includes(f)).sort())
   readFileSync(file, "utf8").split("\n").forEach((line, at) => {

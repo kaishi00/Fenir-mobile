@@ -116,7 +116,8 @@ import Network
     /// The server says that this phone isn't signed in any more: on another device, or with a new password.
     private func ended() {
         guard let feed else { return }
-        let waits = !feed.live.known.unsent.isEmpty
+        let waits = feed.household.unsent() > 0
+        feed.end(keeps: true)
         outs += 1
         let mine = outs
         feed.live.end(forget: false) { kept in
@@ -148,6 +149,7 @@ import Network
     }
 
     private func end() {
+        feed?.end(keeps: false)
         feed?.live.end(forget: true)
         feed = nil
         secret = nil

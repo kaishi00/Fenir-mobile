@@ -12,7 +12,7 @@ import UIKit
 
     init() {
         model = AppModel(household: Household(person: Person(name: "Ana", role: ""), conversations: [nova, scout], goingOn: [], comingUp: [],
-                                              hears: { _ in AsyncStream { $0.yield("Move"); $0.yield("it") } }))
+                                              microphone: MadeUpMicrophone { _ in AsyncStream { $0.yield("Move"); $0.yield("it") } }))
         stage.model = model
         model.stage = stage
     }
@@ -147,11 +147,17 @@ import UIKit
 @MainActor final class FakeStage: Stage {
     weak var model: AppModel?
     func open(_ conversation: String?) { model?.went(to: conversation) }
+    func show(_ conversation: String) { open(conversation) }
     func openSettings() {}
+    func openSettings(at place: SettingsPlace) {}
     func closeSettings() {}
     func dockChanged() {}
     func buzz(strong: Bool) {}
     func conversationsChanged() {}
+    private(set) var told: [String] = []
+    func tell(_ text: String, settings: Bool) { told.append(text) }
+    func pick(_ from: PickFrom, for conversation: String) {}
+    func look(at file: URL, _ attached: Attached) {}
 }
 
 @MainActor struct Silent: Answering {

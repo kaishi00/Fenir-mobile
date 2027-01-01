@@ -19,6 +19,8 @@ struct Dictation: Equatable, Sendable {
     private(set) var phase: Phase
     private(set) var words: [String] = []
     private(set) var stopped: Date?
+    /// Enough was said to keep it.
+    private(set) var hasSomething = false
 
     init(conversation: String, held: Bool, now: Date) {
         self.conversation = conversation
@@ -26,11 +28,27 @@ struct Dictation: Equatable, Sendable {
         phase = held ? .held : .open
     }
 
+    /// One that is still on the phone from before. It waits, unsent, like any that was interrupted.
+    init(left spoken: Spoken) {
+        conversation = spoken.chat
+        started = Date(timeIntervalSince1970: Double(spoken.started) / 1000)
+        stopped = started.addingTimeInterval(spoken.seconds ?? 0)
+        phase = .interrupted
+        hasSomething = true
+    }
+
     var text: String { words.joined(separator: " ") }
     var listens: Bool { stopped == nil }
 
     mutating func hear(_ word: String) {
-        if listens { words.append(word) }
+        if listens {
+            words.append(word)
+            hasSomething = true
+        }
+    }
+
+    mutating func hearSomething() {
+        if listens { hasSomething = true }
     }
 
     /// Everything was said. The words stay until the person decides.
@@ -41,7 +59,7 @@ struct Dictation: Equatable, Sendable {
     /// The person lifted the finger that started it.
     func lift() -> Lift {
         guard phase == .held else { return .nothing }
-        return words.isEmpty ? .drop : .send
+        return hasSomething ? .send : .drop
     }
 
     mutating func slideUp() {
@@ -49,9 +67,9 @@ struct Dictation: Equatable, Sendable {
     }
 
     /// A phone call, a canceled gesture, a second finger, the lock button, another app: nothing is ever sent.
-    /// Returns false when nothing was said, so there is nothing to keep.
-    mutating func interrupt(now: Date) -> Bool {
-        if words.isEmpty { return false }
+    /// Returns false when nothing was said, so there is nothing to keep. `hasSound`: it was recorded, however short.
+    mutating func interrupt(now: Date, hasSound: Bool = false) -> Bool {
+        if !hasSomething, !hasSound { return false }
         phase = .interrupted
         fallSilent(now: now)
         return true

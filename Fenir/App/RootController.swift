@@ -14,6 +14,8 @@ final class RootController: UIViewController {
     private let dock: UIHostingController<DockLayer>
     private var dockBottom: NSLayoutConstraint?
     private var settings: UIHostingController<SettingsView>?
+    /// A page behind one of their rows is open. Its own swipe leads back from there.
+    private var settingsAreDeep = false
     private let touches = TouchWatcher()
     private var interruptions: Interruptions?
     private let lightTick = UIImpactFeedbackGenerator(style: .light)
@@ -154,8 +156,9 @@ final class RootController: UIViewController {
 
     private func chat(_ conversation: Conversation) -> ChatController {
         if let chat = chats[conversation.id] { return chat }
-        let chat = ChatController(conversation: conversation) { [weak self] in self?.model.open(nil) }
+        let chat = ChatController(conversation: conversation, look: { [weak self, weak conversation] file in if let conversation { await self?.model.look(at: file, of: conversation) } }) { [weak self] in self?.goBack() }
         chat.edit = { [weak self] in self?.model.edit($0, in: conversation.id) }
+        chat.openTask = { [weak self] in self?.model.openBeside($0) }
         chat.openBot = { [weak self] in self?.openPage(of: conversation) }
         chats[conversation.id] = chat
         chat.view.isHidden = true
@@ -178,15 +181,28 @@ final class RootController: UIViewController {
         let facts = model.household.facts[conversation.id], isExample = model.household.isExample
         view.endEditing(true)
         let close: () -> Void = { [weak self] in self?.dismiss(animated: true) }
-        let page = UIHostingController(rootView: BotPage(conversation: conversation, facts: facts, isExample: isExample, close: close))
+        if conversation.beside != nil {
+            let page = UIHostingController(rootView: BesidePage(model: model, conversation: conversation, close: close))
+            page.view.backgroundColor = Look.raised
+            page.sheetPresentationController?.detents = [.medium(), .large()]
+            page.sheetPresentationController?.prefersGrabberVisible = true
+            page.sheetPresentationController?.preferredCornerRadius = 34
+            return present(page, animated: true)
+        }
+        var grow: (Bool) -> Void = { _ in }
+        let page = UIHostingController(rootView: BotPage(model: model, conversation: conversation, facts: facts, grow: { grow($0) }, open: { [weak self] id in
+            self?.dismiss(animated: true) { self?.model.openBeside(id) }
+        }, close: close))
         page.view.backgroundColor = Look.raised
         page.modalPresentationStyle = .pageSheet
-        let measure = UIHostingController(rootView: BotPageContent(conversation: conversation, facts: facts, isExample: isExample, close: {}, press: {})
+        let measure = UIHostingController(rootView: BotPageContent(conversation: conversation, facts: facts, isExample: isExample, besides: model.household.besides.filter { $0.bot == conversation.id }, own: model.household.owns[conversation.id], models: model.household.models, close: {}, press: {})
             .environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
         measure.safeAreaRegions = []
         let height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
         if let sheet = page.sheetPresentationController {
-            sheet.detents = [.custom { min(height, $0.maximumDetentValue) }]
+            let own = UISheetPresentationController.Detent.custom { min(height, $0.maximumDetentValue) }
+            sheet.detents = [own]
+            grow = { [weak sheet] large in sheet?.animateChanges { sheet?.detents = [large ? .large() : own] } }
             sheet.prefersGrabberVisible = true
             sheet.preferredCornerRadius = 34
         }
@@ -251,11 +267,22 @@ final class RootController: UIViewController {
         UIAccessibility.post(notification: .screenChanged, argument: page(model.current) ?? home.view)
     }
 
+    /// Where the task or session on screen was opened from. Nil is Home.
+    private var behind: String?
+    /// One is on screen. It can be gone already when its page leaves.
+    private var showsBeside = false
+    private func isBeside(_ id: String?) -> Bool { model.under(id) != nil }
+    /// What is under the page on screen.
+    private var back: String? { isBeside(model.current) ? behind.flatMap(model.conversation)?.id : nil }
+    private func goBack() { model.open(back) }
+
     private func go(to id: String?, speed: CGFloat = 0, pulled: Bool = false) {
         if !pulled { settle() }
         let was = model.current
         guard was != id else { return }
-        let old = page(was)
+        let old = page(was), leavesBeside = showsBeside
+        showsBeside = isBeside(id)
+        if showsBeside, !leavesBeside { behind = was }
         if let id, let conversation = model.conversation(id) {
             let chat = self.chat(conversation)
             chat.view.isHidden = false
@@ -263,7 +290,16 @@ final class RootController: UIViewController {
             chat.setCovered(covered)
             chat.view.layoutIfNeeded()
             chat.willShow(enters: was == nil)
-            if let old {
+            if showsBeside, !leavesBeside {
+                let under = old ?? home.view!
+                pages.bringSubviewToFront(chat.view)
+                under.isHidden = false
+                shift(chat.view, width)
+                move([(chat.view, 0), (under, Swipe.under(share: 0, width: width))], over: 0.32) { [weak self] in self?.hideTheRest() }
+            } else if leavesBeside, id == behind, let old {
+                if !pulled { shift(chat.view, Swipe.under(share: 0, width: width)) }
+                move([(old, width), (chat.view, 0)], over: 0.28, speed: speed) { [weak self] in self?.hideTheRest() }
+            } else if let old {
                 let ahead: CGFloat = position(id) > position(was) ? 1 : -1
                 if !pulled { shift(chat.view, ahead * width) }
                 move([(chat.view, 0), (old, -ahead * width)], over: 0.32, speed: speed) { [weak self] in self?.hideTheRest() }
@@ -301,8 +337,18 @@ final class RootController: UIViewController {
                 pages.isHidden = false
                 dockSpace.isHidden = false
             } else if let top = page(model.current) {
-                home.view.isHidden = false
-                pull = .back(top: top, under: home.view, from: shifted(top))
+                var under = home.view!
+                if let back, let conversation = model.conversation(back) {
+                    let chat = self.chat(conversation)
+                    under = chat.view
+                    if under.isHidden {
+                        under.isHidden = false
+                        chat.willShow(enters: false)
+                    }
+                    chat.setCovered(covered)
+                }
+                under.isHidden = false
+                pull = .back(top: top, under: under, from: shifted(top))
             }
             pan.setTranslation(.zero, in: view)
         case .changed:
@@ -332,7 +378,7 @@ final class RootController: UIViewController {
         pull = nil
         clockIsFree = false
         if finishes {
-            if settings != nil { leaveSettings(speed: speed) } else { go(to: nil, speed: speed, pulled: true) }
+            if settings != nil { leaveSettings(speed: speed) } else { go(to: back, speed: speed, pulled: true) }
         } else {
             move([(top, 0), (under, Swipe.under(share: 0, width: width))], over: 0.25, speed: speed) { [weak self] in
                 guard let self else { return }
@@ -406,7 +452,7 @@ final class RootController: UIViewController {
     }
 
     override func accessibilityPerformEscape() -> Bool {
-        if settings != nil { closeSettings() } else if model.current != nil { model.open(nil) } else { return false }
+        if settings != nil { closeSettings() } else if model.current != nil { goBack() } else { return false }
         return true
     }
 }
@@ -414,12 +460,27 @@ final class RootController: UIViewController {
 extension RootController: Stage {
     func open(_ conversation: String?) { go(to: conversation) }
 
-    func openSettings() {
+    func show(_ conversation: String) {
+        // What was written in a sheet and isn't saved yet stays, over the chat.
+        let over = sequence(first: self as UIViewController, next: \.presentedViewController).dropFirst()
+        if !over.contains(where: { $0.isModalInPresentation || $0 is UIAlertController }), presentedViewController?.isBeingDismissed == false { dismiss(animated: true) }
+        if settings != nil {
+            closeSettings()
+            settle()
+        }
+        go(to: conversation)
+    }
+
+    func openSettings() { openSettings([]) }
+    func openSettings(at place: SettingsPlace) { openSettings([place]) }
+    private func openSettings(_ path: [SettingsPlace]) {
         settle()
         guard settings == nil else { return }
-        let settings = UIHostingController(rootView: SettingsView(model: model) { [weak self] in self?.closeSettings() })
+        let settings = UIHostingController(rootView: SettingsView(model: model, path: path, close: { [weak self] in self?.closeSettings() }, deeper: { [weak self] in self?.settingsAreDeep = $0 }))
+        settingsAreDeep = !path.isEmpty
         self.settings = settings
         add(settings, to: view)
+        settings.safeAreaRegions = .all // the pages behind its rows have bars and a keyboard
         settings.view.backgroundColor = Look.page
         place(settings.view, in: view.bounds)
         settings.view.layoutIfNeeded()
@@ -460,6 +521,30 @@ extension RootController: Stage {
         (strong ? strongTick : lightTick).impactOccurred()
         strongTick.prepare()
     }
+
+    func tell(_ text: String, settings: Bool) {
+        let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: .understood), style: .default))
+        if settings {
+            alert.addAction(UIAlertAction(title: String(localized: "Open Settings"), style: .default) { _ in
+                if let place = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(place) }
+            })
+        }
+        front.present(alert, animated: true)
+    }
+
+    /// What lies over everything else.
+    private var front: UIViewController {
+        var top: UIViewController = self
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    func pick(_ from: PickFrom, for conversation: String) {
+        Picking.show(from, over: front) { [weak self] count, get in self?.model.attach(count: count, to: conversation, get) }
+    }
+
+    func look(at file: URL, _ attached: Attached) { FileLook.show(file, attached, over: front) }
 }
 
 extension RootController: UIGestureRecognizerDelegate {
@@ -471,9 +556,10 @@ extension RootController: UIGestureRecognizerDelegate {
         guard abs(speed.x) > abs(speed.y) else { return false }
         if pan === sidePan {
             let y = pan.location(in: dockSpace).y
-            return model.current != nil && !model.isWriting && !model.choosing && model.dictation == nil && y > dockSpace.bounds.height - model.composerHeight
+            return model.current != nil && !isBeside(model.current) && !model.isWriting && !model.choosing && model.dictation == nil && y > dockSpace.bounds.height - model.composerHeight
         }
         guard speed.x * view.way > 0, settings != nil || model.current != nil else { return false }
+        if settings != nil, settingsAreDeep { return false }
         let at = pan.location(in: view)
         return settings != nil || !dockTakes(view.convert(at, to: dockSpace)) && !scrollsBack(at)
     }

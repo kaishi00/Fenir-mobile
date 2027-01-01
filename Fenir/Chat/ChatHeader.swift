@@ -37,17 +37,17 @@ struct ChatHeader: View {
                 .fill(bot.color.color)
                 .frame(height: safeTop + Self.row)
             Button(action: goHome) {
-                Image(systemName: "house").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(.rect)
+                Image(systemName: conversation.beside == nil ? "house" : "chevron.backward").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(Press())
-            .accessibilityLabel(Text(.home))
+            .accessibilityLabel(conversation.beside == nil ? Text(.home) : Text(.back))
             .foregroundStyle(bot.color.words)
             .padding(.leading, 8)
             .padding(.top, safeTop - 4)
             // The face and the name are one button, for the bot's own page.
             Button(action: openBot) { who }
                 .buttonStyle(Press())
-                .accessibilityLabel(bot.name)
+                .accessibilityLabel(Text(verbatim: conversation.beside?.title ?? bot.name))
                 .accessibilityValue(state(bot))
                 .accessibilityHint("Opens its page")
                 .accessibilityAddTraits(.isHeader)
@@ -57,7 +57,7 @@ struct ChatHeader: View {
     }
 
     private func state(_ bot: Bot) -> String {
-        conversation.isOffline ? String(localized: "No connection") : conversation.activity.words(role: bot.role)
+        conversation.isOffline ? String(localized: "No connection") : conversation.beside.map { conversation.activity == .rests ? $0.inShort : conversation.activity.words(role: bot.role) } ?? conversation.activity.words(role: bot.role)
     }
 
     private var who: some View {
@@ -66,7 +66,7 @@ struct ChatHeader: View {
             HStack(spacing: 2) {
                 Color.clear.frame(width: 122, height: 44)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(bot.name).font(.fenir(.display, 21)).tracking(-0.2)
+                    Text(verbatim: conversation.beside?.title ?? bot.name).font(.fenir(.display, conversation.beside == nil ? 21 : 18)).tracking(-0.2)
                     HStack(spacing: 6) {
                         if !conversation.isOffline { Sign(activity: conversation.activity, size: 14, tint: bot.color.words) }
                         Text(state(bot)).font(.fenir(.medium, 13.5))

@@ -4,7 +4,9 @@ import Observation
 /// The way in, step by step: where Fenir is, then who the person is.
 @MainActor @Observable final class Gate {
     enum Step: Equatable {
-        case place, none, new, signIn, forgot, code
+        case place, none, signIn, forgot, code
+        /// Nobody has set this Fenir up. First its code, then who they are.
+        case new, yourself
         /// The code is good. `by`: who invited them. Without one they get a new password.
         case join(name: String, by: String?)
     }
@@ -74,6 +76,7 @@ import Observation
         switch step {
         case .place: break
         case .none, .new, .signIn: go(to: .place)
+        case .yourself: go(to: .new)
         case .forgot: go(to: .signIn)
         case .code: go(to: .forgot)
         case .join: go(to: codeCame ? .place : .code)
@@ -109,7 +112,7 @@ import Observation
                 return
             }
             // A password is only ever for the Fenir that it was typed for.
-            if server != found.place { (password, newPassword) = ("", "") }
+            if server != found.place { (password, newPassword, code) = ("", "", "") }
             server = found.place
             remember(found.place.absoluteString)
             if let code = address.code {
@@ -138,6 +141,44 @@ import Observation
         }
     }
 
+    /// Someone is at the computer where this Fenir runs, which shows the code.
+    func useSetUpCode() {
+        guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return problem = String(localized: "Type the code first.") }
+        go(to: .yourself)
+    }
+
+    /// Whoever sets it up looks after it from then on.
+    func setUp() {
+        let name = self.name.trimmingCharacters(in: .whitespaces), chosen = newPassword
+        guard !name.isEmpty else { return problem = String(localized: "Type your name first.") }
+        guard isLongEnough() else { return }
+        work(.checking) { [self] in
+            guard let asker, let server else { return }
+            let signed: Wire.SignedIn
+            do { signed = try await asker.ask(Wire.SignedIn.self, "POST", "/v1/set-up", Who(name: name, code: code.trimmingCharacters(in: .whitespaces), password: chosen, device: device)) } catch let no as Refused where no.status == 403 {
+                // It was the code, or someone else set it up meanwhile.
+                let house = try? await asker.ask(Wire.House.self, "GET", "/v1/house")
+                step = house?.setUp == true ? .signIn : .new
+                throw no
+            } catch is NoAnswer {
+                password = chosen
+                step = .signIn
+                throw Refused(status: 0, why: String(localized: "No answer came, so it may be set up or not. Sign in to find out, or go back and look again."))
+            }
+            do { try await enter(signed, at: server) } catch {
+                password = chosen
+                step = .signIn
+                throw Refused(status: 0, why: String(localized: "Your Fenir is set up, but this phone couldn’t finish signing in. Sign in with your password."))
+            }
+        }
+    }
+
+    private func isLongEnough() -> Bool {
+        if newPassword.count >= Self.shortest { return true }
+        problem = newPassword.isEmpty ? String(localized: "Choose a password first.") : String(localized: "Make it a little longer. A short sentence is easy to remember.")
+        return false
+    }
+
     func useCode() {
         codeCame = false
         guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return problem = String(localized: "Type the code first.") }
@@ -160,9 +201,7 @@ import Observation
     }
 
     func join() {
-        guard newPassword.count >= Self.shortest else {
-            return problem = newPassword.isEmpty ? String(localized: "Choose a password first.") : String(localized: "Make it a little longer. A short sentence is easy to remember.")
-        }
+        guard isLongEnough() else { return }
         work(.checking) { [self] in
             guard let asker, let server else { return }
             let chosen = newPassword, signed: Wire.SignedIn

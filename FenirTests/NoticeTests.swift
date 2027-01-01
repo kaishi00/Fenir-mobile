@@ -314,10 +314,47 @@ private final class Server: @unchecked Sendable {
         #expect(address["keys"] as? [String: String] == ["p256dh": base64url(key), "auth": base64url(ana.auth)])
     }
 
+    /// Turned off in the app. That the server doesn't know this phone is as good.
+    @Test(arguments: [200, 404]) func theServerStopsTellingThisPhone(status: Int) async throws {
+        let server = Server()
+        server.answers = ["DELETE /v1/notices/device/\(ana.device)": (status, "{}")]
+        try await server.household().forgetHere()
+        #expect(server.asked.count == 1)
+    }
+
     @Test func withoutARelayNothingLeavesTheHousehold() async throws {
         let server = Server()
         server.answers = ["GET /v1/notices/relay": (200, #"{"relay":null,"publishers":null}"#)]
         #expect(try await server.household().tellHere(token: Data([1]), publicKey: Data(), preview: true) == false)
         #expect(server.asked.count == 1)
+    }
+}
+
+@MainActor @Suite struct TappedTests {
+    private func notice(_ device: String, _ chat: String? = "c") -> Notice.Info { Notice.Info(device: device, id: "n", chat: chat) }
+
+    @Test(.shows("notify.answer")) func aTapWaitsUntilTheAppCanOpenAChat() {
+        let tapped = Tapped()
+        var opened: [String] = []
+        tapped.tap(notice("ana"), device: "ana")
+        tapped.opens = { opened.append($0) }
+        #expect(opened == ["c"])
+        tapped.opens = { opened.append($0) }
+        #expect(opened == ["c"], "only once")
+        tapped.tap(notice("ana", nil), device: "ana") // one to try them out is about no chat
+        #expect(opened == ["c"])
+    }
+
+    @Test(.shows("household.isolation")) func aTapForSomeoneWhoWasHereBeforeOpensNothing() {
+        let tapped = Tapped()
+        var opened: [String] = []
+        tapped.opens = { opened.append($0) }
+        tapped.tap(notice("ana"), device: "ben")
+        tapped.tap(notice("ana"), device: nil)
+        tapped.opens = nil
+        tapped.tap(notice("ana"), device: "ana")
+        tapped.forget() // she signed out
+        tapped.opens = { opened.append($0) }
+        #expect(opened.isEmpty)
     }
 }

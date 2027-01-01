@@ -10,6 +10,8 @@ final class PretendFenir: Way, @unchecked Sendable {
     private var _online = true
     private var _asked: [String] = []
     private var _messages: [[String: Any]] = []
+    private var _files: [String: (size: Int, bytes: Data)] = [:]
+    private var _words: String?, _writes = false
     private var n = 10
     private var open: [UUID: AsyncThrowingStream<Piece, any Error>.Continuation] = [:]
     private var _listens: [String] = []
@@ -20,6 +22,12 @@ final class PretendFenir: Way, @unchecked Sendable {
     /// By ID, in the order in which they arrived.
     var arrived: [String] { lock.withLock { _messages.map { $0["id"] as! String } } }
     var texts: [String] { lock.withLock { _messages.map { $0["text"] as! String } } }
+    /// What was said, as much of it as is here.
+    var files: [String: Data] { lock.withLock { _files.mapValues(\.bytes) } }
+    /// What it hears in a recording. Nil: nobody.
+    var words: String? { get { lock.withLock { _words } } set { lock.withLock { _words = newValue } } }
+    /// It is still writing out what was said.
+    var writes: Bool { get { lock.withLock { _writes } } set { lock.withLock { _writes = newValue } } }
     var online: Bool {
         get { lock.withLock { _online } }
         set {
@@ -68,13 +76,35 @@ final class PretendFenir: Way, @unchecked Sendable {
             case ("POST", "/v1/chats/c/messages"):
                 if let have = _messages.first(where: { $0["id"] as? String == said["id"] as? String }) { return ["message": have] }
                 n += 1
-                let message: [String: Any] = ["id": said["id"]!, "chat": "c", "n": n, "created": n, "text": said["text"]!, "from": "person"]
+                let message: [String: Any] = ["id": said["id"]!, "chat": "c", "n": n, "created": n, "text": said["text"]!, "from": "person", "files": (said["files"] as? [String] ?? []).map { ["id": $0, "name": "Voice message.aac", "state": "arriving", "voice": true] }]
                 _messages.append(message)
                 return ["message": message]
             case ("PUT", "/v1/chats/c/read"): return ["chat": Self.chat]
+            case ("GET", "/v1/hearing"): return ["on": true]
+            case ("POST", "/v1/files"):
+                let id = said["id"] as! String
+                if _files[id] == nil { _files[id] = (said["size"] as! Int, Data()) }
+                return file(id)
+            case (_, _) where path.hasPrefix("/v1/files/"):
+                let id = String(path.dropFirst(10).prefix(36))
+                if method == "DELETE" { _files[id] = nil }
+                if method == "PUT", let body, let from = path.split(separator: "=").last.flatMap({ Int($0) }), let has = _files[id]?.bytes.count, from <= has { _files[id]?.bytes.append(body.dropFirst(has - from)) }
+                return file(id)
             default: return [:]
             }
         }
+    }
+}
+
+private extension PretendFenir {
+    /// Inside the lock.
+    func file(_ id: String) -> [String: Any] {
+        guard let file = _files[id] else { return [:] }
+        let isWhole = file.bytes.count == file.size
+        var all: [String: Any] = ["id": id, "size": file.size, "has": file.bytes.count, "state": isWhole ? "ready" : "arriving"]
+        if isWhole { all["heard"] = ["state": _writes ? "waits" : _words == nil ? "none" : "done"] }
+        if isWhole, !_writes, let _words { all["words"] = _words }
+        return ["file": all]
     }
 }
 
@@ -139,7 +169,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         // It arrives, and its answer is lost on the way back.
         let lost = Counter()
         fenir.fate = { method, _ in method == "POST" && lost.next() <= 2 ? .loses : .answers }
-        let id = live.send("Water the garden", to: "c")
+        let id = live.send("Water the garden", to: "c")!
         #expect(live.known.unsent.map(\.id) == [id])
         live.send("And the roses", to: "c")
         await until("both are sent") { live.known.unsent.isEmpty }
@@ -154,7 +184,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         await until { live.known.listed }
         fenir.online = false
         await until { live.line.told }
-        let first = live.send("One", to: "c"), second = live.send("Two", to: "c")
+        let first = live.send("One", to: "c")!, second = live.send("Two", to: "c")!
         #expect(live.known.unsent.map(\.how) == [.waiting, .waiting])
         #expect(live.takeBack(first) == "One")
         live.saveAndWait()
@@ -177,7 +207,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         await until { live.known.listed }
         let times = Counter()
         fenir.fate = { method, _ in method == "POST" && times.next() == 1 ? .no(409, "This chat is full.") : .answers }
-        let id = live.send("One", to: "c")
+        let id = live.send("One", to: "c")!
         await until { live.known.unsent.first?.how == .refused }
         #expect(live.known.unsent.first?.why == "This chat is full.")
         live.send("Two", to: "c")

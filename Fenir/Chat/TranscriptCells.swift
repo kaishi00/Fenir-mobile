@@ -59,7 +59,7 @@ final class MineCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError("made in code") }
 
     func show(_ mine: Mine, bot: Bot, text: TranscriptText, width: CGFloat) {
-        let said = mine.text
+        let said = mine.shown
         label.attributedText = text.words(said, color: bot.color.uiWords)
         plain.attributedText = text.words(said, color: Look.ink)
         insets = text.bubbleInsets
@@ -68,7 +68,7 @@ final class MineCell: UICollectionViewCell {
         spoken.attributedText = mine.below.map(text.small)
         spoken.textAlignment = way > 0 ? .right : .left
         spoken.isHidden = mine.below == nil
-        accessibilityLabel = mine.spokenSeconds == nil ? String(localized: "You: \(said)") : String(localized: "You: \(said), spoken")
+        accessibilityLabel = !mine.isSpoken ? String(localized: "You: \(said)") : String(localized: "You: \(said), spoken")
         accessibilityValue = mine.state == .sent ? nil : mine.below
         setNeedsLayout()
     }
@@ -135,7 +135,10 @@ final class AnswerCell: UICollectionViewCell {
     /// How tall an answer is while its face is there.
     static func height(words: CGFloat) -> CGFloat { words == 0 ? big : words + under + small }
 
-    private let label = UILabel()
+    /// Its parts, one under the other.
+    private var parts: [(part: AnswerBody.Part, view: UIView)] = []
+    private var height: CGFloat = 0
+    private var label: WordsLabel? { parts.last?.view as? WordsLabel }
     /// What was done for it, in one line above the answer.
     private let short = UILabel()
     static func above(_ short: NSAttributedString?) -> CGFloat { short.map { ceil($0.size().height) + under } ?? 0 }
@@ -147,13 +150,12 @@ final class AnswerCell: UICollectionViewCell {
     private var faceY: CGFloat = 0
     private var faceSize = AnswerCell.big
     private var bot: Bot?
-    private var words = NSMutableAttributedString()
+    /// Those of the last part, which still grow.
+    private var words = NSAttributedString()
     private var fresh: [(range: NSRange, born: CFTimeInterval)] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        label.numberOfLines = 0
-        contentView.addSubview(label)
         contentView.addSubview(short)
         face.layer.anchorPoint = .zero
         face.bounds = CGRect(x: 0, y: 0, width: Self.big, height: Self.big)
@@ -163,12 +165,12 @@ final class AnswerCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    func show(_ answer: Answer, bot: Bot, text: TranscriptText) {
+    func show(_ answer: Answer, bot: Bot, text: TranscriptText, width: CGFloat) {
         self.bot = bot
-        words = text.words(answer.text, color: Look.ink)
-        fresh = []
-        label.attributedText = words
-        describe(answer)
+        let body = AnswerBody.of(answer.text, in: text, width: width)
+        dropParts()
+        set(body, comesIn: false)
+        describe(answer, body)
         short.attributedText = answer.workInShort.map(text.small)
         work.show(answer)
         work.isOver = false
@@ -192,8 +194,91 @@ final class AnswerCell: UICollectionViewCell {
         placeFace()
     }
 
-    private func describe(_ answer: Answer) {
-        accessibilityLabel = answer.state == .thinking ? String(localized: "\(bot?.name ?? "") is thinking") : "\(bot?.name ?? ""): \(answer.text)"
+    private func describe(_ answer: Answer, _ body: AnswerBody) {
+        accessibilityLabel = answer.state == .thinking ? String(localized: "\(bot?.name ?? "") is thinking") : "\(bot?.name ?? ""): \(body.plain)"
+        // All of it is one thing to hear, so what can be pressed in it is offered with it.
+        guard answer.state == .done else { return accessibilityCustomActions = nil }
+        accessibilityCustomActions = body.parts.flatMap { part -> [UIAccessibilityCustomAction] in
+            if case .code(_, let code, _) = part.part {
+                return [UIAccessibilityCustomAction(name: String(localized: "Copy the code")) { _ in
+                    UIPasteboard.general.string = code
+                    return true
+                }]
+            }
+            guard let words = part.words else { return [] }
+            var all: [UIAccessibilityCustomAction] = []
+            words.enumerateAttribute(.leads, in: NSRange(location: 0, length: words.length)) { link, range, _ in
+                guard let link = link as? URL else { return }
+                let name = words.attributedSubstring(from: range).string
+                all.append(UIAccessibilityCustomAction(name: String(localized: "Open \(name)")) { _ in
+                    UIApplication.shared.open(link)
+                    return true
+                })
+            }
+            return all
+        }
+    }
+
+    private func dropParts() {
+        for part in parts { part.view.removeFromSuperview() }
+        parts = []
+        words = NSAttributedString()
+        fresh = []
+    }
+
+    /// Draws what differs from before. Nearly always that is the end of the last part.
+    private func set(_ body: AnswerBody, comesIn: Bool) {
+        let same = zip(parts, body.parts).prefix { $0.part.part == $1.part }.count
+        for (at, part) in body.parts.enumerated() {
+            if at < same {
+                parts[at].part = part
+                continue
+            }
+            if at < parts.count, let words = part.words, let label = parts[at].view as? WordsLabel {
+                if at < body.parts.count - 1 || at < parts.count - 1 {
+                    label.attributedText = words
+                    if at == parts.count - 1 { fresh = [] }
+                }
+                parts[at].part = part
+                continue
+            }
+            if at < parts.count, part.words == nil, let view = parts[at].view as? any UIView & UIContentView {
+                view.configuration = UIHostingConfiguration { WrittenPart(part: part.part) }.margins(.all, 0)
+                parts[at].part = part
+                continue
+            }
+            let view: UIView
+            if let words = part.words {
+                let label = WordsLabel()
+                label.attributedText = words
+                view = label
+            } else { view = UIHostingConfiguration { WrittenPart(part: part.part) }.margins(.all, 0).makeContentView() }
+            contentView.insertSubview(view, belowSubview: face)
+            if at < parts.count {
+                parts[at].view.removeFromSuperview()
+                parts[at] = (part, view)
+            } else { parts.append((part, view)) }
+            if at == body.parts.count - 1 {
+                words = NSAttributedString()
+                fresh = []
+            }
+            if comesIn, part.words == nil, !Motion.isCalm {
+                view.alpha = 0
+                UIView.animate(withDuration: 0.24) { view.alpha = 1 }
+            }
+        }
+        while parts.count > body.parts.count { parts.removeLast().view.removeFromSuperview() }
+        height = body.height
+        let now = body.parts.last?.words ?? NSAttributedString()
+        // A sign that gets its other half changes words that were there, so only what follows the same beginning is new.
+        let before = (words.string as NSString).commonPrefix(with: now.string, options: .literal).utf16.count
+        fresh = fresh.compactMap { word in
+            let length = min(NSMaxRange(word.range), before) - word.range.location
+            return length > 0 ? (NSRange(location: word.range.location, length: length), word.born) : nil
+        }
+        if comesIn, now.length > before, !Motion.isCalm { fresh.append((NSRange(location: before, length: now.length - before), CACurrentMediaTime())) }
+        words = now
+        color(at: CACurrentMediaTime(), anew: true)
     }
 
     private func dropFace() {
@@ -210,19 +295,15 @@ final class AnswerCell: UICollectionViewCell {
     }
 
     /// The text grew, or is done. What wasn't there before comes up.
-    func write(_ answer: Answer, text: TranscriptText) {
-        let before = words.length
-        words = text.words(answer.text, color: Look.ink)
-        describe(answer)
+    func write(_ answer: Answer, text: TranscriptText, width: CGFloat) {
+        let body = AnswerBody.of(answer.text, in: text, width: width)
+        set(body, comesIn: true)
+        describe(answer, body)
         if short.attributedText?.string != answer.workInShort {
             short.attributedText = answer.workInShort.map(text.small)
             short.alpha = 0
             UIView.animate(withDuration: Motion.isCalm ? 0 : 0.24) { self.short.alpha = 1 }
         }
-        if words.length > before, !Motion.isCalm {
-            fresh.append((NSRange(location: before, length: words.length - before), CACurrentMediaTime()))
-        }
-        color(at: CACurrentMediaTime())
         setNeedsLayout()
         layoutIfNeeded()
         if let note {
@@ -279,7 +360,7 @@ final class AnswerCell: UICollectionViewCell {
     /// Where the face is now, in the window. Nil when there is none.
     var facePlace: CGPoint? { picture == nil ? nil : convert(CGPoint(x: faceX, y: faceY), to: nil) }
 
-    private var restY: CGFloat { words.length == 0 ? 0 : label.frame.maxY + Self.under }
+    private var restY: CGFloat { height == 0 ? 0 : Self.above(short.attributedText) + height + Self.under }
 
     /// It stands where the lines begin.
     private var faceX: CGFloat { way > 0 ? 0 : contentView.bounds.width - faceSize }
@@ -292,9 +373,9 @@ final class AnswerCell: UICollectionViewCell {
     func tick(at time: CFTimeInterval, passed: CFTimeInterval) -> Bool {
         var more = color(at: time)
         guard picture != nil else { return more }
-        let y = restY - faceY, size = (words.length == 0 ? Self.big : Self.small) - faceSize
+        let y = restY - faceY, size = (height == 0 ? Self.big : Self.small) - faceSize
         if abs(y) > 0.2 || abs(size) > 0.2 {
-            faceY += y * (1 - exp(-passed / (words.length == 0 ? 0.1 : 0.05)))
+            faceY += y * (1 - exp(-passed / (height == 0 ? 0.1 : 0.05)))
             faceSize += size * (1 - exp(-passed / 0.085))
             more = true
         } else {
@@ -306,16 +387,20 @@ final class AnswerCell: UICollectionViewCell {
     }
 
     /// A word fades in in the bot's color, and settles into the color of the text.
-    @discardableResult private func color(at time: CFTimeInterval) -> Bool {
+    @discardableResult private func color(at time: CFTimeInterval, anew: Bool = false) -> Bool {
+        guard let label, anew || !fresh.isEmpty else { return false }
         let shown = NSMutableAttributedString(attributedString: words)
-        let ink = Look.ink.resolvedColor(with: traitCollection), start = bot?.color.ui ?? ink
         for word in fresh {
             let age = time - word.born
-            shown.addAttribute(.foregroundColor, value: start.mixed(with: ink, by: (age - 0.24) / 0.66).withAlphaComponent(min(1, max(0, age / 0.24))), range: word.range)
+            words.enumerateAttribute(.foregroundColor, in: word.range) { own, range, _ in
+                let ink = (own as? UIColor ?? Look.ink).resolvedColor(with: traitCollection), start = bot?.color.ui ?? ink
+                shown.addAttribute(.foregroundColor, value: start.mixed(with: ink, by: (age - 0.24) / 0.66).withAlphaComponent(min(1, max(0, age / 0.24))), range: range)
+            }
         }
-        if !fresh.isEmpty || label.attributedText != words { label.attributedText = shown }
+        label.attributedText = shown
         guard !fresh.isEmpty else { return false }
         fresh.removeAll { time - $0.born >= 0.9 }
+        if fresh.isEmpty { label.attributedText = words }
         return true
     }
 
@@ -324,7 +409,7 @@ final class AnswerCell: UICollectionViewCell {
         let width = contentView.bounds.width
         let above = Self.above(short.attributedText)
         short.frame = CGRect(x: 0, y: 0, width: width, height: max(0, above - Self.under))
-        label.frame = CGRect(x: 0, y: above, width: width, height: words.length == 0 ? 0 : TranscriptText.size(words, width: width).height)
+        for (part, view) in parts { view.frame = CGRect(x: 0, y: above + part.y, width: width, height: part.height) }
         if let note {
             note.bounds = CGRect(x: 0, y: 0, width: max(0, width - Self.big - 12), height: Self.big)
             let middle = Self.big + 12 + note.bounds.width / 2
@@ -336,6 +421,7 @@ final class AnswerCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         dropFace()
+        dropParts()
     }
 }
 
@@ -352,12 +438,15 @@ private extension UIColor {
 /// What someone can press in a transcript.
 enum RowAction {
     case decide(Decision), askAgain, tryAgain, edit
+    /// A task.
+    case open(String)
 }
 
 /// Everything in a transcript that isn't just words is drawn in SwiftUI.
 struct RowCard: View {
     let kind: TranscriptRow.Kind
     let bot: Bot
+    var acts = FileActs()
     var act: (RowAction) -> Void = { _ in }
 
     var body: some View {
@@ -408,23 +497,28 @@ struct RowCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-        case .files(let names):
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(names.enumerated()), id: \.offset) { _, name in
-                    Label { Text(verbatim: name) } icon: { Image(systemName: "doc") }
-                }
-            }
-            .font(.fenir(.medium, 15))
-            .foregroundStyle(Color.quiet)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        case .files(let files, let isMine, let below):
+            FileCards(files: files, isMine: isMine, below: below, acts: acts)
         case .note(let note):
-            VStack(alignment: .leading, spacing: 3) {
+            let words = VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: note.title).font(.fenir(.strong, 16)).foregroundStyle(Color.ink)
                 if let about = note.about { Text(verbatim: about).font(.fenir(.text, 14)).foregroundStyle(Color.quiet) }
-                if !note.text.isEmpty { Text(verbatim: note.text).font(.fenir(.text, 17)).foregroundStyle(Color.ink).lineSpacing(3).padding(.top, 5) }
+                if !note.text.isEmpty { Text(verbatim: Written.plain(note.text)).font(.fenir(.text, 17)).foregroundStyle(Color.ink).lineSpacing(3).padding(.top, 5) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+            .multilineTextAlignment(.leading)
+            if let task = note.task {
+                Button { act(.open(task)) } label: {
+                    HStack(spacing: 10) {
+                        words
+                        Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
+                    }
+                    .padding(15).background(Color.raised, in: .rect(cornerRadius: 18)).contentShape(.rect)
+                }
+                .buttonStyle(Press())
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens the task")
+            } else { words.accessibilityElement(children: .combine) }
         case .time, .mine, .answer:
             EmptyView()
         }

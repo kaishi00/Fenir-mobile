@@ -43,6 +43,12 @@ struct HomeServer: Sendable {
         return true
     }
 
+    /// Has the server not tell this phone any more.
+    func forgetHere() async throws {
+        struct Nothing: Decodable {}
+        do { _ = try await home(Nothing.self, "DELETE", "v1/notices/device/\(binding.device)") } catch Trouble.refused(404) {} // it didn't
+    }
+
     private func home<T: Decodable>(_: T.Type, _ method: String, _ path: String, _ body: (some Encodable)? = String?.none) async throws -> T {
         try await send(T.self, method, binding.server.appending(path: path), body, secret: binding.secret)
     }
