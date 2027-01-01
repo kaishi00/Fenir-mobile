@@ -162,21 +162,10 @@ struct PlanForm: View {
 
     private func head(_ text: LocalizedStringResource) -> some View { Text(text).modifier(ListHead()).accessibilityHidden(true) }
 
-    /// The system's own button for this draws a choice of several lines over what is above it.
     private func choosing<Value: Hashable>(_ title: LocalizedStringResource, _ value: Binding<Value>, _ some: [(value: Value, name: String)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             head(title)
-            let now = some.first { $0.value == value.wrappedValue }?.name ?? ""
-            Menu {
-                Picker(selection: value) { ForEach(some, id: \.value) { Text(verbatim: $0.name).tag($0.value) } } label: { Text(title) }.pickerStyle(.inline).labelsHidden()
-            } label: {
-                HStack(spacing: 6) {
-                    Text(verbatim: now).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
-                }
-                .font(.fenir(.text, 17)).foregroundStyle(Color.turn).padding(.vertical, 8).frame(minHeight: 44).contentShape(.rect)
-            }
-            .accessibilityLabel(Text(title)).accessibilityValue(Text(verbatim: now))
+            Choice(title: title, value: value, some: some)
         }
     }
 
@@ -189,5 +178,27 @@ struct PlanForm: View {
             if let before { try await schedules.change(before, to: plan) } else { try await schedules.set(plan, with: bot, &setting) }
             dismiss()
         }
+    }
+}
+
+/// What is chosen, and the others behind it. The system's own button for this draws one of several lines over what is above
+/// it, and in its own letters.
+struct Choice<Value: Hashable>: View {
+    let title: LocalizedStringResource
+    let value: Binding<Value>
+    let some: [(value: Value, name: String)]
+
+    var body: some View {
+        let now = some.first { $0.value == value.wrappedValue }?.name ?? ""
+        Menu {
+            Picker(selection: value) { ForEach(some, id: \.value) { Text(verbatim: $0.name).tag($0.value) } } label: { Text(title) }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: now).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
+            }
+            .font(.fenir(.text, 17)).foregroundStyle(Color.turn).padding(.vertical, 8).frame(minHeight: 44).contentShape(.rect)
+        }
+        .accessibilityLabel(Text(title)).accessibilityValue(Text(verbatim: now))
     }
 }

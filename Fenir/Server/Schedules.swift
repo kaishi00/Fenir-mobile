@@ -133,10 +133,10 @@ import Observation
     /// One that is being set. The ID stays until it worked, so that a lost answer never sets it twice.
     struct Setting {
         fileprivate let id = Live.newID()
-        /// What was sent when no answer came. It may be there, as it was then.
-        fileprivate var lost: Wire.Planned?
+        /// What was sent each time that no answer came. It may be there, as one of these.
+        fileprivate var sent: [Wire.Planned] = []
         /// Its bot can't be another one any more then.
-        var mayBeThere: Bool { lost != nil }
+        var mayBeThere: Bool { !sent.isEmpty }
     }
 
     /// `bot`: its chat. What happens once is meant for where the person is now. What repeats goes by their own time zone.
@@ -147,17 +147,20 @@ import Observation
         do {
             let body = plan.body.merging(["id": .text(setting.id), "bot": .text(bot.id), "zone": plan.repeat == nil ? .text(TimeZone.current.identifier) : .null]) { $1 }
             let one = try await one("POST", "", body)
-            return if let lost = setting.lost, lost != plan { try await change(one, from: lost, to: plan) } else { one }
+            return setting.sent.isEmpty ? one : try await change(one, sent: setting.sent, to: plan)
         } catch let no as NoAnswer {
-            setting.lost = setting.lost ?? plan
+            setting.sent.append(plan)
             throw no
         }
     }
 
-    /// Only what differs is sent, so that nothing is lost that only a newer Fenir knows. `from`: what the person began with, if
-    /// that isn't how it is now. What was changed elsewhere meanwhile stays then.
-    @discardableResult func change(_ it: Wire.Schedule, from before: Wire.Planned? = nil, to plan: Wire.Planned) async throws -> Wire.Schedule {
-        let was = (before ?? it.planned).body, body = plan.body.filter { was[$0.key] != $0.value }
+    /// Only what differs is sent, so that nothing is lost that only a newer Fenir knows. `sent`: what may be there
+    /// from before, the last one last. What is neither was changed elsewhere, and stays unless the person changed it here since.
+    @discardableResult func change(_ it: Wire.Schedule, sent: [Wire.Planned] = [], to plan: Wire.Planned) async throws -> Wire.Schedule {
+        let was = it.planned.body, before = sent.map(\.body)
+        let body = plan.body.filter { key, value in
+            was[key] != value && (before.isEmpty || before.contains { $0[key] == was[key] } || before.last?[key] != value)
+        }
         if body.isEmpty { return it }
         return try await one("PATCH", "/\(it.id)", body.merging(["version": .number(it.version)]) { $1 })
     }

@@ -236,7 +236,7 @@ extension Wire.Errand {
     func doer(_ bot: String, _ models: Wire.Models?, always: Bool = false) -> String? {
         guard let model else { return always ? String(localized: "The model that \(bot) uses does it.") : nil }
         let offered = models?.offered(model)
-        var all = [offered.map { String(localized: "\($0.name) does it, on \($0.accountName).", comment: "A model, and the account it is on") } ?? String(localized: "\(model.model) does it.", comment: "A model")]
+        var all = [offered.map { String(localized: "\($0.name) does it, on \($0.accountName).", comment: "A model, and the account it is on") } ?? String(localized: "\(model.model) does it, on the account \(model.account).", comment: "A model, and the ID of an account whose name isn’t known")]
         if let effort = model.effort { all.append(String(localized: "How much it thinks: \(Wire.Offered.name(effort)).")) }
         if model.fast == true { all.append(String(localized: "It is set to faster answers.")) }
         return all.joined(separator: " ")

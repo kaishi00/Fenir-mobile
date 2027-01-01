@@ -176,24 +176,22 @@ private struct Fails: View {
 
     /// 0 stands for never.
     private var shown: Int { asked ?? now ?? 0 }
+    private var some: [(value: Int, name: String)] {
+        Set([1, 2, 3, 5, 10] + (now.map { [$0] } ?? [])).sorted().map { ($0, $0 == 1 ? String(localized: "After a failure") : String(localized: "After \($0) failures in a row")) } + [(0, String(localized: "Never, it goes on trying"))]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("When a scheduled task keeps failing").modifier(ListHead())
             Text("It is paused, and you are told.").aside()
-            Picker("When a scheduled task keeps failing", selection: Binding { shown } set: { chosen in
+            Choice(title: "When a scheduled task keeps failing", value: Binding { shown } set: { chosen in
                 asked = chosen
                 trying.go {
                     defer { asked = nil }
                     try await schedules.pause(after: chosen == 0 ? nil : chosen)
                 }
-            }) {
-                ForEach(Array(Set([1, 2, 3, 5, 10] + (now.map { [$0] } ?? []))).sorted(), id: \.self) { n in
-                    if n == 1 { Text("After a failure").tag(n) } else { Text("After \(n) failures in a row").tag(n) }
-                }
-                Text("Never, it goes on trying").tag(0)
-            }
-            .pickerStyle(.menu).tint(.turn).padding(.leading, -12).frame(minHeight: 48).disabled(trying.isBusy)
+            }, some: some)
+            .disabled(trying.isBusy)
             Trouble(why: trying.problem)
         }
     }

@@ -13,6 +13,8 @@ final class Plans: Way, @unchecked Sendable {
     var lost: Int { get { lock.withLock { _lost } } set { lock.withLock { _lost = newValue } } }
     var own: Any { get { lock.withLock { _own } } set { lock.withLock { _own = newValue } } }
     var ids: [String] { lock.withLock { Array(_all.keys) } }
+    private var _losesOnly: String?
+    var losesOnly: String? { get { lock.withLock { _losesOnly } } set { lock.withLock { _losesOnly = newValue } } }
     private var _off: Set<String> = [], _putOff: Int?
     var putOff: Int? { lock.withLock { _putOff } }
     /// What the server can't give now.
@@ -54,7 +56,7 @@ final class Plans: Way, @unchecked Sendable {
         guard method != "GET" else { return heard }
         return try lock.withLock {
             _did.append("\(method) \(path) \(sent.keys.sorted().joined(separator: ","))".trimmingCharacters(in: .whitespaces))
-            if _lost > 0 {
+            if _lost > 0, _losesOnly == nil || _losesOnly == method {
                 _lost -= 1
                 throw URLError(.timedOut)
             }
@@ -204,7 +206,7 @@ final class Plans: Way, @unchecked Sendable {
         let usual = job(nil), other = job(ModelChoice(account: "a", model: "big-1", effort: "high", fast: true))
         #expect(usual.doer("Kiko", models) == nil && usual.doer("Kiko", models, always: true) == "The model that Kiko uses does it.")
         #expect(other.doer("Kiko", models) == "Big does it, on Home key. How much it thinks: High. It is set to faster answers.")
-        #expect(other.doer("Kiko", nil)?.hasPrefix("big-1 does it.") == true, "also before the models are there")
+        #expect(other.doer("Kiko", nil)?.hasPrefix("big-1 does it, on the account a.") == true, "also before the models are there")
         var wish = try JSONDecoder().decode(Wire.Schedule.self, from: JSONSerialization.data(withJSONObject: Plans().all("job")!))
         wish.job?.model = nil
         var set = wish.planned
@@ -285,6 +287,21 @@ final class Plans: Way, @unchecked Sendable {
         plans.elsewhere(id, ["at": "2027-01-09T10:00"])
         let one = try await schedules.set(plan("Call Ben back"), with: "c", &setting)
         #expect(one.words == "Call Ben back" && one.at == "2027-01-09T10:00")
+    }
+
+    /// The change after it got lost too, and then they want the first words again.
+    @Test(.shows("remind.change")) func whatTheyWroteLastIsWhatIsSet() async throws {
+        let (feed, schedules) = try await begun()
+        defer { feed.live.end(forget: true) }
+        var setting = Schedules.Setting()
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
+        plans.losesOnly = "PATCH"
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben back"), with: "c", &setting) }
+        #expect(plans.ids.contains { plans.all($0)?["words"] as? String == "Call Ben back" }, "it got there")
+        let one = try await schedules.set(plan("Call Ben"), with: "c", &setting)
+        #expect(one.words == "Call Ben")
     }
 
     /// One of the two lists shows also while the other can't be had, and asking twice for older ones has each once.
