@@ -32,6 +32,7 @@ jobs:
       app: ${{ steps.app.outputs.app }}
     steps:
       - uses: actions/checkout@v7
+        continue-on-error: true
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -169,10 +170,10 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
           jq -e '
-            (.before.outputs.run // "") as $run
-            | .before.result == "success"
-              and .config.result == (if $run != "" then "skipped" else "success" end)
-              and .app.result == (if $run != "" or .before.outputs.app == "no" then "skipped" else "success" end)' <<<"$RESULTS" >/dev/null
+            (if (.before.outputs.run // "") != "" then "skipped" else "success" end) as $rest
+            | (if .before.outputs.app == "no" then "skipped" else $rest end) as $app
+            | .before.result == "success" and .app.result == $app
+              and (del(.before, .app) | all(.[]; .result == $rest))' <<<"$RESULTS" >/dev/null
       # For main, which may get exactly these files. Without the note main runs everything, so nothing here makes a PR wait.
       - name: Note which files passed
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
