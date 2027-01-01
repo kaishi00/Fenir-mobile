@@ -9,13 +9,14 @@ final class NotificationService: UNNotificationServiceExtension {
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler finish: @escaping (UNNotificationContent) -> Void) {
         self.finish = finish
-        given = request.content
+        let wording = Wording.ofTheApp
+        given = Center.unopened(request.content, wording)
         let payload = request.content.userInfo["p"] as? String
         // iOS calls this once for each instance, and nothing else uses it while it waits here.
         nonisolated(unsafe) let me = self
         UNUserNotificationCenter.current().getDeliveredNotifications { all in
             let standing = all.compactMap { Center.read($0.request.content, name: $0.request.identifier) }
-            switch Arrival.of(payload, binding: Keychain.binding(), standing: standing) {
+            switch Arrival.of(payload, binding: Keychain.binding(), standing: standing, wording: wording) {
             case .show(let notice, let old, let names):
                 Center.takeAway(names)
                 me.end(Center.content(notice, silent: old))
@@ -28,7 +29,7 @@ final class NotificationService: UNNotificationServiceExtension {
         }
     }
 
-    /// Too slow. What the relay gave it is shown.
+    /// Too slow. It only says that there is something.
     override func serviceExtensionTimeWillExpire() { end(nil) }
 
     private func end(_ content: UNNotificationContent?) {

@@ -51,7 +51,6 @@ final class MineCell: UICollectionViewCell {
         poured.addSubview(label)
         bubble.addSubview(plain)
         bubble.addSubview(poured)
-        spoken.textAlignment = .right
         contentView.addSubview(bubble)
         contentView.addSubview(spoken)
         isAccessibilityElement = true
@@ -66,21 +65,21 @@ final class MineCell: UICollectionViewCell {
         bubbleSize = text.bubble(said, width: width)
         shape.fillColor = bot.color.ui.cgColor
         spoken.attributedText = spokenSeconds.map { text.small(Self.spoken($0)) }
-        spoken.textAlignment = .right
+        spoken.textAlignment = way > 0 ? .right : .left
         spoken.isHidden = spokenSeconds == nil
-        accessibilityLabel = "You: \(said)" + (spokenSeconds == nil ? "" : ", spoken")
+        accessibilityLabel = spokenSeconds == nil ? String(localized: "You: \(said)") : String(localized: "You: \(said), spoken")
         setNeedsLayout()
     }
 
     static func spoken(_ seconds: Int) -> String {
-        "Spoken, " + Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
+        String(localized: "Spoken, \(Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond)))")
     }
 
     /// The words set off from the message box. The color comes from the corner by the send button.
     func leave() {
         layoutIfNeeded()
         plain.isHidden = false
-        let mask = CAShapeLayer(), corner = CGPoint(x: bubbleSize.width, y: bubbleSize.height)
+        let mask = CAShapeLayer(), corner = CGPoint(x: way > 0 ? bubbleSize.width : 0, y: bubbleSize.height)
         func circle(_ radius: CGFloat) -> CGPath {
             CGPath(ellipseIn: CGRect(x: corner.x - radius, y: corner.y - radius, width: radius * 2, height: radius * 2), transform: nil)
         }
@@ -108,12 +107,13 @@ final class MineCell: UICollectionViewCell {
         let width = contentView.bounds.width
         // Bounds and center, because the bubble may be on its way here from the message box.
         bubble.bounds = CGRect(origin: .zero, size: bubbleSize)
-        bubble.center = CGPoint(x: width - bubbleSize.width / 2, y: bubbleSize.height / 2)
+        bubble.center = CGPoint(x: way > 0 ? width - bubbleSize.width / 2 : bubbleSize.width / 2, y: bubbleSize.height / 2)
         poured.frame = bubble.bounds
         label.frame = bubble.bounds.inset(by: insets)
         plain.frame = label.frame
         spoken.frame = CGRect(x: 0, y: bubbleSize.height + 4, width: width, height: max(0, contentView.bounds.height - bubbleSize.height - 4))
-        shape.path = UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 20, topTrailingRadius: 5)
+        // A path doesn't turn around by itself.
+        shape.path = UnevenRoundedRectangle(topLeadingRadius: way > 0 ? 20 : 5, bottomLeadingRadius: 20, bottomTrailingRadius: 20, topTrailingRadius: way > 0 ? 5 : 20)
             .path(in: bubble.bounds).cgPath
     }
 
@@ -191,7 +191,7 @@ final class AnswerCell: UICollectionViewCell {
     }
 
     private func describe(_ answer: Answer) {
-        accessibilityLabel = answer.state == .thinking ? "\(bot?.name ?? "") is thinking" : "\(bot?.name ?? ""): \(answer.text)"
+        accessibilityLabel = answer.state == .thinking ? String(localized: "\(bot?.name ?? "") is thinking") : "\(bot?.name ?? ""): \(answer.text)"
     }
 
     private func dropFace() {
@@ -204,7 +204,7 @@ final class AnswerCell: UICollectionViewCell {
     /// The bot does the next thing.
     func work(on answer: Answer) {
         work.steps = answer.steps
-        accessibilityLabel = "\(bot?.name ?? ""): \(answer.steps.last?.purpose ?? "Thinking")"
+        accessibilityLabel = "\(bot?.name ?? ""): \(answer.steps.last?.purpose ?? String(localized: .thinking))"
     }
 
     /// The text grew, or is done. What wasn't there before comes up.
@@ -267,7 +267,7 @@ final class AnswerCell: UICollectionViewCell {
             }
         }
         note?.alpha = 0
-        note?.transform = CGAffineTransform(translationX: -8, y: 0)
+        note?.transform = CGAffineTransform(translationX: -8 * way, y: 0)
         Motion.animate(0.24, delay: 0.43) { [note] in
             note?.alpha = 1
             note?.transform = .identity
@@ -275,12 +275,15 @@ final class AnswerCell: UICollectionViewCell {
     }
 
     /// Where the face is now, in the window. Nil when there is none.
-    var facePlace: CGPoint? { picture == nil ? nil : convert(CGPoint(x: 0, y: faceY), to: nil) }
+    var facePlace: CGPoint? { picture == nil ? nil : convert(CGPoint(x: faceX, y: faceY), to: nil) }
 
     private var restY: CGFloat { words.length == 0 ? 0 : label.frame.maxY + Self.under }
 
+    /// It stands where the lines begin.
+    private var faceX: CGFloat { way > 0 ? 0 : contentView.bounds.width - faceSize }
+
     private func placeFace() {
-        face.transform = CGAffineTransform(translationX: 0, y: faceY).scaledBy(x: faceSize / Self.big, y: faceSize / Self.big)
+        face.transform = CGAffineTransform(translationX: faceX, y: faceY).scaledBy(x: faceSize / Self.big, y: faceSize / Self.big)
     }
 
     /// One picture further. Returns whether there is more to come.
@@ -322,8 +325,10 @@ final class AnswerCell: UICollectionViewCell {
         label.frame = CGRect(x: 0, y: above, width: width, height: words.length == 0 ? 0 : TranscriptText.size(words, width: width).height)
         if let note {
             note.bounds = CGRect(x: 0, y: 0, width: max(0, width - Self.big - 12), height: Self.big)
-            note.center = CGPoint(x: Self.big + 12 + note.bounds.width / 2, y: Self.big / 2)
+            let middle = Self.big + 12 + note.bounds.width / 2
+            note.center = CGPoint(x: way > 0 ? middle : width - middle, y: Self.big / 2)
         }
+        if picture != nil { placeFace() }
     }
 
     override func prepareForReuse() {
@@ -346,7 +351,7 @@ private extension UIColor {
 struct RowCard: View {
     let kind: TranscriptRow.Kind
     let bot: Bot
-    var decide: (Int, String, Bool) -> Void = { _, _, _ in }
+    var decide: (Int, Decision) -> Void = { _, _ in }
 
     var body: some View {
         switch kind {
@@ -355,15 +360,15 @@ struct RowCard: View {
         case .gauge(let gauge):
             GaugeCard(gauge: gauge)
         case .waiting(let message):
-            WaitingCard(message: message, bot: bot) { decide(message.id, $0, $1) }
+            WaitingCard(message: message, bot: bot) { decide(message.id, $0) }
                 .foregroundStyle(Color.ink)
                 .padding(15)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.raised, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 18, topTrailingRadius: 5))
-        case .decided(let choice, let stopped):
+        case .decided(let decision):
             HStack(spacing: 10) {
-                Image(systemName: stopped ? "square.fill" : "checkmark").imageScale(.small).foregroundStyle(stopped ? Color.quiet : .ink)
-                Text("You said: \(choice)")
+                Image(systemName: decision.allows ? "checkmark" : "square.fill").imageScale(.small).foregroundStyle(decision.allows ? Color.ink : .quiet)
+                Text("You said: \(decision.words)")
             }
             .font(.fenir(.text, 15))
             .foregroundStyle(Color.quiet)

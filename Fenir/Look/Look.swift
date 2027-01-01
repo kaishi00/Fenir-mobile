@@ -99,6 +99,19 @@ struct Cut: Shape {
     }
 }
 
+extension UIView {
+    /// Which way things go: 1 to the right, and -1 where people read from there. SwiftUI turns around by itself, what is moved by hand doesn't.
+    var way: CGFloat { effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1 }
+}
+
+extension String {
+    /// Whether its first letter is one that is read from the right, as in Arabic and Hebrew.
+    var startsAtTheRight: Bool {
+        guard let first = unicodeScalars.first(where: \.properties.isAlphabetic)?.value else { return false }
+        return (0x0590...0x08FF).contains(first) || (0xFB1D...0xFDFF).contains(first) || (0xFE70...0xFEFF).contains(first) || (0x10800...0x10FFF).contains(first) || (0x1E800...0x1EFFF).contains(first)
+    }
+}
+
 /// How things move. The numbers are from the prototype's notes, "Movement in numbers".
 enum Motion {
     static let normal = Animation.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.3)
