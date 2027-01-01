@@ -74,6 +74,13 @@ enum AnswerPart: Equatable, Sendable {
 
     private func begin(after mine: String?, said: String, spoken: Bool) {
         guard let id = conversation?.id else { return }
+        if let running {
+            // The new answer goes on from here, so the one before ends, or stays away if it said nothing yet.
+            running.task.cancel()
+            self.running = nil
+            messages.removeAll { if $0.id == running.answer, case .answer(let it) = $0.kind { it.text.isEmpty && it.steps.isEmpty } else { false } }
+            finish(running.answer)
+        }
         let answer = add(.answer(Answer(text: "", state: .thinking)))
         show(.thinks, mine: mine)
         let began = Date.now

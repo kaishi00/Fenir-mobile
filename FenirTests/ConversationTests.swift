@@ -75,6 +75,25 @@ import Testing
         #expect(!talk.isAnswering)
     }
 
+    /// Says one word and goes on thinking.
+    private struct GoesOn: Answering {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
+            AsyncStream { $0.yield(.word("Well,")) }
+        }
+    }
+
+    @Test(arguments: [false, true]) func aDecisionDuringAnAnswerEndsThatOne(hasBegun: Bool) async {
+        let ask = Message(id: "1", at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = hasBegun ? MadeUp.talk(.sample("Nova"), messages: [ask], source: GoesOn()) : MadeUp.talk(.sample("Nova"), messages: [ask], source: Silent())
+        talk.send("Go")
+        if hasBegun { await until("it writes") { answers(talk).first?.text == "Well," } }
+        talk.decide("1", .once)
+        #expect(answers(talk).filter { $0.state != .done }.count == 1)
+        #expect(answers(talk).count == (hasBegun ? 2 : 1))
+        talk.stop()
+        #expect(!talk.isAnswering && answers(talk).allSatisfy { $0.state == .done })
+    }
+
     /// What a decision sends is the same in every language.
     @Test func aDecisionIsNotSentAsItIsShown() async {
         let ask = Message(id: "1", at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
