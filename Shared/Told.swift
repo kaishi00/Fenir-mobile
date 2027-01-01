@@ -44,7 +44,7 @@ struct Wording: @unchecked Sendable {
     /// The app does this each time it starts. iOS starts it anew when its language is changed.
     static func leave() { shared?.set(Bundle.main.preferredLocalizations.first, forKey: "language") }
 
-    /// For one that can't be opened. The relay names the same text, for when the extension doesn't run.
+    /// For one that can't be opened, or is of a kind that this app doesn't know. The relay names the same text, for when the extension doesn't run.
     var unopened: String { String(localized: "There is something new.", bundle: bundle, locale: locale) }
     /// What happened, where nothing of the chat is shown.
     func plain(_ why: String?) -> String {
@@ -53,16 +53,17 @@ struct Wording: @unchecked Sendable {
         case "answered": String(localized: "New answer", bundle: bundle, locale: locale)
         case "reminder": reminder
         case "question": String(localized: "A question waits for you. Open the chat to answer it.", bundle: bundle, locale: locale)
-        default: String(localized: "There’s no whole answer. Open the chat to go on.", bundle: bundle, locale: locale)
+        case "needs-you": String(localized: "There’s no whole answer. Open the chat to go on.", bundle: bundle, locale: locale)
+        default: unopened // a kind that only a newer server has
         }
     }
     /// The same in short, above what the server wrote. An answer says itself that it is one.
     func label(_ why: String?) -> String {
         switch why {
-        case "test", "answered": ""
         case "reminder": reminder
         case "question": String(localized: "Waits for your answer", bundle: bundle, locale: locale)
-        default: String(localized: "No whole answer", bundle: bundle, locale: locale)
+        case "needs-you": String(localized: "No whole answer", bundle: bundle, locale: locale)
+        default: ""
         }
     }
     func title(_ asks: Told.Asks) -> String {

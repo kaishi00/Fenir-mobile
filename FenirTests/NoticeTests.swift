@@ -140,6 +140,7 @@ private struct MadeUpLanguage {
         let plain = try ["answered", "needs-you", "reminder", "test"].map(hidden) + [shown("hidden question").body]
         #expect(plain.allSatisfy { $0.hasPrefix("qx ") } && Set(plain).count == 5, "\(plain)")
         #expect(try shown("hidden question").info.approval == nil)
+        #expect(try hidden("of a newer server") == "qx There is something new.", "never as something that it isn't")
         // Previews on.
         #expect(try shown("answered").subtitle == "" && shown("answered").body == "Tea is ready 茶")
         let failed = try shown("failed"), asks = try shown("question")
@@ -164,9 +165,13 @@ private struct MadeUpLanguage {
     }
 
     /// iOS may run the extension in another language than the app, so the app leaves its own for it.
-    @Test func theExtensionHasTheLanguagesOfTheApp() throws {
-        Wording.leave()
-        #expect(UserDefaults(suiteName: Keychain.group)?.string(forKey: "language") == Bundle.main.preferredLocalizations.first)
+    @MainActor @Test func theExtensionHasTheLanguagesOfTheApp() throws {
+        let shared = try #require(UserDefaults(suiteName: Keychain.group)), ask = Notices.shared.askApple
+        defer { Notices.shared.askApple = ask }
+        Notices.shared.askApple = {}
+        shared.removeObject(forKey: "language")
+        Notices.shared.start()
+        #expect(shared.string(forKey: "language") == Bundle.main.preferredLocalizations.first)
         let folder = try #require(Bundle.main.builtInPlugInsURL), its = try #require(Bundle(url: folder.appending(path: "NotificationService.appex")))
         #expect(Set(its.localizations) == Set(Bundle.main.localizations))
         #expect(its.localizedString(forKey: "There is something new.", value: "missing", table: nil) == "There is something new.")
