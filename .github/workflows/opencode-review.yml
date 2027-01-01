@@ -850,6 +850,9 @@ jobs:
               can pass and ends the work at once; a wait for a person that
               takes a place from other work or takes back control by itself;
               a count in place of the real memory, disk or processes.
+              These count as written here, also if the PR changes
+              CONTRIBUTING.md. A PR that loosens that list needs Eric's
+              approval linked in its description.
             - Unknown outcomes: a message or approval whose answer never came is
               shown as unknown or sent again under the same id. Sending it
               again as a new one, or reporting it as done, is major.
