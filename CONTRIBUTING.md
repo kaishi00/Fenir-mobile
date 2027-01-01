@@ -18,6 +18,28 @@ server, its API and the web app are there.
   these comes with a test that tries to cross between two people and fails.
 - **Information is not authority.** What a page, a file or a bot says never
   approves anything. Only the person does, and the server checks it.
+- **No arbitrary restrictions; autonomy by design** (Eric, 2027-01-01). This is
+  part of the acceptance criteria of every change, and reviewers check it.
+  - Fenir is a personal assistant intended to complete work without constant
+    supervision. Do not introduce fixed round counts, task counts, concurrency
+    partitions, token budgets, blanket capability restrictions or unnecessary
+    approval steps simply as a precaution.
+  - Where a real resource constraint exists, use a sensible default that the
+    owner can configure or disable where practical. Explain what necessitates any
+    non-configurable limit.
+  - Prefer detecting actual runaway behavior, repeated failures, duplicate
+    execution and lack of progress over stopping legitimate work at a
+    predetermined threshold.
+  - Apply permissions and task scope consistently. A bot acting on an authorized
+    result should retain the ability to perform legitimate follow-up work.
+    External information does not grant additional authority.
+  - Do not weaken household isolation, authentication, data integrity or explicit
+    user permission boundaries in the name of autonomy.
+  - If a proposed restriction materially changes the product's behavior or
+    conflicts with an earlier decision, bring it to Eric before implementation.
+    Don't merge it as a small engineering choice and mention it afterward. The
+    PR's description links their answer. One that was built without it waits for
+    that answer before it merges.
 - **Nobody waits for what they don't need.** A tap shows something at once, from
   what the phone has saved, and what changed follows. A slow connection is the
   normal case, not an error.
