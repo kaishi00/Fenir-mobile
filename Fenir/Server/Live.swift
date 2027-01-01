@@ -105,8 +105,8 @@ import Foundation
     }
 
     /// Nobody gets anything of this person any more, whatever is still on its way.
-    /// `forget`: also nothing of theirs stays on the phone.
-    func end(forget: Bool) {
+    /// `forget`: also nothing of theirs stays on the phone. Otherwise `kept` hears whether what wasn't sent is saved.
+    func end(forget: Bool, then kept: @escaping @Sendable (Bool) -> Void = { _ in }) {
         over = true
         for task in [connecting, telling, drawing, saving, retry] { task?.cancel() }
         listening?.cancel()
@@ -114,7 +114,8 @@ import Foundation
         for wait in waits.values { wait.cancel() }
         changed = { _ in }
         signedOut = {}
-        if forget { saves.clear() } else if !unsentKept { saves.write(unsent: known.unsent) } // once more, since it may fit by now
+        // Once more in any case: whether the last time worked may not be known yet.
+        if forget { saves.clear() } else { saves.write(unsent: known.unsent, then: kept) }
         known = Known()
     }
 

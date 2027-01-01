@@ -169,33 +169,57 @@ final class Saves: Sendable {
     }
 
     /// Nothing of this person stays. What was asked for before is done by then, so none of it comes back.
-    func clear() { line.sync { try? FileManager.default.removeItem(at: folder) } }
+    func clear() { line.sync { Self.putAway(folder, in: folder.deletingLastPathComponent()) } }
 
     /// Nobody is signed in. What only this phone has stays for when whoever wrote it is back, where nobody sees it, and
     /// nothing else. Nothing waits for this.
     static func keepUnsent(in all: URL = Saves.all) {
         line.async {
-            for folder in (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? [] {
+            sweeps += 1
+            for folder in folders(all) {
                 let outbox = folder.appending(path: "unsent.json")
-                // One that can't be read is kept: nobody knows what is in it.
-                if let data = try? Data(contentsOf: outbox), (try? JSONDecoder().decode([Unsent].self, from: data))?.isEmpty != true {
-                    for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent != outbox.lastPathComponent {
-                        try? FileManager.default.removeItem(at: file)
-                    }
-                } else { try? FileManager.default.removeItem(at: folder) }
+                // One that can't be read is kept: nobody knows what is in it. The next start looks again.
+                if FileManager.default.fileExists(atPath: outbox.path), (try? Data(contentsOf: outbox)).flatMap({ try? JSONDecoder().decode([Unsent].self, from: $0) })?.isEmpty != true {
+                    sweep(contents(folder).filter { $0.lastPathComponent != outbox.lastPathComponent }[...], sweeps)
+                } else { putAway(folder, in: all) }
             }
         }
     }
 
+    /// A few at a time, so that whoever signs in meanwhile doesn't wait for it. From then on it is theirs, and this ends.
+    private static func sweep(_ files: ArraySlice<URL>, _ mine: Int) {
+        guard sweeps == mine, !files.isEmpty else { return }
+        for file in files.prefix(20) { try? FileManager.default.removeItem(at: file) }
+        line.async { sweep(files.dropFirst(20), mine) }
+    }
+    /// Only on the line. Counts who began or ended a sweep.
+    nonisolated(unsafe) private static var sweeps = 0
+
+    private static func contents(_ folder: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
+    /// Everybody's, without what was put away.
+    private static func folders(_ all: URL) -> [URL] {
+        let all = contents(all), gone = all.filter { $0.lastPathComponent.hasPrefix(Self.gone) }
+        if !gone.isEmpty { bin.async { for folder in gone { try? FileManager.default.removeItem(at: folder) } } }
+        return all.filter { !gone.contains($0) }
+    }
+    /// Nobody's any more at once. Removing all of it can take long, and is finished at the next start if the app ends.
+    private static func putAway(_ folder: URL, in all: URL) {
+        let to = all.appending(path: gone + UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: folder, to: to)
+            bin.async { try? FileManager.default.removeItem(at: to) }
+        } catch { try? FileManager.default.removeItem(at: folder) }
+    }
+    private static let gone = "gone-", bin = DispatchQueue(label: "fenir.saves.bin", qos: .utility)
+
     /// Waits until all is written, for when the app leaves the screen.
     func finish() { line.sync {} }
 
-    /// What is left of anyone else.
+    /// What is left of anyone else goes.
     static func keepOnly(_ person: String, in all: URL = Saves.all) {
         line.sync {
-            for folder in (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? [] where folder.lastPathComponent != name(person) {
-                try? FileManager.default.removeItem(at: folder)
-            }
+            sweeps += 1
+            for folder in folders(all) where folder.lastPathComponent != name(person) { putAway(folder, in: all) }
         }
     }
 

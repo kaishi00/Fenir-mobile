@@ -196,11 +196,17 @@ import Foundation
         }
         switch of {
         case .command: approval.more = String(localized: "It can do all that your own account on that computer can.")
-        case .site: approval.more = String(localized: "It reaches \(asked.value.split(separator: " ").map(String.init).formatted(.list(type: .and))).")
+        case .site:
+            let sites = asked.value.split(whereSeparator: \.isWhitespace).map(String.init)
+            if sites.isEmpty {
+                approval.may = []
+                approval.more = String(localized: "This app can’t show which site it is. Look at it in Fenir’s web app.")
+            } else { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))).") }
         case .file:
             // The site, the file's ID and its name. Without all of them nobody knows what a yes would be for.
             let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
-            if parts.count == 3 { approval.more = String(localized: "\(parts[0]) gets “\(parts[2])”. You didn’t send or name this file here, so it asks.") } else {
+            // Two files can have the same name.
+            if parts.count == 3, !parts[2].allSatisfy(\.isWhitespace) { approval.more = String(localized: "\(parts[0]) gets “\(parts[2])”, which Fenir knows as file \(parts[1].prefix(8).description). You didn’t send or name this file here, so it asks.") } else {
                 approval.may = []
                 approval.more = String(localized: "This app can’t show which file it is. Look at it in Fenir’s web app.")
             }

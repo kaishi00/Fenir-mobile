@@ -110,7 +110,16 @@ import Network
     private func ended() {
         guard let feed else { return }
         let waits = !feed.live.known.unsent.isEmpty
-        end(forget: false)
+        feed.live.end(forget: false) { kept in
+            guard waits, !kept else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.feed == nil else { return }
+                self.told = String(localized: "This phone was signed out. Your chats are safe in Fenir. What you wrote last wasn’t sent, and couldn’t be saved on this phone.")
+                self.changed()
+            }
+        }
+        self.feed = nil
+        secret = nil
         try? unbind()
         forget()
         told = waits ? String(localized: "This phone was signed out. Your chats are safe in Fenir. What you wrote last wasn’t sent yet: it goes out when you sign in here again, and is deleted if someone else does.")
@@ -124,8 +133,8 @@ import Network
         forget()
     }
 
-    private func end(forget: Bool = true) {
-        feed?.live.end(forget: forget)
+    private func end() {
+        feed?.live.end(forget: true)
         feed = nil
         secret = nil
     }

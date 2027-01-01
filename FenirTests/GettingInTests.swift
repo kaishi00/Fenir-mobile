@@ -193,13 +193,13 @@ final class TwoPeople: Way, @unchecked Sendable {
         old.live.loadMessages("c-ana")
         session.signOut(server: URL(string: "http://fenir.local")!)
         #expect(session.feed == nil && ring.binding == nil)
-        #expect(!saved.lowercased().contains("ana"), "nothing is on the phone")
+        await until("nothing is on the phone") { !saved.lowercased().contains("ana") }
         await signIn("Ben", to: session)
         await until("Ben’s chat") { session.feed?.household.conversations.first?.messages.isEmpty == false }
         try? await Task.sleep(for: .milliseconds(120))
         session.feed?.live.saveAndWait()
         #expect(session.feed?.household.conversations.map(\.bot.name) == ["Bot of ben"])
-        #expect(!saved.contains("Secret of ana") && !saved.contains("Ana’s own words") && saved.contains("Secret of ben"))
+        await until("only Ben’s is there") { !saved.contains("Secret of ana") && !saved.contains("Ana’s own words") && saved.contains("Secret of ben") }
         #expect(old.live.known == Known(), "and what still runs of hers has nothing")
         await until("the server was told") { fenir.asked.contains("DELETE /v1/sign-in") }
     }
@@ -213,7 +213,8 @@ final class TwoPeople: Way, @unchecked Sendable {
         ring.binding = PhoneBinding(server: URL(string: "http://fenir.local")!, secret: "ben")
         let second = session()
         second.open()
-        #expect(second.feed == nil && ring.binding == nil && !saved.lowercased().contains("ana"))
+        #expect(second.feed == nil && ring.binding == nil)
+        await until("nothing is left of hers") { !saved.lowercased().contains("ana") }
     }
 
     @Test(.shows("app.saved-copy")) func theSavedCopyIsThereAtOnce() async {
@@ -304,13 +305,32 @@ final class TwoPeople: Way, @unchecked Sendable {
         next.open()
         await signIn("Ben", to: next)
         await until("Ben’s chat") { next.feed?.household.conversations.first?.messages.isEmpty == false }
-        #expect(!saved.contains("Only on this phone") && !saved.contains("ana"))
+        await until("nothing of Ana’s is left") { !saved.contains("Only on this phone") && !saved.contains("ana") }
         #expect(next.feed?.live.known.unsent.isEmpty == true && fenir.got.isEmpty)
         // Nor does it come back with her.
         next.signOut(server: URL(string: "http://fenir.local")!)
         await signIn("Ana", to: next)
         await until("Ana’s chat") { next.feed?.household.conversations.first?.messages.isEmpty == false }
         #expect(next.feed?.live.known.unsent.isEmpty == true && fenir.got.isEmpty)
+    }
+
+    /// The phone may be locked, or its disk in trouble. That says nothing about what is in it.
+    @Test(.shows("account.end-session")) func anOutboxThatCantBeReadStays() throws {
+        let all = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: all) }
+        for (person, outbox) in [("empty", "[]"), ("broken", "{")] {
+            try FileManager.default.createDirectory(at: all.appending(path: person), withIntermediateDirectories: true)
+            try Data(outbox.utf8).write(to: all.appending(path: "\(person)/unsent.json"))
+        }
+        // A folder in its place can't be read as a file.
+        try FileManager.default.createDirectory(at: all.appending(path: "locked/unsent.json"), withIntermediateDirectories: true)
+        for at in 0..<50 { try Data("x".utf8).write(to: all.appending(path: "locked/chat-\(at).json")) }
+        try FileManager.default.createDirectory(at: all.appending(path: "gone-before"), withIntermediateDirectories: true)
+        let saves = Saves(person: "x", in: all)
+        Saves.keepUnsent(in: all)
+        for _ in 0..<5 { saves.finish() }
+        func left(_ folder: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: all.appending(path: folder).path)) ?? []).sorted() }
+        #expect(left("locked") == ["unsent.json"] && left("broken") == ["unsent.json"] && !left("").contains("empty"))
     }
 
     @Test func leavingWorksWithoutAConnection() async {

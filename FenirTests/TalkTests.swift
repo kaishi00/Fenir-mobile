@@ -49,6 +49,13 @@ import Testing
         let unclear = Talk.messages(of: "c", in: try known([["id": "m", "did": [approval(["of": "file", "value": "a.example"])]]]))
         guard case .approval(let nobody) = unclear.last?.kind else { return #expect(Bool(false)) }
         #expect(nobody.may.isEmpty)
+        for nowhere in ["", "  "] {
+            let all = Talk.messages(of: "c", in: try known([["id": "m", "did": [approval(["of": "site", "value": nowhere])]]]))
+            guard case .approval(let asked) = all.last?.kind else { return #expect(Bool(false)) }
+            #expect(asked.may.isEmpty)
+        }
+        // Two files with one name are two cards.
+        #expect(try more("file", "a.example f1 notes.txt", "") != more("file", "a.example f2 notes.txt", ""))
         let cut = try more("file", "a.example f1 my very long notes.txt", "Kiko wants to give a.example the file “my very…”.")
         #expect(cut?.contains("a.example") == true && cut?.contains("my very long notes.txt") == true)
     }
