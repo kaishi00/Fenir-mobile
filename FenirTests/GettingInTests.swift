@@ -15,6 +15,11 @@ struct AddressTests {
         for wrong in ["", "what is it", "ftp://fenir.local", "https://ana:secret@fenir.local", "https://"] { #expect(throws: Address.Trouble.unreadable) { try Address(wrong) } }
     }
 
+    @Test func tailscaleIsNamedWhereItIsNeeded() throws {
+        for its in ["tower.tail1234.ts.net", "https://tower.tail1234.ts.net", "100.101.102.103"] { #expect(try Address(its).needsTailscale, "\(its)") }
+        for other in ["192.168.1.20", "fenir.local", "100.20.1.1", "ts.net.example.com"] { #expect(try !Address(other).needsTailscale, "\(other)") }
+    }
+
     @Test func noPasswordGoesOverTheInternetUnencrypted() throws {
         #expect(throws: Address.Trouble.unencrypted) { try Address("http://fenir.example.com") }
         #expect(throws: Address.Trouble.unencrypted) { try Address("http://8.8.8.8:8420") }

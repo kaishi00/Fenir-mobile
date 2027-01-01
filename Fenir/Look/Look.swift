@@ -22,6 +22,9 @@ enum Look {
     static let broken = color(0xFFB454, 0x8F5200)
     static let glass = color(0x141B30, 0xFFFFFF)
     static let dark = UIColor(hex: 0x080B14)
+    /// The two strokes of Fenir's logo, which are the same in the dark and in the light.
+    static let upperStroke = [0x6C69FA, 0x9982FF, 0xC3ACFF].map { Color(uiColor: UIColor(hex: UInt32($0))) }
+    static let lowerStroke = [0x4289FA, 0x55CAFF, 0x8CF0FF].map { Color(uiColor: UIColor(hex: UInt32($0))) }
 
     private static func color(_ dark: UInt32, _ light: UInt32) -> UIColor {
         let dark = UIColor(hex: dark), light = UIColor(hex: light)

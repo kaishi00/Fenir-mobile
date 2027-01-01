@@ -47,6 +47,12 @@ import XCTest
     func testSigningIn() {
         start()
         picture("31 Where it is")
+        // Nothing listens there.
+        type("127.0.0.1:9\n", in: app.textFields["gate-place"])
+        problem("No Fenir answers there")
+        picture("31b Nobody there, with the keyboard")
+        app.terminate()
+        start()
         type("http://example.com", in: app.textFields["gate-place"])
         app.buttons["gate-go"].tap()
         problem("isn’t encrypted")
