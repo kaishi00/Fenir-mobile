@@ -136,6 +136,9 @@ repository. What clients are tested against is recorded from the real server, in
 - Branch from main and open a PR. Main takes squash merges only.
 - `CI Gate` must pass. A new CI job goes in `.github/workflows/ci.yml` and in
   the gate's `needs`, which makes it required.
+- The app isn't built and tested for a PR that only changes texts like this one, the
+  license, the reviews or the other helper workflows. Main skips its own run if a PR passed
+  with exactly its files.
 - Say in the PR what you tested and what you couldn't, and on which phone. An
   emulator never counts as a real phone.
 
@@ -155,6 +158,16 @@ Two opencode reviewers review a PR, as in Fenir's repository
 one runs only when the first finds no blockers, and a PR that only touches docs
 and config gets the first alone. The workflow runs main's copy, so a change to
 it is first exercised by the review after it merges.
+
+Only what really matters holds up a merge (Eric, 2027-01-01): lost data, security,
+one person's things reaching another, something sent by accident, a crash, or a
+feature that fails in normal use. So does a broken rule from the top of this page,
+and a test that fails by chance. The reviewers mark these "blocks the merge".
+Everything smaller, rare cases included, goes into a GitHub issue that links the
+review's comment and says what is needed, and the PR merges without another
+push. An answer that settles the point needs no issue. Issues are fixed later,
+several in one PR. What a PR still needs a push for can bring its small fixes
+along.
 
 Editing a PR's description starts no review. After adding the link to Eric's
 approval of a restriction, someone who can push here runs the workflow by hand
