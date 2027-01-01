@@ -87,7 +87,8 @@ struct BotFacts: Equatable, Sendable {
     var needing: [String] {
         let chats = (conversations + conversationsBeside).filter { $0.waiting != nil }.map(\.bot.name)
         let tasks = goingOn.filter { $0.activity == .needsYou }.compactMap { task in conversations.first { $0.id == task.bot }?.bot.name }
-        return (chats + tasks).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        let plans = (schedules?.asks ?? []).compactMap { one in conversations.first { $0.bot.id == one.bot }?.bot.name }
+        return (chats + tasks + plans).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
     init(isExample: Bool = false, person: Person, conversations: [Conversation] = [], goingOn: [GoingOn] = [], comingUp: [ComingUp] = [], facts: [Bot.ID: BotFacts] = [:], microphone: (any Microphone)? = nil) {

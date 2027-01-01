@@ -90,12 +90,19 @@ struct PlanForm: View {
         return isTask ? "New scheduled task" : "New reminder"
     }
 
+    @ViewBuilder private var clock: some View {
+        DatePicker(selection: $at, displayedComponents: .date) { Text(often == nil ? .firstWhen : "First time") }.labelsHidden().fixedSize()
+        DatePicker(selection: $at, displayedComponents: .hourAndMinute) { Text(.timeOfDay) }.labelsHidden().fixedSize()
+    }
+
     @ViewBuilder private var when: some View {
         head(often == nil ? .firstWhen : "First time")
-        DatePicker(selection: $at, displayedComponents: [.date, .hourAndMinute]) { Text(often == nil ? .firstWhen : "First time") }
-            .labelsHidden()
-            .environment(\.timeZone, .gmt) // the clock is shown as it was set, wherever this phone is
-            .frame(minHeight: 48)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { clock }
+            VStack(alignment: .leading, spacing: 8) { clock }
+        }
+        .environment(\.timeZone, .gmt) // the clock is shown as it was set, wherever this phone is
+        .frame(minHeight: 48)
         Text(verbatim: plan.when(zone)).aside()
         choosing("How often", $often) { ForEach(choices, id: \.self) { one in Text(verbatim: one?.inWords ?? String(localized: .onlyOnce)).tag(one) } }
         if let ends = often?.ends { Text(verbatim: ends).aside() }

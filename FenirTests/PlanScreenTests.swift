@@ -40,7 +40,8 @@ import UIKit
         await until("it is open") { model.current == "r2" && root.presentedViewController == nil }
         await until("it is read") { feed.household.schedules?.unread == 0 }
         try await picture(window, "what came of a scheduled task")
-        #expect(root.accessibilityPerformEscape() && model.current == "c", "it is beside its bot's chat")
+        #expect(root.accessibilityPerformEscape() && model.current == nil, "it was opened over Home")
+        model.open("c")
         try await picture(window, "a reminder and a wish in a chat")
         // A card grows and shrinks with what the person does.
         model.conversations[0].plan("m1/wish", .agree(true))

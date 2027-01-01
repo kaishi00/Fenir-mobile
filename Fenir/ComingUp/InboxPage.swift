@@ -59,8 +59,9 @@ struct CameText: View {
         VStack(alignment: .leading, spacing: 3) {
             if came.isNew { Text(verbatim: came.it.title).font(.fenir(.strong, 16)).foregroundStyle(Color.ink).accessibilityLabel(Text("New: \(came.it.title)")) } else { Text(verbatim: came.it.title).font(.fenir(.medium, 16)).foregroundStyle(Color.ink) }
             let state = came.it.state
-            Group {
-                if state == nil || state == .done { Text(verbatim: TranscriptTime.of(came.at)).foregroundStyle(Color.quiet) } else { Text(verbatim: came.it.inShort).foregroundStyle(state == .failed || state == .needsYou ? Color.broken : came.it.goesOn ? .working : .quiet) }
+            VStack(alignment: .leading, spacing: 3) {
+                if state != nil, state != .done { Text(verbatim: came.it.inShort).foregroundStyle(state == .failed || state == .needsYou ? Color.broken : came.it.goesOn ? .working : .quiet) }
+                if !came.it.goesOn { Text(verbatim: TranscriptTime.of(came.at)).foregroundStyle(Color.quiet) }
             }
             .font(.fenir(.medium, 14))
             if !came.said.isEmpty { Text(verbatim: came.said).font(.fenir(.text, 15)).foregroundStyle(came.isNew ? Color.ink : .quiet).lineLimit(3) }

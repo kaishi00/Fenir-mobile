@@ -105,7 +105,11 @@ struct ComingUpPage: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: it.name).font(.fenir(.strong, 16)).foregroundStyle(Color.ink).lineLimit(3)
                     Group {
-                        if let at = it.nextDate { Text(verbatim: String(localized: "\(PlanTime.time(at, in: PlanTime.zone(it.zone))), \(PlanTime.name(it.zone))", comment: "A time, and whose time it is")) } else { Text(verbatim: it.when) }
+                        if let at = it.nextDate {
+                            let isElsewhere = PlanTime.isElsewhere(it.zone, at: at)
+                            Text(verbatim: String(localized: "\(PlanTime.time(at, in: .current)), \(PlanTime.name(isElsewhere ? TimeZone.current.identifier : it.zone))", comment: "A time, and whose time it is"))
+                            if isElsewhere { Text(verbatim: it.when) }
+                        } else { Text(verbatim: it.when) }
                         if let often = it.repeat { Text(verbatim: often.inWords) }
                         if model.conversations.count > 1, let bot = model.bot(of: it) { if it.job == nil { Text("From \(bot.name)") } else { Text("\(bot.name) does it") } }
                     }
@@ -318,7 +322,8 @@ struct SchedulePage: View {
     }
 
     @ViewBuilder private func came(_ one: Wire.Coming, _ it: Wire.Schedule) -> some View {
-        let task = one.run?.task.flatMap { schedules.isGone(run: $0) ? nil : $0 }, when = PlanTime.moment(Date(timeIntervalSince1970: Double(one.due) / 1000), in: PlanTime.zone(it.zone))
+        let task = one.run?.task.flatMap { schedules.isGone(run: $0) ? nil : $0 }, due = Date(timeIntervalSince1970: Double(one.due) / 1000)
+        let when = PlanTime.isElsewhere(it.zone, at: due) ? it.planned.when(it.zone, next: one.due) : PlanTime.moment(due, in: PlanTime.zone(it.zone))
         let row = HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: when).font(.fenir(.medium, 16)).foregroundStyle(Color.ink)

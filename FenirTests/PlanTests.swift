@@ -189,6 +189,22 @@ final class Plans: Way, @unchecked Sendable {
         #expect(plans.did == ["POST /v1/schedules/came/put-off at", "POST /v1/schedules/came/done due"])
     }
 
+    /// Days and times in an overview are those of this phone, so tomorrow there never stands above today here.
+    @Test func overviewsGoByThisPhonesClock() async throws {
+        let feed = Self.feed(Plans()), schedules = try #require(feed.household.schedules)
+        defer { feed.live.end(forget: true) }
+        await until("they are there") { schedules.all != nil && feed.household.conversations.first != nil }
+        #expect(feed.household.needing.count == 1, "a wish needs the person too")
+        var soon = try #require(schedules.all?.schedules.first { $0.id == "job" }), later = soon
+        let here = try #require(TimeZone(identifier: "America/New_York")), now = try #require(PlanTime.clock("2027-01-01T23:10")) // 6:10 PM there
+        (soon.next, soon.zone, later.id, later.zone) = (Int(now.timeIntervalSince1970 + 3300) * 1000, "UTC", "later", "America/New_York")
+        later.next = soon.next! + 3_600_000
+        #expect(ComingUp.days([soon, later], now: now, here: here).map(\.some.count) == [2])
+        let next = ComingUp.next([soon, later], now: now, here: here)
+        #expect(next.map { $0.day != nil } == [true, false] && next.first?.when == PlanTime.time(soon.nextDate!, in: here))
+        #expect(PlanTime.isElsewhere("UTC", at: now, here: here) && !PlanTime.isElsewhere("America/Toronto", at: now, here: here))
+    }
+
     @Test(.shows("remind.zone")) func oneThatCameLateSaysWhenItWasMeant() {
         var known = Known()
         func came(_ more: Int, again: Bool = false) -> String? {

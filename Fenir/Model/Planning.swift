@@ -93,6 +93,8 @@ enum PlanTime {
         if zone == "UTC" || zone == "GMT" { return zone }
         return String(localized: "\(place(zone)) time", comment: "A place, whose time is meant")
     }
+    /// A clock there shows something else then than one here.
+    static func isElsewhere(_ zone: String, at: Date, here: TimeZone = .current) -> Bool { Self.zone(zone).secondsFromGMT(for: at) != here.secondsFromGMT(for: at) }
     static func place(_ zone: String) -> String { (zone.split(separator: "/").last.map(String.init) ?? zone).replacing("_", with: " ") }
 
     static func zone(_ id: String) -> TimeZone { TimeZone(identifier: id) ?? .current }
@@ -253,13 +255,14 @@ extension Wire.Coming {
 }
 
 extension ComingUp {
-    /// The next few for Home, with the day above the first of each.
-    static func next(_ all: [Wire.Schedule], _ most: Int = 5, now: Date = .now) -> [ComingUp] {
+    /// The next few for Home, with the day above the first of each. Days and times are those of this phone, also of one that
+    /// goes by another clock, or tomorrow could stand above today.
+    static func next(_ all: [Wire.Schedule], _ most: Int = 5, now: Date = .now, here: TimeZone = .current) -> [ComingUp] {
         var before: String?
         return all.filter { $0.next != nil }.prefix(most).map { one in
-            let at = one.nextDate ?? now, zone = PlanTime.zone(one.zone), day = PlanTime.day(at, in: zone, now: now)
+            let at = one.nextDate ?? now, day = PlanTime.day(at, in: here, now: now)
             defer { before = day }
-            return ComingUp(id: one.id, day: day == before ? nil : day, when: PlanTime.time(at, in: zone), what: one.name)
+            return ComingUp(id: one.id, day: day == before ? nil : day, when: PlanTime.time(at, in: here), what: one.name)
         }
     }
     struct Day: Identifiable, Equatable {
@@ -267,11 +270,11 @@ extension ComingUp {
         var some: [Wire.Schedule]
         var id: String { name }
     }
-    /// All that have a time to come, by its day.
-    static func days(_ all: [Wire.Schedule], now: Date = .now) -> [Day] {
+    /// All that have a time to come, by its day here.
+    static func days(_ all: [Wire.Schedule], now: Date = .now, here: TimeZone = .current) -> [Day] {
         all.reduce(into: []) { days, one in
             guard let at = one.nextDate else { return }
-            let day = PlanTime.day(at, in: PlanTime.zone(one.zone), now: now)
+            let day = PlanTime.day(at, in: here, now: now)
             if let place = days.firstIndex(where: { $0.name == day }) { days[place].some.append(one) } else { days.append(Day(name: day, some: [one])) }
         }
     }

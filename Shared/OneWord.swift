@@ -23,6 +23,7 @@ extension LocalizedStringResource {
     static let browsing = LocalizedStringResource("Browsing // what a bot does now, in its browser", defaultValue: "Browsing")
     static let remembering = LocalizedStringResource("Remembering // what a bot does now, looking into its memory", defaultValue: "Remembering")
     static let working = LocalizedStringResource("Working // what a bot does now", defaultValue: "Working")
+    static let timeOfDay = LocalizedStringResource("Time // of day, when something comes", defaultValue: "Time")
     static let name = LocalizedStringResource("Name // of the person who signs in", defaultValue: "Name")
     static let password = LocalizedStringResource("Password // of the person who signs in", defaultValue: "Password")
     static let address = LocalizedStringResource("Address // of someone's Fenir", defaultValue: "Address")
