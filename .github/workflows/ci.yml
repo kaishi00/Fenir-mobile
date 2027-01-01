@@ -18,8 +18,61 @@ permissions:
   contents: read
 
 jobs:
+  # What this run can leave out. If it can't be told, everything runs.
+  before:
+    name: What has to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - uses: actions/checkout@v7
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Texts about the repository and the other workflows can't change the app, and a Mac takes 19 minutes to say so.
+      - id: app
+        if: github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          other=$(grep -vE '^[^/]+\.md$|^LICENSE$|^opencode\.json$|^\.github/(pull_request_template\.md|workflows/(ci-rerun|contributor-label|opencode-review)\.yml)$' <<<"$changed" || true)
+          if [ -n "$changed" ] && [ -z "$other" ]; then
+            echo "app=no" >> "$GITHUB_OUTPUT"
+            echo "Nothing here is part of the app, so it isn't built and tested." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Whether the PR that main got this commit from already passed with exactly the files that main has now. CI Gate leaves a note for it.
+      - id: look
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          tree=$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          # Any run can leave any note. One counts from this repository's own run of the very change that was merged.
+          head=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq "[.[] | select(.merge_commit_sha == \"$GITHUB_SHA\")][0].head.sha // \"none\"")
+          for run in $(gh api "repos/$REPO/actions/artifacts?name=tested-$tree&per_page=100" --jq ".artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == $REPO_ID and .workflow_run.head_sha == \"$head\") | .workflow_run.id"); do
+            if gh api "repos/$REPO/actions/runs/$run" --jq '[.path, .event, .conclusion] | join(" ")' | grep -qE '^\.github/workflows/ci\.yml(@\S+)? pull_request success$'; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "These files passed everything in $GITHUB_SERVER_URL/$REPO/actions/runs/$run, so nothing runs again." >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
+
   config:
     name: Workflows and config
+    needs: before
+    if: ${{ !cancelled() && !needs.before.outputs.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -41,6 +94,8 @@ jobs:
   # Unsigned, so no pull request ever needs a signing key.
   app:
     name: App
+    needs: before
+    if: ${{ !cancelled() && !needs.before.outputs.run && needs.before.outputs.app != 'no' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -107,13 +162,36 @@ jobs:
   gate:
     name: CI Gate
     if: always()
-    needs: [config, app]
+    needs: [before, config, app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed
+      - name: Every job passed, or didn't have to run
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null
+          jq -e '
+            (if (.before.outputs.run // "") != "" then "skipped" else "success" end) as $rest
+            | (if .before.outputs.app == "no" then "skipped" else $rest end) as $app
+            | .before.result == "success" and .app.result == $app
+              and (del(.before, .app) | all(.[]; .result == $rest))' <<<"$RESULTS" >/dev/null
+      # For main, which may get exactly these files. Without the note main runs everything, so nothing here makes a PR wait.
+      - name: Note which files passed
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          tree=$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          echo "$tree" > tested
+          echo "TREE=$tree" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        if: env.TREE != ''
+        continue-on-error: true
+        with:
+          name: tested-${{ env.TREE }}
+          path: tested
+          retention-days: 7
+          overwrite: true

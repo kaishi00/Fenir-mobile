@@ -780,14 +780,21 @@ jobs:
             style preferences and code the PR doesn't touch; a problem a changed
             line already had before this PR is at most minor, marked pre-existing.
 
-            Severity:
-            - critical: a crash, data loss, a security hole, or code that won't compile
-            - major: wrong behavior a user or an agent will hit in ordinary use, or
-              a break of a rule the focus areas call major
-            - minor: an edge case (an unusual input to a heuristic, such as a rare
-              phrasing or file path, is one), a missing test, or a maintenance
-              problem worth fixing
-            - nit: optional polish
+            Severity. Only critical and major block the merge. The author puts a
+            minor one in an issue, to be fixed later with others, and merges
+            without another push. So don't raise a severity to get something
+            fixed now, and don't lower one that is real:
+            - critical: a crash, data loss, a security hole, one person's data
+              reaching another, or code that won't compile. However rare.
+            - major: a feature that fails in normal use, a test that fails by
+              chance, or a break of a rule under "Rules every change keeps" in
+              CONTRIBUTING.md or of one that the focus areas call major
+            - minor: everything else worth fixing: an edge case (an unusual input
+              to a heuristic, such as a rare phrasing or file path, is one), rare
+              timing that loses nothing, a missing test the focus areas don't
+              call major, or a maintenance problem. Write it so that it can be
+              fixed from the issue alone.
+            - nit: optional polish, which needs no issue
             List at most the three most important minor findings and three nits;
             leave the rest out.
 
@@ -797,8 +804,10 @@ jobs:
             (1-2 sentences on what this PR does)
 
             ## Findings
-            For each issue found, write:
-            ### [severity: critical/major/minor/nit] Title
+            First those that block the merge, then the others. For each, write:
+            ### [blocks the merge: critical/major] Title,
+            ### [can wait for an issue: minor] Title, or
+            ### [optional: nit] Title
             **File:** path:line
             **Issue:** What goes wrong, and when
             **Suggestion:** How to fix it
