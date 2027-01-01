@@ -19,7 +19,7 @@ struct DrawingTests {
 
     @Test func whatItDoesNotKnowIsNotDrawnWrongly() {
         #expect(one("<path d=\"M0 0h9\"/>") != nil)
-        for parts in ["<text>Hi</text>", "<path d=\"M0 0t4 4\"/>", "<path d=\"M0 0h\"/>", "<circle r=\"4\" fill=\"red\"/>", "<path d=\"M0 0h9\"/><g>"] { #expect(one(parts) == nil, "\(parts)") }
+        for parts in ["<text>Hi</text>", "<path d=\"M0 0t4 4\"/>", "<path d=\"M0 0h\"/>", "<path d=\"M0 0h9Z1\"/>", "<circle r=\"4\" fill=\"red\"/>", "<path d=\"M0 0h9\"/><g>"] { #expect(one(parts) == nil, "\(parts)") }
     }
 
     @Test func numbersMayTouch() {

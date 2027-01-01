@@ -177,7 +177,7 @@ private struct PathReader {
         while true {
             skip()
             guard at < text.count else { return all }
-            if text[at].isLetter { command = text[at]; at += 1 } else if command == "M" { command = "L" } else if command == "m" { command = "l" } else if command == "z" || command == " " { return nil }
+            if text[at].isLetter { command = text[at]; at += 1 } else if command == "M" { command = "L" } else if command == "m" { command = "l" } else if command.lowercased() == "z" || command == " " { return nil }
             let isRelative = command.isLowercase, from = now
             func point(_ x: Double, _ y: Double) -> CGPoint { isRelative ? CGPoint(x: from.x + x, y: from.y + y) : CGPoint(x: x, y: y) }
             var nextPull: CGPoint?
