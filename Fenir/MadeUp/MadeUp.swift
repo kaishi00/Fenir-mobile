@@ -14,10 +14,11 @@ import UIKit
         let pumps = [["Pump", "Heat per kWh", "Noise", "Price"], ["Fjell 8", "3.4", "44 dB", "€11,200"], ["Calora S", "3.1", "52 dB", "€8,900"], ["Nordic A7", "2.9", "49 dB", "€9,800"]]
 
         return Household(
+            isExample: true,
             person: Person(name: "Ana", role: "Household owner"),
             conversations: [
-                Conversation(bot: nova, messages: numbered(longTalk(before: ago(900)) + [
-                    (ago(29), .mine("The app loses its connection when I leave the house. Can you look at it?", spokenSeconds: nil)),
+                talk(nova, messages: numbered(longTalk(before: ago(900)) + [
+                    (ago(29), .mine(Mine("The app loses its connection when I leave the house. Can you look at it?"))),
                     (ago(5), .answer(Answer(text: "It keeps using the old connection after the Wi-Fi drops. I’ve fixed that and added two tests, and all 32 pass."))),
                     (ago(5), push),
                 ]), work: "Making photos smaller", source: answers([
@@ -25,8 +26,8 @@ import UIKit
                     "Yes. I’ll do that right after the photos.",
                     "Friday at nine is free. I’ll move it there and write to Noor. If they can’t make it then, there’s another place at half past ten, and I’d take that one before I ask you again.",
                 ])),
-                Conversation(bot: scout, messages: numbered([
-                    (ago(60), .mine("Which heat pump fits our house?", spokenSeconds: nil)),
+                talk(scout, messages: numbered([
+                    (ago(60), .mine(Mine("Which heat pump fits our house?"))),
                     (ago(43), .answer(Answer(text: "The Fjell 8 is ahead. It does best with radiators, and it’s the quietest.", table: pumps))),
                     (ago(43), quiet),
                 ]), work: "Reading noise tests", source: answers([
@@ -34,15 +35,15 @@ import UIKit
                     "I found two more tests that say the same. I’ve added them to the comparison.",
                     "The Calora S is 2,300 less, but you’d hear it with the window open.",
                 ])),
-                Conversation(bot: atlas, messages: numbered([
+                talk(atlas, messages: numbered([
                     (ago(131), .answer(Answer(text: "Good morning. The boiler lost half a bar overnight. Look under the radiator valves first, that’s the easiest check.", gauge: Gauge(value: 0.8, normal: 1...2, scale: 0...2.8, unit: "bar, normal is 1 to 2")))),
                 ]), hasNews: true, source: answers([
                     "Thanks. I’ll ask again tonight at nine, and then we’ll see whether it still drops.",
                     "The filter was last changed on October 4. It’s due in about two weeks.",
                     "That’s probably it. Put a towel there, and I’ll find you a plumber for tomorrow.",
                 ])),
-                Conversation(bot: mira, messages: numbered([
-                    (ago(996), .mine("Make the letter to the landlord shorter.", spokenSeconds: nil)),
+                talk(mira, messages: numbered([
+                    (ago(996), .mine(Mine("Make the letter to the landlord shorter."))),
                     (ago(995), .answer(Answer(text: "Dear Mr. Peeters, the heating in the hallway has been out since Monday. Could someone come by this week? Mornings suit us best. Kind regards, Ana"))),
                 ]), source: answers([
                     "Here’s a warmer version of the last line: “Thank you for taking care of it so quickly.”",
@@ -71,13 +72,20 @@ import UIKit
         )
     }
 
+    /// A conversation with a bot that isn't there.
+    static func talk(_ bot: Bot, messages: [Message], hasNews: Bool = false, work: String? = nil, source: any Answering) -> Conversation {
+        let conversation = Conversation(id: bot.id, bot: bot)
+        conversation.talk = Simulation(conversation, messages: messages, hasNews: hasNews, work: work, source: source)
+        return conversation
+    }
+
     private static func bot(_ name: String, _ role: String, _ drawing: String) -> Bot {
         let face = Bot.Face.drawn(Drawing.named(drawing)!)
         return Bot(id: name, name: name, role: role, face: face, color: face.color)
     }
 
     private static func numbered(_ list: [(Date, Message.Kind)]) -> [Message] {
-        list.enumerated().map { Message(id: $0.offset + 1, at: $0.element.0, kind: $0.element.1) }
+        list.enumerated().map { Message(id: String($0.offset + 1), at: $0.element.0, kind: $0.element.1) }
     }
 
     /// Four hundred messages over six weeks, to scroll through.
@@ -97,7 +105,7 @@ import UIKit
             let (said, answered) = talk[i % talk.count]
             // Two at a time, then hours apart.
             let at = end.addingTimeInterval(-Double((199 - i) / 2) * 36_000 - Double((199 - i) % 2) * 240)
-            list.append((at, .mine(said, spokenSeconds: i % 7 == 3 ? 4 : nil)))
+            list.append((at, .mine(Mine(said, spokenSeconds: i % 7 == 3 ? 4 : nil))))
             list.append((at.addingTimeInterval(40), .answer(Answer(text: answered))))
         }
         return list

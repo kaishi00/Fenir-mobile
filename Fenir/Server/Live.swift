@@ -333,6 +333,7 @@ import Foundation
                 known.listed = true
             }
             self.loadTries = 0
+            self.dropPictures()
             for chat in self.onScreen { self.loadMessages(chat) }
         }
     }
@@ -397,6 +398,18 @@ import Foundation
             $0.older[chat] = nil
         }
     }
+
+    /// A bot's own picture, standing still. One ID is always the same picture, so the saved one counts.
+    func picture(_ id: String, of bot: String) async -> Data? {
+        if let saved = await saves.picture(id) { return saved }
+        func part(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
+        guard let heard = try? await asker.way.ask("GET", "/v1/bots/\(part(bot))/picture/\(part(id))", headers: asker.headers, body: nil, within: 60), heard.status == 200, !over else { return nil }
+        saves.write(picture: id, heard.body)
+        return heard.body
+    }
+
+    /// Pictures of bots that are gone, or have another one now.
+    private func dropPictures() { saves.keepPictures(Set(known.state.bots.values.compactMap(\.picture?.id))) }
 
     // MARK: Sending
 

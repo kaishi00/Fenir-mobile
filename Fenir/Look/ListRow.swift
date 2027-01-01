@@ -7,36 +7,40 @@ struct ListRow<Picture: View>: View {
     var value: Text?
     /// A thin line above it, where it goes on from another row.
     var line = false
-    let press: () -> Void
+    /// Nil if nothing is behind it.
+    let press: (() -> Void)?
     @ViewBuilder var picture: () -> Picture
 
     var body: some View {
-        Button(action: press) {
-            HStack(spacing: 14) {
-                Image(systemName: sign).font(.system(size: 17)).foregroundStyle(Color.quiet).frame(width: 22)
-                Text(title).font(.fenir(.text, 17)).foregroundStyle(Color.ink)
-                    .multilineTextAlignment(.leading)
-                // Not a wide frame around the title: that would take half the row from the value.
-                Spacer(minLength: 0)
-                HStack(spacing: 10) {
-                    picture()
-                    if let value { value.font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
-                }
-                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
-            }
-            .padding(.vertical, 6)
-            .frame(minHeight: 48)
-            .contentShape(.rect)
+        Group {
+            if let press { Button(action: press) { row }.buttonStyle(Press()) } else { row.accessibilityElement(children: .combine) }
         }
-        .buttonStyle(Press())
         .overlay(alignment: .top) {
             if line { Rectangle().fill(Color.edge.opacity(0.34)).frame(height: 1).padding(.leading, 36) }
         }
     }
+
+    private var row: some View {
+        HStack(spacing: 14) {
+            Image(systemName: sign).font(.system(size: 17)).foregroundStyle(Color.quiet).frame(width: 22)
+            Text(title).font(.fenir(.text, 17)).foregroundStyle(Color.ink)
+                .multilineTextAlignment(.leading)
+            // Not a wide frame around the title: that would take half the row from the value.
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                picture()
+                if let value { value.font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
+            }
+            if press != nil { Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet) }
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 48)
+        .contentShape(.rect)
+    }
 }
 
 extension ListRow where Picture == EmptyView {
-    init(title: LocalizedStringResource, sign: String, value: Text? = nil, line: Bool = false, press: @escaping () -> Void) {
+    init(title: LocalizedStringResource, sign: String, value: Text? = nil, line: Bool = false, press: (() -> Void)? = nil) {
         self.init(title: title, sign: sign, value: value, line: line, press: press) { EmptyView() }
     }
 }

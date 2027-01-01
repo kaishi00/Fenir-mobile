@@ -11,6 +11,8 @@ struct Bot: Identifiable, Equatable, Sendable {
 
     enum Face: Equatable, Sendable {
         case drawn(Drawing)
+        /// The first letter of its name, in front of a deep shade of its color.
+        case letter(String, BotColor)
         /// The person's own.
         case picture(UIImage)
 
@@ -18,6 +20,7 @@ struct Bot: Identifiable, Equatable, Sendable {
         var color: BotColor {
             switch self {
             case .drawn(let drawing): drawing.color
+            case .letter(_, let color): color
             case .picture(let picture): picture.strongestColor ?? .gray
             }
         }
@@ -26,50 +29,105 @@ struct Bot: Identifiable, Equatable, Sendable {
 
 struct Message: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case mine(String, spokenSeconds: Int?)
+        case mine(Mine)
         case answer(Answer)
         case approval(Approval)
         case question(Question)
-        case decided(Decision)
+        case decided(Decided)
+        case note(Note)
     }
 
-    let id: Int
+    let id: String
     var at: Date
     var kind: Kind
 }
 
-/// What the person said to something that waited.
+/// What the person said.
+struct Mine: Equatable, Sendable {
+    /// Nothing is said of one that arrived, or is about to.
+    enum State: Equatable, Sendable {
+        case sent
+        /// Not tried yet, since there is no connection.
+        case waits
+        /// It may have arrived. It goes out again until the server says so, and is never there twice.
+        case unsure
+        /// The server has it. The bot reads it when it gets there, or when the person says so.
+        case queued
+        case refused(String)
+    }
+    var text: String
+    var spokenSeconds: Int?
+    var files: [String] = []
+    var state = State.sent
+
+    init(_ text: String, spokenSeconds: Int? = nil, files: [String] = [], state: State = .sent) {
+        self.text = text
+        self.spokenSeconds = spokenSeconds
+        self.files = files
+        self.state = state
+    }
+}
+
+/// What Fenir itself says in a chat, such as a reminder or what came of a task.
+struct Note: Equatable, Sendable {
+    var title: String
+    var about: String?
+    var text: String
+}
+
+/// What the person says to something that waits.
 enum Decision: Equatable, Sendable {
-    case once, declined
+    case once, chat, always, happened, again, declined
     /// One of a question's own choices, in the bot's words.
     case choice(String)
 
-    var allows: Bool { self != .declined }
-    /// As it is shown. What is done about it never depends on this.
-    var words: String {
-        switch self {
-        case .once: String(localized: "Run once")
-        case .declined: String(localized: "Don’t run")
-        case .choice(let choice): choice
-        }
-    }
-    fileprivate var said: String {
+    /// As the server knows it. Nothing that is shown is ever sent.
+    var name: String {
         switch self {
         case .once: "once"
+        case .chat: "chat"
+        case .always: "always"
+        case .happened: "happened"
+        case .again: "again"
         case .declined: "declined"
         case .choice(let choice): choice
         }
     }
+    init?(name: String) {
+        guard let it = [Decision.once, .chat, .always, .happened, .again, .declined].first(where: { $0.name == name }) else { return nil }
+        self = it
+    }
+}
+
+/// What was decided, as one line. `allowed` is for its sign.
+struct Decided: Equatable, Sendable {
+    var title: String
+    var words: String
+    var allowed: Bool
 }
 
 struct Answer: Equatable, Sendable {
     enum State: Equatable, Sendable { case thinking, writing, done }
+    /// Why one is over that isn't simply done.
+    struct End: Equatable, Sendable {
+        var title: String
+        var why: String?
+        /// The person can have it asked again.
+        var canAskAgain = false
+    }
     var text: String
     var state = State.done
+    var end: End?
+    /// The names of those that it made.
+    var files: [String] = []
+    /// Why it doesn't go on right now, though it will.
+    var waitsFor: String?
     var table: [[String]]?
     var gauge: Gauge?
     /// What the bot did before it wrote, in the order in which it happened.
     var steps: [Step] = []
+    /// The last of the steps is over too.
+    var isBetweenSteps = false
     var workedSeconds: Int?
 
     /// "Searched twice, read 2 pages, 6 s". Nil when it only thought.
@@ -88,7 +146,7 @@ struct Answer: Equatable, Sendable {
 /// One thing a bot does while it works on an answer.
 struct Step: Equatable, Sendable {
     enum Kind: CaseIterable, Sendable {
-        case search, read, run
+        case search, read, run, browse, recall, other
 
         /// The same in one word, for places without room.
         var doing: String {
@@ -96,6 +154,9 @@ struct Step: Equatable, Sendable {
             case .search: String(localized: .searching)
             case .read: String(localized: .reading)
             case .run: String(localized: .running)
+            case .browse: String(localized: .browsing)
+            case .recall: String(localized: .remembering)
+            case .other: String(localized: .working)
             }
         }
 
@@ -105,6 +166,9 @@ struct Step: Equatable, Sendable {
             case .search: count == 2 ? String(localized: "searched twice") : String(localized: "searched \(count) times")
             case .read: String(localized: "read \(count) pages")
             case .run: String(localized: "ran \(count) commands")
+            case .browse: String(localized: "used its browser")
+            case .recall: String(localized: "looked into its memory")
+            case .other: String(localized: "used \(count) other tools")
             }
         }
     }
@@ -116,11 +180,6 @@ struct Step: Equatable, Sendable {
     var detail: String
 }
 
-enum AnswerPart: Equatable, Sendable {
-    case step(Step)
-    case word(String)
-}
-
 struct Gauge: Equatable, Sendable {
     var value: Double
     var normal: ClosedRange<Double>
@@ -128,10 +187,61 @@ struct Gauge: Equatable, Sendable {
     var unit: String
 }
 
+/// A bot asks before it does something.
 struct Approval: Equatable, Sendable {
+    /// What it is about changes the words on its buttons.
+    enum Of: Equatable, Sendable { case command, site, doubt, resume, file }
     var title: String
     var about: String
-    var command: String
+    var command: String?
+    var of = Of.command
+    /// The kinds of yes there are, the usual one first.
+    var may: [Decision] = [.once]
+    /// What else there is to know before one says yes.
+    var more: String?
+    /// The answer is on its way.
+    var isSaying = false
+    /// Why the answer didn't count, if it didn't.
+    var problem: String?
+
+    func says(_ decision: Decision) -> String {
+        switch decision {
+        case .once: of == .resume ? String(localized: "Go on") : String(localized: "Run once")
+        case .chat: of == .file ? String(localized: "Give it the file") : String(localized: "For this chat")
+        case .always: of == .command ? String(localized: "Always run exactly this") : String(localized: "Always allow this")
+        case .happened: String(localized: "It worked")
+        case .again: String(localized: "Run it again")
+        case .declined:
+            switch of {
+            case .resume: String(localized: "Leave it stopped")
+            case .doubt: String(localized: "Leave it")
+            case .file: String(localized: "Don’t give it")
+            case .command, .site: String(localized: "Don’t run")
+            }
+        case .choice(let choice): choice
+        }
+    }
+
+    /// `answer`: nil when nobody gave one in time.
+    func said(_ answer: Decision?) -> String {
+        switch (answer, of) {
+        case (.once, .resume): String(localized: "You let it go on.")
+        case (.once, _): String(localized: "You allowed it once.")
+        case (.chat, _): String(localized: "You allowed it for this chat.")
+        case (.always, _): String(localized: "You allowed it for good.")
+        case (.happened, _): String(localized: "You said that it worked.")
+        case (.again, _): String(localized: "You had it run again.")
+        case (.declined, .resume): String(localized: "You left it stopped.")
+        case (.declined, .doubt): String(localized: "You left it at that.")
+        case (.declined, .file): String(localized: "You said no, so the site didn’t get it.")
+        case (.declined, _): String(localized: "You said no, so it didn’t run.")
+        case (.choice(let choice), _): String(localized: "You said: \(choice)")
+        case (nil, .resume): String(localized: "Nobody said yes, so it stayed stopped.")
+        case (nil, .doubt): String(localized: "Nobody said, so it didn’t run again.")
+        case (nil, .file): String(localized: "Nobody allowed it, so the site didn’t get it.")
+        case (nil, _): String(localized: "Nobody allowed it, so it didn’t run.")
+        }
+    }
 }
 
 struct Question: Equatable, Sendable {
@@ -145,134 +255,119 @@ enum Activity: Equatable, Sendable {
     case rests, thinks, writes, works(String), needsYou, hasNews
 }
 
-/// Where answers come from. Made up for now, a server later.
-@MainActor protocol Answering {
-    /// What a bot does and then the words of its answer, as they come. Until the first part it is thinking.
-    func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart>
+/// Carries out what the person does in a conversation, and keeps the conversation at what came of it. A server, or the example.
+@MainActor protocol Talking: AnyObject {
+    func send(_ text: String, spokenSeconds: Int?)
+    func stop()
+    func decide(_ message: String, _ decision: Decision)
+    /// One of the person's own that was refused.
+    func tryAgain(_ message: String)
+    /// Takes one back that surely didn't arrive, and gives its words.
+    func takeBack(_ message: String) -> String?
+    /// Has an answer that broke off asked for again.
+    func askAgain(_ message: String)
+    func loadOlder()
+    /// Whether the person is looking at the conversation.
+    func looked(_ isOpen: Bool)
 }
 
 /// One conversation. The transcript on screen follows `changed`, so that a word that arrives redraws only
 /// its own answer. Everything else on screen reads the few observed values, which rarely change.
 @MainActor @Observable final class Conversation: Identifiable {
     enum Change: Equatable {
-        case began(answer: Int, mine: Int?) // an answer starts, usually after what the person said
-        case worked(Int)
-        case wrote(Int)
-        case finished(Int)
+        /// New ones at the end. `mine`: the one the person has just sent from this phone.
+        case came([String], mine: String?)
+        case worked(String)
+        case wrote(String)
+        case finished(String)
+        /// Older ones, before all that were there.
+        case older
         case replaced
     }
 
     nonisolated let id: String
-    let bot: Bot
+    private(set) var bot: Bot
     private(set) var activity: Activity = .rests
     /// The approval or question that waits for the person.
     private(set) var waiting: Message?
-    private(set) var hasNews: Bool
     private(set) var isAnswering = false
+    /// There has been no connection for long enough to say so.
+    private(set) var isOffline = false
+    /// Its messages are on their way for the first time.
+    private(set) var isLoading = false
 
-    @ObservationIgnored private(set) var messages: [Message]
+    @ObservationIgnored private(set) var messages: [Message] = []
+    @ObservationIgnored private(set) var hasOlder = false
     @ObservationIgnored var changed: ((Change) -> Void)?
     /// Whether the person is looking at it now.
-    @ObservationIgnored var isOpen = false { didSet { if isOpen { hasNews = false; settle() } } }
-    @ObservationIgnored private let source: any Answering
-    @ObservationIgnored private let work: String?
-    @ObservationIgnored private var running: (answer: Int, task: Task<Void, Never>)?
-    @ObservationIgnored private var lastID: Int
+    @ObservationIgnored var isOpen = false { didSet { if isOpen != oldValue { talk?.looked(isOpen) } } }
+    /// Keeps itself to this conversation, which mustn't be kept by it.
+    @ObservationIgnored var talk: (any Talking)?
 
-    init(bot: Bot, messages: [Message], hasNews: Bool = false, work: String? = nil, source: any Answering) {
-        id = bot.id
+    /// `id`: of the chat it is. The example's are called as their bots.
+    init(id: String, bot: Bot) {
+        self.id = id
         self.bot = bot
-        self.messages = messages
-        self.hasNews = hasNews
-        self.work = work
-        self.source = source
-        lastID = messages.map(\.id).max() ?? 0
-        settle()
     }
 
-    func send(_ text: String, spokenSeconds: Int? = nil) {
-        stop()
-        let mine = add(.mine(text, spokenSeconds: spokenSeconds))
-        begin(after: mine, said: text, spoken: spokenSeconds != nil)
+    func send(_ text: String, spokenSeconds: Int? = nil) { talk?.send(text, spokenSeconds: spokenSeconds) }
+    func stop() { talk?.stop() }
+    func decide(_ message: String, _ decision: Decision) { if waiting(message) != nil { talk?.decide(message, decision) } }
+    func tryAgain(_ message: String) { talk?.tryAgain(message) }
+    func takeBack(_ message: String) -> String? { talk?.takeBack(message) }
+    func askAgain(_ message: String) { talk?.askAgain(message) }
+    func loadOlder() { if hasOlder { talk?.loadOlder() } }
+
+    private func waiting(_ id: String) -> Message? { messages.last { $0.id == id && $0.waitsForPerson } }
+
+    /// How it is now. Only what differs is drawn again.
+    func show(bot: Bot, activity: Activity, hasOlder: Bool = false, isLoading: Bool = false, isOffline: Bool = false) {
+        let isOther = self.bot != bot
+        if isOther { self.bot = bot }
+        if self.activity != activity { self.activity = activity }
+        if self.isLoading != isLoading { self.isLoading = isLoading }
+        if self.isOffline != isOffline { self.isOffline = isOffline }
+        self.hasOlder = hasOlder
+        if isOther { changed?(.replaced) }
     }
 
-    /// The person decided about something that waited.
-    func decide(_ message: Int, _ decision: Decision) {
-        guard let at = messages.firstIndex(where: { $0.id == message }), waiting?.id == message else { return }
-        messages[at].kind = .decided(decision)
-        settle()
-        changed?(.replaced)
-        if decision.allows { begin(after: nil, said: decision.said, spoken: false) }
+    /// `mine`: the one the person has just sent here.
+    func show(_ new: [Message], mine: String? = nil) {
+        let old = messages
+        messages = new
+        let wait = new.last(where: \.waitsForPerson)
+        if waiting != wait { waiting = wait }
+        let answers = new.contains { if case .answer(let answer) = $0.kind { answer.state != .done } else { false } }
+        if isAnswering != answers { isAnswering = answers }
+        for change in Self.changes(from: old, to: new, mine: mine) { changed?(change) }
     }
 
-    func stop() {
-        guard let running else { return }
-        running.task.cancel()
-        self.running = nil
-        update(running.answer) { if $0.text.isEmpty { $0.text = $0.steps.isEmpty ? String(localized: "You stopped this before it began.") : String(localized: "You stopped this.") } }
-        finish(running.answer)
-    }
-
-    private func add(_ kind: Message.Kind) -> Int {
-        lastID += 1
-        messages.append(Message(id: lastID, at: .now, kind: kind))
-        return lastID
-    }
-
-    private func begin(after mine: Int?, said: String, spoken: Bool) {
-        let answer = add(.answer(Answer(text: "", state: .thinking)))
-        activity = .thinks
-        isAnswering = true
-        changed?(.began(answer: answer, mine: mine))
-        let began = Date.now
-        let parts = source.answer(to: said, spoken: spoken, in: id)
-        running = (answer, Task { [weak self] in
-            for await part in parts {
-                guard let self, !Task.isCancelled, self.running?.answer == answer else { return }
-                switch part {
-                case .step(let step):
-                    self.activity = .works(step.kind.doing)
-                    self.update(answer) { $0.steps.append(step) }
-                    self.changed?(.worked(answer))
-                case .word(let word):
-                    if self.activity != .writes { self.activity = .writes }
-                    self.update(answer) {
-                        if $0.state == .thinking, !$0.steps.isEmpty { $0.workedSeconds = max(1, Int(Date.now.timeIntervalSince(began))) }
-                        $0.text += $0.text.isEmpty ? word : " " + word
-                        $0.state = .writing
-                    }
-                    self.changed?(.wrote(answer))
-                }
+    static func changes(from old: [Message], to new: [Message], mine: String? = nil) -> [Change] {
+        // Nearly always the same messages, with one of the last ones changed or some more at the end.
+        if new.count >= old.count, zip(old, new).allSatisfy({ $0.id == $1.id }) {
+            var all: [Change] = []
+            for (was, now) in zip(old, new) where was.kind != now.kind {
+                guard case .answer(let before) = was.kind, case .answer(let after) = now.kind, before.state != .done else { return [.replaced] }
+                // What it wrote can also be taken back, such as when it begins again.
+                guard after.text.hasPrefix(before.text), before.files == after.files || after.state == .done else { return [.replaced] }
+                if after.state == .done {
+                    all.append(.finished(now.id))
+                } else if before.text != after.text { all.append(.wrote(now.id)) } else { all.append(.worked(now.id)) }
             }
-            guard let self, !Task.isCancelled, self.running?.answer == answer else { return }
-            self.running = nil
-            self.finish(answer)
-        })
-    }
-
-    private func update(_ answer: Int, _ change: (inout Answer) -> Void) {
-        // It is nearly always the last one.
-        guard let at = messages.lastIndex(where: { $0.id == answer }), case .answer(var value) = messages[at].kind else { return }
-        change(&value)
-        messages[at].kind = .answer(value)
-    }
-
-    private func finish(_ answer: Int) {
-        update(answer) { $0.state = .done }
-        isAnswering = false
-        if !isOpen { hasNews = true }
-        settle()
-        changed?(.finished(answer))
-    }
-
-    private func settle() {
-        waiting = messages.last { message in
-            switch message.kind {
-            case .approval, .question: true
-            default: false
-            }
+            let more = new[old.count...].map(\.id)
+            if !more.isEmpty { all.append(old.isEmpty && mine == nil ? .replaced : .came(more, mine: mine)) }
+            return all
         }
-        if running != nil { return }
-        activity = waiting != nil ? .needsYou : hasNews ? .hasNews : work.map(Activity.works) ?? .rests
+        if !old.isEmpty, new.count > old.count, zip(old.reversed(), new.reversed()).allSatisfy({ $0.id == $1.id && $0.kind == $1.kind }) { return [.older] }
+        return [.replaced]
+    }
+}
+
+extension Message {
+    var waitsForPerson: Bool {
+        switch kind {
+        case .approval, .question: true
+        default: false
+        }
     }
 }

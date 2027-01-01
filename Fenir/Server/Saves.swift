@@ -148,6 +148,24 @@ final class Saves: Sendable {
         }
     }
 
+    func picture(_ id: String) async -> Data? {
+        await withCheckedContinuation { done in line.async { done.resume(returning: try? Data(contentsOf: self.file("picture-\(Self.name(id))"))) } }
+    }
+    func write(picture id: String, _ data: Data) {
+        line.async {
+            try? self.makeFolder()
+            try? self.put(data, as: "picture-\(Self.name(id))")
+        }
+    }
+    func keepPictures(_ ids: Set<String>) {
+        let names = Set(ids.map { "picture-\(Self.name($0))" })
+        line.async {
+            for file in (try? FileManager.default.contentsOfDirectory(at: self.folder, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent.hasPrefix("picture-") && !names.contains(file.lastPathComponent) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     /// Nothing of this person stays. What was asked for before is done by then, so none of it comes back.
     func clear() { line.sync { try? FileManager.default.removeItem(at: folder) } }
 
@@ -161,14 +179,15 @@ final class Saves: Sendable {
         }
     }
 
-    private func file(_ name: String) -> URL { folder.appending(path: "\(name).json") }
+    private func file(_ name: String) -> URL { folder.appending(path: name.hasPrefix("picture-") ? name : "\(name).json") }
     private func get<T: Decodable>(_ name: String) -> T? { (try? Data(contentsOf: file(name))).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
-    private func put(_ value: some Encodable, _ name: String) throws {
+    private func put(_ value: some Encodable, _ name: String) throws { try put(JSONEncoder().encode(value), as: name) }
+    private func put(_ data: Data, as name: String) throws {
         var how: Data.WritingOptions = .atomic
         #if os(iOS)
         how.insert(.completeFileProtectionUntilFirstUserAuthentication) // the app can be started in the background while the phone is locked
         #endif
-        try JSONEncoder().encode(value).write(to: file(name), options: how)
+        try data.write(to: file(name), options: how)
     }
     private func makeFolder() throws {
         if FileManager.default.fileExists(atPath: folder.path) { return }

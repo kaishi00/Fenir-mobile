@@ -7,6 +7,7 @@ import XCTest
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        app.launchArguments = ["-example"]
         app.launch()
     }
 
@@ -250,7 +251,7 @@ import XCTest
 
     private func restart(_ arguments: [String]) {
         app.terminate()
-        app.launchArguments = arguments
+        app.launchArguments = ["-example"] + arguments
         app.launch()
     }
 
@@ -260,7 +261,7 @@ import XCTest
 
     func testLightAndLarge() {
         app.terminate()
-        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launchArguments = ["-example", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         XCUIDevice.shared.appearance = .light
         app.launch()
         XCTAssert(face("Scout").waitForExistence(timeout: 20))

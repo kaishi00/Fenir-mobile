@@ -79,7 +79,7 @@ struct DictationPanel: View {
     }
 
     private func startOfFace(panel: CGSize) -> CGPoint {
-        let at = model.conversations.firstIndex { $0.id == bot.id } ?? 0
+        let at = model.conversations.firstIndex { $0.bot.id == bot.id } ?? 0
         let places = Dock.Places(width: panel.width, height: model.dockHeight, count: model.conversations.count + (model.choosing ? 1 : 0))
         let inBar = model.current == nil || model.choosing ? places.slot(at + (model.choosing ? 1 : 0)) : places.inBox
         return CGPoint(x: inBar.x, y: panel.height - model.dockHeight + inBar.y)

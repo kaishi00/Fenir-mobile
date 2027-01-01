@@ -5,15 +5,60 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {}
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private let session = Session()
+    /// Someone looks around in the example.
+    private var isInExample = false
 
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        // Everything shown is made up until the app talks to a server. This is the only line that knows.
-        let model = AppModel(household: MadeUp.household(now: .now))
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = RootController(model: model)
-        window.makeKeyAndVisible()
         self.window = window
+        // The tests of how it feels use the example, as it is.
+        if CommandLine.arguments.contains("-example") {
+            window.rootViewController = RootController(model: AppModel(household: MadeUp.household(now: .now)))
+        } else {
+            session.changed = { [weak self] in
+                self?.isInExample = false
+                self?.show()
+            }
+            session.open()
+            show()
+        }
+        window.makeKeyAndVisible()
         if AwayTrial.isUsed { Task { await AwayTrial.shared.opened() } }
     }
+
+    private func show() {
+        guard let window else { return }
+        let page: UIViewController
+        if let feed = session.feed {
+            page = RootController(model: AppModel(household: feed.household))
+        } else if isInExample {
+            let household = MadeUp.household(now: .now)
+            household.signOut = { [weak self] in
+                self?.isInExample = false
+                self?.show()
+            }
+            page = RootController(model: AppModel(household: household))
+        } else {
+            let saved = UserDefaults.standard, place = "where" // the address says nothing of who was here
+            page = GateController(gate: Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
+                self?.isInExample = true
+                self?.show()
+            }, done: { [session] in try session.signedIn($0, server: $1, secret: $2) }))
+        }
+        window.rootViewController?.presentedViewController?.dismiss(animated: false)
+        window.rootViewController = page
+        if window.isKeyWindow, !Motion.isCalm { UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction]) {} }
+    }
+
+    func sceneWillEnterForeground(_: UIScene) {
+        session.feed?.live.nudge()
+    }
+
+    func sceneDidBecomeActive(_: UIScene) { session.feed?.isInFront = true }
+    func sceneWillResignActive(_: UIScene) { session.feed?.isInFront = false }
+
+    /// iOS can end the app there without a word.
+    func sceneDidEnterBackground(_: UIScene) { session.feed?.live.saveAndWait() }
 }

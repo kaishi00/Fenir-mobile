@@ -155,6 +155,7 @@ final class RootController: UIViewController {
     private func chat(_ conversation: Conversation) -> ChatController {
         if let chat = chats[conversation.id] { return chat }
         let chat = ChatController(conversation: conversation) { [weak self] in self?.model.open(nil) }
+        chat.edit = { [weak self] in self?.model.edit($0, in: conversation.id) }
         chat.openBot = { [weak self] in self?.openPage(of: conversation) }
         chats[conversation.id] = chat
         chat.view.isHidden = true
@@ -173,13 +174,14 @@ final class RootController: UIViewController {
 
     /// What belongs to a bot comes up from below, as the system's own sheet, so it follows the finger down again.
     private func openPage(of conversation: Conversation) {
-        guard presentedViewController == nil, movement == nil, pull == nil, model.dictation?.phase != .held, let facts = model.household.facts[conversation.id] else { return }
+        guard presentedViewController == nil, movement == nil, pull == nil, model.dictation?.phase != .held else { return }
+        let facts = model.household.facts[conversation.id], isExample = model.household.isExample
         view.endEditing(true)
         let close: () -> Void = { [weak self] in self?.dismiss(animated: true) }
-        let page = UIHostingController(rootView: BotPage(conversation: conversation, facts: facts, close: close))
+        let page = UIHostingController(rootView: BotPage(conversation: conversation, facts: facts, isExample: isExample, close: close))
         page.view.backgroundColor = Look.raised
         page.modalPresentationStyle = .pageSheet
-        let measure = UIHostingController(rootView: BotPageContent(conversation: conversation, facts: facts, close: {}, press: {})
+        let measure = UIHostingController(rootView: BotPageContent(conversation: conversation, facts: facts, isExample: isExample, close: {}, press: {})
             .environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
         measure.safeAreaRegions = []
         let height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -244,6 +246,7 @@ final class RootController: UIViewController {
             chat.view.isHidden = id != model.current
             if chat.view.isHidden { chat.view.transform = .identity }
         }
+        conversationsChanged()
         shift(home.view, model.current == nil ? 0 : Swipe.under(share: 0, width: width))
         UIAccessibility.post(notification: .screenChanged, argument: page(model.current) ?? home.view)
     }
@@ -441,6 +444,15 @@ extension RootController: Stage {
             chat.setCovered(covered)
         } else {
             Motion.animate(0.3) { chat.setCovered(self.covered) }
+        }
+    }
+
+    func conversationsChanged() {
+        for (id, chat) in chats where model.conversation(id) == nil && !(movement != nil && !chat.view.isHidden) {
+            chat.willMove(toParent: nil)
+            chat.view.removeFromSuperview()
+            chat.removeFromParent()
+            chats[id] = nil
         }
     }
 

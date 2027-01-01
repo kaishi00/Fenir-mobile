@@ -35,6 +35,14 @@ struct Avatar: View {
                 .saturation(sleeps ? 0.75 : 1)
                 .brightness(sleeps ? -0.1 : 0)
                 .animation(.easeOut(duration: 0.5), value: sleeps)
+        case .letter(let letter, let color):
+            Text(verbatim: letter)
+                .font(.custom(Lettering.Face.display.rawValue, fixedSize: size * 0.5))
+                .foregroundStyle(color.color)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { color.color.overlay(Color(uiColor: Look.dark).opacity(0.72)) }
+                .saturation(sleeps ? 0.6 : 1)
+                .brightness(sleeps ? -0.08 : 0)
         case .picture(let picture):
             moving(picture)
         }

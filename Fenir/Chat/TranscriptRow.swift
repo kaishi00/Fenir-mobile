@@ -5,16 +5,20 @@ import UIKit
 struct TranscriptRow {
     enum Kind {
         case time(String)
-        case mine(String, spokenSeconds: Int?)
+        case mine(Mine)
         case answer(Answer)
         case table([[String]])
         case gauge(Gauge)
         case waiting(Message)
-        case decided(Decision)
+        case decided(Decided)
+        case ended(Answer.End)
+        case files([String])
+        case note(Note)
+        case refused(String)
     }
 
     let id: String
-    let message: Int
+    let message: String
     let at: Date
     var kind: Kind
 
@@ -27,29 +31,39 @@ struct TranscriptRow {
         let starts = previous.map { message.at.timeIntervalSince($0) >= 3600 || !Calendar.current.isDate($0, inSameDayAs: message.at) } ?? true
         if starts { add("time", .time(Self.time(message.at))) }
         switch message.kind {
-        case .mine(let text, let seconds):
-            add("mine", .mine(text, spokenSeconds: seconds))
+        case .mine(let mine):
+            add("mine", .mine(mine))
+            if !mine.files.isEmpty { add("files", .files(mine.files)) }
+            if case .refused(let why) = mine.state { add("refused", .refused(why)) }
         case .answer(let answer):
             add("answer", .answer(answer))
             if let table = answer.table { add("table", .table(table)) }
             if let gauge = answer.gauge { add("gauge", .gauge(gauge)) }
+            if !answer.files.isEmpty { add("files", .files(answer.files)) }
+            if let end = answer.end { add("ended", .ended(end)) }
         case .approval, .question:
             add("waiting", .waiting(message))
         case .decided(let decision):
             add("decided", .decided(decision))
+        case .note(let note):
+            add("note", .note(note))
         }
         return rows
     }
 
-    static func time(_ date: Date) -> String { formatter.string(from: date) }
+    static func time(_ date: Date) -> String { TranscriptTime.of(date) }
+}
 
-    private static let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.doesRelativeDateFormatting = true
-        return formatter
-    }()
+extension Mine {
+    /// What stands under it in small.
+    var below: String? {
+        switch state {
+        case .sent, .refused: spokenSeconds.map(MineCell.spoken)
+        case .waits: String(localized: "Waits for the connection")
+        case .unsure: String(localized: "Checking whether it arrived")
+        case .queued: String(localized: "Waits its turn")
+        }
+    }
 }
 
 /// How the words of a transcript are set, for measuring and for drawing alike.
