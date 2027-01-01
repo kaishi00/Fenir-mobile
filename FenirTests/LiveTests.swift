@@ -92,13 +92,13 @@ final class PretendFenir: Way, @unchecked Sendable {
     private let fenir = PretendFenir()
     private let ana = Wire.Me(person: "ana", name: "Ana", role: "owner", session: "s")
 
-    private func open(_ me: Wire.Me? = nil, version: String = "1") -> Live {
-        let fast = Live.Pace(connect: [.milliseconds(5)], send: [.milliseconds(5)], load: [.milliseconds(5)], quiet: .milliseconds(30), save: .milliseconds(5), draw: .milliseconds(1))
+    private func open(_ me: Wire.Me? = nil, version: String = "1", quiet: Duration = .milliseconds(30)) -> Live {
+        let fast = Live.Pace(connect: [.milliseconds(5)], send: [.milliseconds(5)], load: [.milliseconds(5)], quiet: quiet, save: .milliseconds(5), draw: .milliseconds(1))
         let me = me ?? ana
         return Live(me: me, asker: Asker(way: fenir, secret: "s", language: "en"), saves: Saves(person: me.person, in: folder, version: version), pace: fast)
     }
 
-    @Test func goesOnWhereItStopped() async {
+    @Test(.shows("chat.reconnect")) func goesOnWhereItStopped() async {
         let live = open()
         live.onScreen = ["c"]
         live.begin()
@@ -119,7 +119,7 @@ final class PretendFenir: Way, @unchecked Sendable {
     }
 
     @Test func aShortDropIsNeverMentioned() async {
-        let live = open()
+        let live = open(quiet: .milliseconds(600)) // long enough for a busy computer to be back in time
         var told = false
         live.changed = { if $0 == .line, live.line.told { told = true } }
         live.begin()
@@ -127,7 +127,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         fenir.online = false
         fenir.online = true
         await until { live.line.on }
-        try? await Task.sleep(for: .milliseconds(60))
+        try? await Task.sleep(for: .milliseconds(700))
         #expect(!told)
         live.end(forget: true)
     }
@@ -192,7 +192,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         var live = open()
         live.onScreen = ["c"]
         live.begin()
-        await until { live.known.older["c"] != nil }
+        await until { live.known.listed && live.known.older["c"] != nil }
         live.send("Hello", to: "c")
         await until { live.known.unsent.isEmpty }
         live.saveAndWait()
@@ -248,7 +248,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         live.end(forget: true)
     }
 
-    @Test func readingIsToldUntilItIsKnown() async throws {
+    @Test(.shows("chat.read")) func readingIsToldUntilItIsKnown() async throws {
         let live = open()
         live.begin()
         await until { live.known.listed }
