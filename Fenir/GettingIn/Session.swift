@@ -117,7 +117,7 @@ import Network
     private func ended() {
         guard let feed else { return }
         let waits = feed.household.unsent() > 0
-        feed.end()
+        feed.end(keeps: true)
         outs += 1
         let mine = outs
         feed.live.end(forget: false) { kept in
@@ -149,7 +149,7 @@ import Network
     }
 
     private func end() {
-        feed?.end()
+        feed?.end(keeps: false)
         feed?.live.end(forget: true)
         feed = nil
         secret = nil

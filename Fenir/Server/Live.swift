@@ -559,6 +559,8 @@ import Foundation
         return saves.spoken().filter { !gone.contains($0.id) }
     }
     var recordings: Saves { saves }
+    /// How much there is that only this phone has: messages, what was said, and files in a message box.
+    var waitsHere: Int { known.unsent.count + leftSpoken().count + known.uploads.filter { $0.writes || $0.picked?.inBox == true }.count }
 
     /// What was said is in the chat at once. Its words come from the server.
     @discardableResult func say(_ spoken: Spoken, to chat: String) -> String {
@@ -567,8 +569,7 @@ import Foundation
             $0.unsent.append(one)
             $0.uploads.append(Upload(id: spoken.id, chat: chat, size: size))
         }
-        // In this order the phone never forgets it, whenever the app ends.
-        saves.forget(spoken: spoken.id, sound: false)
+        saves.took(spoken: spoken.id)
         sendAll(in: chat)
         uploadAll()
         return one.id
@@ -577,7 +578,7 @@ import Foundation
     func writeOut(_ spoken: Spoken, for chat: String) {
         let size = saves.size(of: spoken.id)
         change { $0.uploads.append(Upload(id: spoken.id, chat: chat, size: size, writes: true)) }
-        saves.forget(spoken: spoken.id, sound: false)
+        saves.took(spoken: spoken.id)
         uploadAll()
     }
 

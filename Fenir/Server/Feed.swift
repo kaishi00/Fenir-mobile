@@ -19,7 +19,7 @@ import UIKit
         household = Household(person: Person(name: live.me.name, role: role))
         household.address = address.host() ?? address.absoluteString
         voice = Voice(live: live)
-        household.unsent = { [weak live] in live.map { $0.known.unsent.count + $0.leftSpoken().count } ?? 0 }
+        household.unsent = { [weak live] in live?.waitsHere ?? 0 }
         household.besidesSource = self
         household.caring = self
         household.account = AccountSource(live: live, home: address)
@@ -33,7 +33,9 @@ import UIKit
         case .lists: lists()
         case .messages(let chat): refresh(chat)
         case .box(let chat): talks[chat]?.showBox()
-        case .other("models"): if household.models != nil { Task { try? await loadModels() } }
+        case .other("models"):
+            household.changes["models", default: 0] += 1
+            if household.models != nil { Task { try? await loadModels() } }
         case .other("memory"): household.memoryChanges += 1
         case .other(let what): household.changes[what, default: 0] += 1
         case .wrote(let words, let chat): household.wrote(words, chat)
@@ -84,8 +86,8 @@ import UIKit
         readOpen()
     }
 
-    /// Nobody is heard any more, as when they sign out.
-    func end() { voice.end() }
+    /// Nobody is heard any more, as when they sign out. `keeps`: what was said stays for when they are back.
+    func end(keeps: Bool) { voice.end(keeps: keeps) }
 
     private func refresh(_ chat: String) {
         guard let conversation = (household.conversations + household.conversationsBeside).first(where: { $0.id == chat }), let talk = talks[chat] else { return }

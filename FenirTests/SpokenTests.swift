@@ -182,6 +182,46 @@ import Testing
         live.end(forget: true)
     }
 
+    /// The disk is full as it is sent. Until the outbox could be saved, the phone finds it some other way.
+    @Test func whatCouldntBeSavedAsSentIsFoundAgain() async throws {
+        var (live, conversation, model) = await open()
+        fenir.online = false
+        await until { live.line.told }
+        let outbox = live.recordings.folder.appending(path: "unsent.json")
+        try? FileManager.default.removeItem(at: outbox)
+        try FileManager.default.createDirectory(at: outbox.appending(path: "in the way"), withIntermediateDirectories: true)
+        model.talk(to: "c")
+        await until { model.dictation?.hasSomething == true }
+        model.sendDictation()
+        await until { live.known.unsent.count == 1 }
+        #expect(live.leftSpoken().isEmpty && live.waitsHere == 1)
+        live.end(forget: false)
+        live.recordings.finish()
+        try FileManager.default.removeItem(at: outbox)
+        (live, conversation, model) = await open()
+        #expect(live.known.unsent.isEmpty && model.dictation?.phase == .interrupted)
+        live.end(forget: true)
+    }
+
+    /// Signing out warns of all that only this phone has.
+    @Test func everythingThatOnlyThePhoneHasIsCounted() async throws {
+        let (live, conversation, model) = await open()
+        fenir.online = false
+        await until { live.line.told }
+        #expect(live.waitsHere == 0)
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data([1, 2, 3]).write(to: file)
+        _ = await conversation.attach([Picked(file: file, name: "a.txt")])
+        #expect(live.waitsHere == 1)
+        model.talk(to: "c")
+        await until { model.dictation?.hasSomething == true }
+        #expect(live.waitsHere == 2)
+        model.editDictation()
+        await until { live.known.uploads.contains { $0.writes } }
+        #expect(live.waitsHere == 2)
+        live.end(forget: true)
+    }
+
     @Test func thrownAwayIsGone() async {
         let (live, _, model) = await open()
         model.talk(to: "c")

@@ -31,7 +31,7 @@ struct BesidesPage: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if list == .sessions {
                     Button {
-                        Task { await model.begin(with: bot) }
+                        Task { if let new = await model.begin(with: bot) { open(new) } }
                     } label: {
                         Label("New session", systemImage: "plus").font(.fenir(.strong, 16)).foregroundStyle(Color.turn).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(.rect)
                     }

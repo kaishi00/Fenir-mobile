@@ -233,7 +233,16 @@ final class Saves: Sendable {
         }
     }
 
-    /// Someone has: it is in the outbox now, or thrown away. `sound`: that goes too.
+    /// Someone has, and it goes with the outbox from now on. Where that couldn't be saved, as on a full disk, this stays,
+    /// so that the phone finds it again whenever the app ends.
+    func took(spoken id: String) {
+        line.async { [self] in
+            guard let outbox: Outbox = get("unsent"), outbox.uploads.contains(where: { $0.id == id }) else { return }
+            try? FileManager.default.removeItem(at: file("said-\(Self.name(id))"))
+        }
+    }
+
+    /// Someone threw it away, or it is where it was to go. `sound`: that goes too.
     func forget(spoken id: String, sound: Bool) {
         line.async { [self] in
             try? FileManager.default.removeItem(at: file("said-\(Self.name(id))"))

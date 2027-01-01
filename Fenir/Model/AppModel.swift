@@ -209,12 +209,16 @@ struct BotFacts: Equatable, Sendable {
         wanted = nil
         stage?.show(id)
     }
-    func begin(with bot: String) async {
-        guard let source = household.besidesSource else { return }
+    /// Gives the new one, if the person is still where they asked for it.
+    func begin(with bot: String) async -> String? {
+        guard let source = household.besidesSource else { return nil }
         do {
             let id = try await source.begin(with: bot)
-            if current == bot { openBeside(id) }
-        } catch { stage?.tell(error.inWords, settings: false) }
+            return current == bot ? id : nil
+        } catch {
+            stage?.tell(error.inWords, settings: false)
+            return nil
+        }
     }
     var openConversation: Conversation? { current.flatMap(conversation) }
     /// Whose place the message box is in. At Home it keeps the last one, so that nothing jumps while it leaves.

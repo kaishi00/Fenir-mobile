@@ -36,7 +36,10 @@ import Foundation
         }
     }
 
-    func end() { current?.drop() }
+    func end(keeps: Bool) {
+        guard let current else { return }
+        if keeps { Task { _ = await current.end() } } else { current.drop() }
+    }
 }
 
 /// One recording. The system can take a moment to start and stop it, so that happens beside the screen.
