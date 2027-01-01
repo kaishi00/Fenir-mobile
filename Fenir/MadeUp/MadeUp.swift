@@ -62,7 +62,7 @@ import UIKit
                 "Atlas": BotFacts(model: "Claude Opus 5.6", memories: 2, files: 1),
                 "Mira": BotFacts(model: "Claude Opus 5.6", memories: 2, sessions: 2, files: 2),
             ],
-            hears: { id in
+            microphone: MadeUpMicrophone { id in
                 let said = ["Nova": "Move the dentist to Friday morning, and tell Noor I’ll be a bit late.",
                             "Scout": "Is there a cheaper one that’s still quiet enough for the bedroom?",
                             "Atlas": "I found a wet spot under the valve in the hallway.",

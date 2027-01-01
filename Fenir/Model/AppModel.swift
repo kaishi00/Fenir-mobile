@@ -12,6 +12,7 @@ struct GoingOn: Identifiable, Equatable, Sendable {
     var bot: String
     var name: String
     var state: String
+    var activity = Activity.works("")
 }
 
 struct ComingUp: Identifiable, Equatable, Sendable {
@@ -33,6 +34,27 @@ struct BotFacts: Equatable, Sendable {
     var person: Person
     var conversations: [Conversation] { didSet { if conversations.map(\.id) != oldValue.map(\.id) { conversationsChanged() } } }
     var goingOn: [GoingOn]
+    /// All tasks and sessions that are known, the one that was used last first.
+    var besides: [Beside] = []
+    /// Those of them that are open or need the person, as conversations.
+    var conversationsBeside: [Conversation] = [] { didSet { if conversationsBeside.map(\.id) != oldValue.map(\.id) { conversationsChanged() } } }
+    /// Nil in the example.
+    @ObservationIgnored var besidesSource: (any Besides)?
+    /// What the person set for each of their bots, by its chat. Nothing in the example.
+    var owns: [Bot.ID: OwnBot] = [:]
+    @ObservationIgnored var caring: (any Caring)?
+    /// Nil until someone has looked.
+    var models: Wire.Models?
+    /// What the person has of their own in Fenir besides their bots. Nil in the example.
+    @ObservationIgnored var account: (any OwnAccount)?
+    /// Where models come from, and how bots use the web. Nil in the example.
+    @ObservationIgnored var providers: Providers?
+    /// Counts for each thing that changed, here or elsewhere, and that is asked for only while someone looks at it.
+    var changes: [String: Int] = [:]
+    /// The codes of invitations that were made here, by the invitation. Fenir says each of them once.
+    var codes: [String: String] = [:]
+    /// Counts when something that a bot remembers changed, here or elsewhere.
+    var memoryChanges = 0
     var comingUp: [ComingUp]
     var facts: [Bot.ID: BotFacts]
     /// There has been no connection for long enough to say so.
@@ -43,33 +65,56 @@ struct BotFacts: Equatable, Sendable {
     var unsentIsOnlyHere = false
     /// Where this person's Fenir is, to show.
     var address: String?
-    /// What the microphone hears, word by word. Nil while this app can't listen.
-    @ObservationIgnored let hears: ((_ conversation: String) -> AsyncStream<String>)?
+    /// Nil while nobody would understand what is said.
+    var microphone: (any Microphone)? { didSet { if microphone !== oldValue { conversationsChanged() } } }
+    /// Conversations for whose message box something that was said is being written out.
+    var writesOut: Set<String> = []
     @ObservationIgnored var signOut: (() -> Void)?
     /// How many messages would be lost by that.
     @ObservationIgnored var unsent: () -> Int = { 0 }
     @ObservationIgnored var conversationsChanged: () -> Void = {}
+    /// Words for the message box of a conversation.
+    @ObservationIgnored var wrote: (_ words: String, _ conversation: String) -> Void = { _, _ in }
+    /// Something went wrong that stands nowhere else.
+    @ObservationIgnored var tell: (String) -> Void = { _ in }
 
-    init(isExample: Bool = false, person: Person, conversations: [Conversation] = [], goingOn: [GoingOn] = [], comingUp: [ComingUp] = [], facts: [Bot.ID: BotFacts] = [:], hears: ((_ conversation: String) -> AsyncStream<String>)? = nil) {
+    /// The names of the bots that wait for the person, in a chat or a task, also when what they ask isn't known yet.
+    var needing: [String] {
+        let chats = (conversations + conversationsBeside).filter { $0.waiting != nil }.map(\.bot.name)
+        let tasks = goingOn.filter { $0.activity == .needsYou }.compactMap { task in conversations.first { $0.id == task.bot }?.bot.name }
+        return (chats + tasks).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    init(isExample: Bool = false, person: Person, conversations: [Conversation] = [], goingOn: [GoingOn] = [], comingUp: [ComingUp] = [], facts: [Bot.ID: BotFacts] = [:], microphone: (any Microphone)? = nil) {
         self.isExample = isExample
         self.person = person
         self.conversations = conversations
         self.goingOn = goingOn
         self.comingUp = comingUp
         self.facts = facts
-        self.hears = hears
+        self.microphone = microphone
     }
 }
 
 /// Moves the pages. The model says what should be open, the stage gets it there.
 @MainActor protocol Stage: AnyObject {
     func open(_ conversation: String?)
+    /// The same from outside the app, over whatever is open.
+    func show(_ conversation: String)
     func openSettings()
+    /// One of the pages behind it, with Settings under it.
+    func openSettings(at place: SettingsPlace)
     func closeSettings()
     func dockChanged()
     func buzz(strong: Bool)
     /// Bots came or went.
     func conversationsChanged()
+    /// `settings`: it can be changed in the app's place in the system's settings.
+    func tell(_ text: String, settings: Bool)
+    /// Opens the system's page for it.
+    func pick(_ from: PickFrom, for conversation: String)
+    /// A file that is on this phone now.
+    func look(at file: URL, _ attached: Attached)
 }
 
 @MainActor @Observable final class AppModel {
@@ -84,6 +129,8 @@ struct BotFacts: Equatable, Sendable {
     /// Counts up each time the message box should take the keyboard.
     private(set) var writeRequests = 0
     private(set) var dictation: Dictation?
+    /// How loud it has been, the last moment at the end. None where only words come.
+    private(set) var levels: [Double] = []
     /// The bot whose face the finger is on, where the panel comes out of.
     private(set) var talkedFrom: String?
 
@@ -96,6 +143,7 @@ struct BotFacts: Equatable, Sendable {
 
     @ObservationIgnored weak var stage: (any Stage)?
     @ObservationIgnored private var hearing: Task<Void, Never>?
+    @ObservationIgnored private var recording: (any Recording)?
     /// How many fingers are on the glass.
     @ObservationIgnored var fingers = 0
     /// The holds whose finger is still down, and the one that a dictation belongs to.
@@ -107,27 +155,76 @@ struct BotFacts: Equatable, Sendable {
     init(household: Household) {
         self.household = household
         household.conversationsChanged = { [weak self] in self?.conversationsChanged() }
+        household.wrote = { [weak self] in self?.add($0, to: $1) }
+        household.tell = { [weak self] in self?.stage?.tell($0, settings: false) }
+        offerWhatIsLeft()
     }
 
     /// The one that is open may be gone, on another device of this person.
     private func conversationsChanged() {
         if let current, conversation(current) == nil {
             if dictation?.conversation == current { endDictation() }
-            stage?.open(nil)
+            stage?.open(wasUnder.flatMap(conversation)?.id)
         }
         stage?.conversationsChanged()
-        for conversation in conversations { conversation.isOpen = conversation.id == current }
+        openWanted()
+        for conversation in conversations + household.conversationsBeside { conversation.isOpen = conversation.id == current }
+        offerWhatIsLeft()
     }
 
-    var canListen: Bool { household.hears != nil }
+    var canListen: Bool { household.microphone != nil }
 
-    func conversation(_ id: String) -> Conversation? { conversations.first { $0.id == id } }
+    func conversation(_ id: String) -> Conversation? { conversations.first { $0.id == id } ?? household.conversationsBeside.first { $0.id == id } }
+    /// The chat that a task or session belongs to, which is under it. Nil for a bot's own.
+    func under(_ id: String?) -> String? { id.flatMap(conversation)?.beside?.bot }
+    /// Where a task or session that goes while it is open leads back to.
+    @ObservationIgnored private var wasUnder: String?
+    /// Whose place the message box is in, also in a task.
+    var currentBot: String? { under(current) ?? current }
+
+    /// A task or a session, over its bot's chat.
+    func openBeside(_ id: String) {
+        if household.besidesSource?.conversation(id) != nil { stage?.open(id) }
+    }
+    /// The chat of a notification that was tapped. One that isn't known here yet opens once it is, unless the person went elsewhere.
+    func openTapped(_ id: String) {
+        if conversation(id) == nil { _ = household.besidesSource?.conversation(id) }
+        wanted = id
+        openWanted()
+        guard wanted != nil, let source = household.besidesSource else { return }
+        Task {
+            do {
+                try await source.find(id)
+                openWanted()
+            } catch {
+                guard wanted == id else { return }
+                wanted = nil
+                stage?.tell(error.inWords, settings: false)
+            }
+        }
+    }
+    @ObservationIgnored private var wanted: String?
+    private func openWanted() {
+        guard let id = wanted, conversation(id) != nil else { return }
+        wanted = nil
+        stage?.show(id)
+    }
+    func begin(with bot: String) async {
+        guard let source = household.besidesSource else { return }
+        do {
+            let id = try await source.begin(with: bot)
+            if current == bot { openBeside(id) }
+        } catch { stage?.tell(error.inWords, settings: false) }
+    }
     var openConversation: Conversation? { current.flatMap(conversation) }
     /// Whose place the message box is in. At Home it keeps the last one, so that nothing jumps while it leaves.
     private(set) var lastOpen: String?
 
     nonisolated static let rowHeight: CGFloat = 72
-    var composerHeight: CGFloat { max(44, fieldHeight) + 12 }
+    var composerHeight: CGFloat { max(44, fieldHeight) + 12 + attachedHeight }
+    /// The row of what goes with the message, above the words.
+    var attachedHeight: CGFloat = 0 { didSet { if attachedHeight != oldValue { stage?.dockChanged() } } }
+    nonisolated static let attachedRow: CGFloat = 84
     var dockHeight: CGFloat { current == nil ? Self.rowHeight : composerHeight + (choosing ? Self.rowHeight - 8 : 0) }
 
     // MARK: Going somewhere
@@ -141,12 +238,15 @@ struct BotFacts: Equatable, Sendable {
     /// The stage says where it is now going.
     func went(to id: String?) {
         current = id
+        wanted = nil
+        wasUnder = under(id)
         if let id { lastOpen = id }
         choosing = false
-        for conversation in conversations { conversation.isOpen = conversation.id == id }
+        for conversation in conversations + household.conversationsBeside { conversation.isOpen = conversation.id == id }
     }
 
     func neighbor(_ step: Int) -> String? {
+        // From a task one goes back first.
         guard let at = conversations.firstIndex(where: { $0.id == current }), conversations.indices.contains(at + step) else { return nil }
         return conversations[at + step].id
     }
@@ -162,7 +262,43 @@ struct BotFacts: Equatable, Sendable {
     }
 
     var draft: String { lastOpen.flatMap { drafts[$0] } ?? "" }
-    var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// What goes with it. One that can't go stays where it is.
+    var attached: [Attached] { lastOpen.flatMap(conversation)?.attached ?? [] }
+    func conversation(of file: Attached) -> Conversation? { (conversations + household.conversationsBeside).first { $0.attached.contains { $0.id == file.id } } }
+    func pick(_ from: PickFrom) {
+        if let current { stage?.pick(from, for: current) }
+    }
+    /// How many are being taken in.
+    var takesIn: Int { lastOpen.flatMap { taking[$0] } ?? 0 }
+    private var taking: [String: Int] = [:]
+    var canSend: Bool {
+        if takesIn > 0 { return false } // it would go without them
+        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attached.contains { if case .failed = $0.state { false } else { true } }
+    }
+
+    /// Gets all of a file and shows it.
+    func look(at file: Attached, of conversation: Conversation) async {
+        do {
+            let here = try await conversation.whole(file)
+            // Whoever went on meanwhile doesn't get it in front of something else.
+            if current == conversation.id { stage?.look(at: here, file) }
+        } catch is CancellationError {} catch {
+            stage?.tell(error.inWords, settings: false)
+        }
+    }
+
+    /// `picked`: `count` files that come as soon as the system has them.
+    func attach(count: Int, to id: String, _ picked: @escaping () async -> (files: [Picked], failed: Int)) {
+        guard let conversation = conversation(id), count > 0 else { return }
+        taking[id, default: 0] += count
+        Task { [weak self] in
+            let (files, missing) = await picked()
+            var failed = await conversation.attach(files)
+            self?.taking[id, default: 0] -= count
+            if missing > 0 { failed.append(String(localized: "\(missing) of what you picked")) }
+            if !failed.isEmpty { self?.stage?.tell(String(localized: "This couldn’t be added: \(failed.formatted(.list(type: .and)))."), settings: false) }
+        }
+    }
 
     func send() {
         guard let conversation = openConversation, canSend else { return }
@@ -176,9 +312,13 @@ struct BotFacts: Equatable, Sendable {
     /// Puts words into the message box of a conversation, after what is already there.
     func edit(_ text: String, in id: String) {
         if current != id { stage?.open(id) }
+        add(text, to: id)
+        writeRequests += 1
+    }
+
+    private func add(_ text: String, to id: String) {
         let before = drafts[id] ?? ""
         drafts[id] = before.isEmpty ? text : before + " " + text
-        writeRequests += 1
     }
 
     // MARK: Saying it
@@ -201,19 +341,54 @@ struct BotFacts: Equatable, Sendable {
     }
 
     private func listen(to id: String, hold: UUID?) {
-        guard dictation == nil, let hears = household.hears, let conversation = conversation(id) else { return }
+        guard dictation == nil, let microphone = household.microphone, let conversation = conversation(id) else { return }
+        guard microphone.isAllowed == true else { return ask(microphone) }
         dictation = Dictation(conversation: conversation.id, held: hold != nil, now: .now)
         talkingHold = hold
         talkedFrom = id
         stage?.buzz(strong: false)
-        let words = hears(id)
+        levels = []
+        let recording = microphone.record(for: id), heard = recording.heard
+        self.recording = recording
         hearing = Task { [weak self] in
-            for await word in words {
+            for await heard in heard {
                 guard let self, !Task.isCancelled, self.dictation?.listens == true else { return }
-                self.dictation?.hear(word)
+                switch heard {
+                case .word(let word): self.dictation?.hear(word)
+                case .loud(let loud): self.levels = self.levels.suffix(Self.levelCount - 1) + [loud]
+                case .something: if self.dictation?.hasSomething == false { self.dictation?.hearSomething() }
+                case .cut: return self.lost()
+                }
             }
             if !Task.isCancelled { self?.dictation?.fallSilent(now: .now) }
         }
+    }
+
+    nonisolated static let levelCount = 27
+
+    /// Nothing is recorded by this touch. The system's question takes the screen, and the person starts again.
+    private func ask(_ microphone: any Microphone) {
+        let isNew = microphone.isAllowed == nil
+        Task { [weak self] in
+            if isNew, await microphone.ask() { return }
+            self?.stage?.tell(String(localized: "Fenir may not use the microphone. You can allow it in Settings."), settings: true)
+        }
+    }
+
+    /// The microphone is gone, and nobody did that.
+    private func lost() {
+        let hadSomething = dictation?.hasSomething == true
+        interrupted()
+        if !hadSomething { stage?.tell(String(localized: "The microphone can’t be used right now. Another app may have it."), settings: false) }
+    }
+
+    /// What was said before the app broke off waits for the person, as if it had just been interrupted.
+    private func offerWhatIsLeft() {
+        guard dictation == nil, let left = household.microphone?.left().first(where: { conversation($0.spoken.chat) != nil }) else { return }
+        recording = left.recording
+        levels = []
+        talkedFrom = left.spoken.chat
+        dictation = Dictation(left: left.spoken)
     }
 
     /// The person lifted this finger. Only the one that started it sends.
@@ -241,11 +416,15 @@ struct BotFacts: Equatable, Sendable {
 
     /// Anything but the person's own lift or button. Never sends.
     func interrupted() {
-        if dictation?.interrupt(now: .now) == false { endDictation() }
+        guard let now = dictation, now.listens || now.phase != .interrupted else { return }
+        if dictation?.interrupt(now: .now) == false { return endDictation() }
+        // The microphone goes back at once, and what was said is safe on the phone.
+        if let recording { Task { _ = await recording.end() } }
     }
 
     func sendDictation() {
         guard let said = dictation else { return }
+        if let recording, recording.isSound { return sendSound(recording, said) }
         endDictation()
         guard !said.words.isEmpty, let conversation = conversation(said.conversation) else { return }
         if current != conversation.id { stage?.open(conversation.id) }
@@ -253,15 +432,44 @@ struct BotFacts: Equatable, Sendable {
         conversation.send(said.text, spokenSeconds: max(1, Int((said.stopped ?? .now).timeIntervalSince(said.started))))
     }
 
+    /// What was said goes as it was, and its words come from the server.
+    private func sendSound(_ recording: any Recording, _ said: Dictation) {
+        letGo()
+        guard let conversation = conversation(said.conversation) else { return recording.drop() }
+        if current != conversation.id { stage?.open(conversation.id) }
+        stage?.buzz(strong: false)
+        Task { [weak self] in
+            if let spoken = await recording.end() { conversation.say(spoken) }
+            self?.offerWhatIsLeft()
+        }
+    }
+
     func editDictation() {
         guard let said = dictation else { return }
+        if let recording, recording.isSound {
+            letGo()
+            if current != said.conversation { stage?.open(said.conversation) }
+            Task { [weak self] in
+                if let spoken = await recording.end() { self?.conversation(said.conversation)?.writeOut(spoken) }
+                self?.offerWhatIsLeft()
+            }
+            return
+        }
         endDictation()
         edit(said.text, in: said.conversation)
     }
 
+    /// Throws it away.
     func endDictation() {
+        recording?.drop()
+        letGo()
+        offerWhatIsLeft()
+    }
+
+    private func letGo() {
         hearing?.cancel()
         hearing = nil
+        recording = nil
         dictation = nil
         talkingHold = nil
     }

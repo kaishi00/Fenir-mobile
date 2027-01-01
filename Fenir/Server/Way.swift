@@ -8,6 +8,16 @@ protocol Way: Sendable {
     func ask(_ method: String, _ path: String, headers: [String: String], body: Data?, within seconds: TimeInterval) async throws -> Heard
     /// What comes for as long as the connection stands. It ends with an error when that breaks.
     func listen(_ path: String, headers: [String: String]) -> AsyncThrowingStream<Piece, any Error>
+    /// A whole file, straight into one of this phone, however large it is. Gives the status. Nothing is written with another than 200.
+    func load(_ path: String, headers: [String: String], to file: URL) async throws -> Int
+}
+
+extension Way {
+    func load(_ path: String, headers: [String: String], to file: URL) async throws -> Int {
+        let heard = try await ask("GET", path, headers: headers, body: nil, within: 600)
+        if heard.status == 200 { try heard.body.write(to: file) }
+        return heard.status
+    }
 }
 
 struct Heard: Sendable {
@@ -56,6 +66,17 @@ final class AddressWay: Way {
         return Heard(status: http.statusCode, headers: all, body: data)
     }
 
+    #if os(iOS)
+    func load(_ path: String, headers: [String: String], to file: URL) async throws -> Int {
+        // The time is for each piece of it, not for all.
+        let (got, response) = try await session.download(for: request("GET", path, headers, 60))
+        defer { try? FileManager.default.removeItem(at: got) }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 200 { try FileManager.default.moveItem(at: got, to: file) }
+        return http.statusCode
+    }
+    #endif
+
     func listen(_ path: String, headers: [String: String]) -> AsyncThrowingStream<Piece, any Error> {
         // The server says something every 20 seconds, so a connection that is silent for longer is dead.
         let task = session.dataTask(with: request("GET", path, headers, 45))
@@ -99,6 +120,8 @@ struct Refused: Error, Equatable {
     var why: String
     /// Seconds until it is worth another try.
     var wait: Int = 0
+    /// How many bytes of a file are there, if the ones before these are missing.
+    var has: Int?
 }
 
 /// No answer. Whether the server got it isn't known.
@@ -117,10 +140,13 @@ struct Asker: Sendable {
         return all
     }
 
-    func ask<T: Decodable>(_: T.Type, _ method: String, _ path: String, _ body: (some Encodable)? = String?.none, within seconds: TimeInterval = 60) async throws -> T {
+    func ask<T: Decodable>(_ what: T.Type, _ method: String, _ path: String, _ body: (some Encodable)? = String?.none, within seconds: TimeInterval = 60) async throws -> T {
+        try await ask(what, method, path, data: body.map { try JSONEncoder().encode($0) }, type: "application/json", within: seconds)
+    }
+
+    func ask<T: Decodable>(_: T.Type, _ method: String, _ path: String, data: Data?, type: String, within seconds: TimeInterval = 60) async throws -> T {
         var headers = headers
-        let data = try body.map { try JSONEncoder().encode($0) }
-        if data != nil { headers["content-type"] = "application/json" }
+        if data != nil { headers["content-type"] = type }
         let heard: Heard
         do { heard = try await way.ask(method, path, headers: headers, body: data, within: seconds) } catch {
             if Task.isCancelled { throw CancellationError() }
@@ -132,12 +158,12 @@ struct Asker: Sendable {
         }
         // Something between the phone and Fenir may answer too, and then nobody said that it is a no.
         guard let no = try? JSONDecoder().decode(No.self, from: heard.body) else { throw NoAnswer() }
-        throw Refused(status: heard.status, why: no.error, wait: heard.headers["retry-after"].flatMap { Int($0) } ?? 0)
+        throw Refused(status: heard.status, why: no.error, wait: heard.headers["retry-after"].flatMap { Int($0) } ?? 0, has: no.has)
     }
 }
 
 /// How the server says no.
-struct No: Decodable { var error: String }
+struct No: Decodable { var error: String; var has: Int? }
 
 /// For an answer of which only matters that it came.
 struct Anything: Decodable {}

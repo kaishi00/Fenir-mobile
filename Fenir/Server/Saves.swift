@@ -19,6 +19,40 @@ struct Unsent: Codable, Equatable, Identifiable, Sendable {
     var why: String?
     /// The answer that it ends. Without one, a bot at work reads it at its next step.
     var interrupts: String?
+    /// What was spoken for it. Its bytes can go after the message.
+    var spoken: Spoken?
+    /// What goes with it, in order. Their bytes can come later too.
+    var files: [Attached.ID]?
+}
+
+/// A file on its way to the server. Its bytes stay on this phone until they are all there.
+struct Upload: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var chat: String
+    /// As the server was told first. It takes no other for the same file.
+    var name = String(localized: "Voice message") + ".aac"
+    var size: Int
+    var has = 0
+    /// Its words go into the message box, and it isn't sent.
+    var writes = false
+    /// Something the person picked. Without this it is what they said.
+    var picked: Picked?
+    /// The picture that this is the small copy of.
+    var smallOf: String?
+
+    struct Picked: Codable, Equatable, Sendable {
+        /// It is in the message box, and goes with the next message.
+        var inBox = true
+        var wide: Int?, high: Int?
+        /// The server doesn't take it.
+        var problem: String?
+    }
+}
+
+/// What only this phone has. It is saved together, so that a message and its recording are never apart.
+struct Outbox: Codable, Equatable, Sendable {
+    var unsent: [Unsent] = []
+    var uploads: [Upload] = []
 }
 
 /// An answer that was read here and that the server may not know of yet.
@@ -39,7 +73,10 @@ struct Known: Equatable, Sendable {
     /// For each chat whose messages were loaded: the one to ask before for older ones, "" if these are all.
     var older: [String: String] = [:]
     var unsent: [Unsent] = []
+    var uploads: [Upload] = []
     var reads: [String: Read] = [:]
+    /// Whether what is said gets written out on this Fenir. Nil until it has said so.
+    var hears: Bool?
 }
 
 /// The copy of one person's chats on this phone. It opens the app, whatever the connection is like. Each person has a
@@ -53,6 +90,7 @@ final class Saves: Sendable {
         var next: String?
         var older: [String: String]
         var reads: [String: Read]
+        var hears: Bool?
     }
 
     let folder: URL
@@ -97,16 +135,17 @@ final class Saves: Sendable {
     }
     private func first() -> Known {
         var known = Known()
-        if var unsent: [Unsent] = get("unsent") {
+        if var outbox: Outbox = get("unsent") {
             // It was on its way when the app ended, and nobody heard what became of it.
-            for at in unsent.indices where unsent[at].how == .sending { unsent[at].how = .unsure }
-            known.unsent = unsent
+            for at in outbox.unsent.indices where outbox.unsent[at].how == .sending { outbox.unsent[at].how = .unsure }
+            (known.unsent, known.uploads) = (outbox.unsent, outbox.uploads)
         }
         guard let head: Head = get("head") else { return known }
         var messages: [String: [Wire.Message]] = [:]
         for chat in head.state.chats.values where chat.kind == .botChat { messages[chat.id] = get("chat-\(Self.name(chat.id))") }
         known.state = ServerState(head.state, messages: messages)
         (known.place, known.listed, known.next, known.older, known.reads) = (head.place, head.listed, head.next, head.older, head.reads)
+        known.hears = head.hears
         if head.version != version {
             known.state.makeOldest()
             known.listed = false
@@ -137,17 +176,17 @@ final class Saves: Sendable {
                 try makeFolder()
                 // First the messages: if the phone stops here, the place is the old one, and what is newer does no harm.
                 for chat in changed { if let all = known.state.messages[chat] { try put(all, "chat-\(Self.name(chat))") } }
-                try put(Head(version: version, state: known.state.head, place: known.place, listed: known.listed, next: known.next, older: known.older, reads: known.reads), "head")
+                try put(Head(version: version, state: known.state.head, place: known.place, listed: known.listed, next: known.next, older: known.older, reads: known.reads, hears: known.hears), "head")
                 for chat in changed where known.state.messages[chat] == nil { try? FileManager.default.removeItem(at: file("chat-\(Self.name(chat))")) }
             } catch { failed() }
         }
     }
 
-    func write(unsent: [Unsent], then done: @escaping @Sendable (_ kept: Bool) -> Void = { _ in }) {
+    func write(_ outbox: Outbox, then done: @escaping @Sendable (_ kept: Bool) -> Void = { _ in }) {
         line.async { [self] in
             do {
                 try makeFolder()
-                try put(unsent, "unsent")
+                try put(outbox, "unsent")
                 done(true)
             } catch { done(false) }
         }
@@ -171,6 +210,138 @@ final class Saves: Sendable {
         }
     }
 
+    // MARK: What was said
+
+    /// Where its sound is. It can be played from any moment on, so nothing of it is lost if the app breaks off.
+    func sound(_ id: String) -> URL { folder.appending(path: "said-\(Self.name(id)).aac") }
+
+    /// Before anything of it is there, so that it is found again.
+    func write(_ spoken: Spoken) throws {
+        try line.sync {
+            try makeFolder()
+            try put(spoken, "said-\(Self.name(spoken.id))")
+        }
+    }
+
+    /// What nobody has decided about yet. The oldest first.
+    func spoken() -> [Spoken] {
+        line.sync {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+                .filter { $0.hasPrefix("said-") && $0.hasSuffix(".json") }
+                .compactMap { get(String($0.dropLast(5))) as Spoken? }
+                .sorted { $0.started < $1.started }
+        }
+    }
+
+    /// Someone has: it is in the outbox now, or thrown away. `sound`: that goes too.
+    func forget(spoken id: String, sound: Bool) {
+        line.async { [self] in
+            try? FileManager.default.removeItem(at: file("said-\(Self.name(id))"))
+            if sound { try? FileManager.default.removeItem(at: self.sound(id)) }
+        }
+    }
+
+    /// The same sound under another name, as something that nobody has decided about.
+    func again(_ id: String, as spoken: Spoken) -> Bool {
+        line.sync {
+            do {
+                try put(spoken, "said-\(Self.name(spoken.id))")
+                try FileManager.default.moveItem(at: sound(id), to: sound(spoken.id))
+                return true
+            } catch {
+                try? FileManager.default.removeItem(at: file("said-\(Self.name(spoken.id))"))
+                return false
+            }
+        }
+    }
+
+    // MARK: Files
+
+    /// Where one of an upload is. The small copy of a picture is also what this phone shows, so it stays.
+    private func place(_ upload: Upload) -> URL {
+        if let picture = upload.smallOf { return file("shown-\(Self.name(picture))") }
+        return upload.picked == nil ? sound(upload.id) : file("given-\(Self.name(upload.id))")
+    }
+    func bytes(of upload: Upload, from: Int, most: Int) async -> Data? {
+        await withCheckedContinuation { done in
+            line.async { [self] in
+                guard let file = try? FileHandle(forReadingFrom: place(upload)) else { return done.resume(returning: nil) }
+                defer { try? file.close() }
+                done.resume(returning: (try? file.seek(toOffset: UInt64(from))).flatMap { try? file.read(upToCount: most) })
+            }
+        }
+    }
+
+    /// Takes a file in, and makes the small copy if it is a picture. Gives its size and the copy's. Nil if it can't be read or saved.
+    func take(_ file: URL, as id: String) async -> (size: Int, copy: (size: Int, wide: Int, high: Int)?)? {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let copy = SmallCopy.of(file)
+                line.async { [self] in
+                    let to = self.file("given-\(Self.name(id))")
+                    do {
+                        try makeFolder()
+                        try FileManager.default.moveItem(at: file, to: to)
+                        #if os(iOS)
+                        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: to.path)
+                        #endif
+                        if let copy { try put(copy.data, as: "shown-\(Self.name(id))") }
+                        let size = (try FileManager.default.attributesOfItem(atPath: to.path)[.size] as? Int) ?? 0
+                        done.resume(returning: (size, copy.map { ($0.data.count, $0.wide, $0.high) }))
+                    } catch {
+                        try? FileManager.default.removeItem(at: to)
+                        done.resume(returning: nil)
+                    }
+                }
+            }
+        }
+    }
+
+    /// `shown`: also what this phone shows of it.
+    func forget(given id: String, shown: Bool) {
+        line.async { [self] in
+            try? FileManager.default.removeItem(at: file("given-\(Self.name(id))"))
+            if shown { try? FileManager.default.removeItem(at: file("shown-\(Self.name(id))")) }
+        }
+    }
+
+    func shown(_ id: String) async -> Data? {
+        await withCheckedContinuation { done in line.async { done.resume(returning: try? Data(contentsOf: self.file("shown-\(Self.name(id))"))) } }
+    }
+    func write(shown id: String, _ data: Data) {
+        line.async {
+            try? self.makeFolder()
+            try? self.put(data, as: "shown-\(Self.name(id))")
+        }
+    }
+
+    /// Where a whole file goes while the person looks at it or gives it on. It has its own name there.
+    func placeToOpen(_ id: String, name: String) throws -> URL {
+        try line.sync {
+            try makeFolder()
+            let folder = folder.appending(path: "open-\(Self.name(id))", directoryHint: .isDirectory)
+            try? FileManager.default.removeItem(at: folder)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // A name from elsewhere never leads out of it.
+            let safe = name.replacing("/", with: "-").trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines).union(.controlCharacters))
+            return folder.appending(path: safe.isEmpty ? "file" : String(safe.suffix(120)))
+        }
+    }
+
+    /// What was opened, what nothing in the outbox has, and pictures that nobody has looked at for a month. They come again when they are needed.
+    func tidy(_ outbox: Outbox) {
+        let given = Set(outbox.uploads.map { "given-\(Self.name($0.id))" }), copies = Set(outbox.uploads.compactMap(\.smallOf).map { "shown-\(Self.name($0))" })
+        line.async { [self] in
+            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                let name = file.lastPathComponent
+                let old = { ((try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) < Date.now.addingTimeInterval(-30 * 24 * 3600) }
+                if name.hasPrefix("open-") || name.hasPrefix("given-") && !given.contains(name) || name.hasPrefix("shown-") && !copies.contains(name) && old() { try? FileManager.default.removeItem(at: file) }
+            }
+        }
+    }
+
+    func size(of id: String) -> Int { ((try? FileManager.default.attributesOfItem(atPath: sound(id).path))?[.size] as? Int) ?? 0 }
+
     /// Nothing of this person stays. What was asked for before is done by then, so none of it comes back.
     func clear() { line.sync { Self.putAway(folder, in: folder.deletingLastPathComponent()) } }
 
@@ -182,9 +353,13 @@ final class Saves: Sendable {
             for folder in folders(all) {
                 // Only what surely has nothing unsent goes. Where that can't be read, all stays for the next start.
                 guard let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path).map({ folder.appending(path: $0) }) else { continue }
-                if let outbox = files.first(where: { $0.lastPathComponent == "unsent.json" }), (try? Data(contentsOf: outbox)).flatMap({ try? JSONDecoder().decode([Unsent].self, from: $0) })?.isEmpty != true {
-                    sweep(files.filter { $0 != outbox }[...], of: all, mine)
-                } else { putAway(folder, in: all) }
+                let outbox = files.first { $0.lastPathComponent == "unsent.json" }, read = outbox.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Outbox.self, from: $0) }
+                let waits = outbox != nil && read != Outbox(), copies = read.map { Set($0.uploads.compactMap(\.smallOf).map { "shown-\(name($0))" }) }
+                let goes = files.filter { file in
+                    let name = file.lastPathComponent
+                    return !(name.hasPrefix("said-") || waits && (name == "unsent.json" || name.hasPrefix("given-") || copies?.contains(name) ?? name.hasPrefix("shown-")))
+                }
+                if goes.count == files.count { putAway(folder, in: all) } else { sweep(goes[...], of: all, mine) }
             }
         }
     }
@@ -234,7 +409,7 @@ final class Saves: Sendable {
         await withCheckedContinuation { done in keepOnly(person, in: all) { done.resume() } }
     }
 
-    private func file(_ name: String) -> URL { folder.appending(path: name.hasPrefix("picture-") ? name : "\(name).json") }
+    private func file(_ name: String) -> URL { folder.appending(path: ["picture-", "shown-", "given-"].contains(where: name.hasPrefix) ? name : "\(name).json") }
     private func get<T: Decodable>(_ name: String) -> T? { (try? Data(contentsOf: file(name))).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
     private func put(_ value: some Encodable, _ name: String) throws { try put(JSONEncoder().encode(value), as: name) }
     private func put(_ data: Data, as name: String) throws {

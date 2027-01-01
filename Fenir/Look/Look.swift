@@ -15,6 +15,9 @@ enum Look {
     static let working = color(0x6DCFFE, 0x07668A)
     static let iris = color(0x9982FF, 0x9982FF)
     static let ice = color(0x55CAFF, 0x55CAFF)
+    /// In a chart: what a model read, and the part of it that it had before.
+    static let read = color(0x55CAFF, 0x07668A)
+    static let readBefore = color(0x2F7396, 0x3E93BA)
     /// Something is broken, and nothing else.
     static let broken = color(0xFFB454, 0x8F5200)
     static let glass = color(0x141B30, 0xFFFFFF)
@@ -96,6 +99,20 @@ struct Cut: Shape {
     func path(in rect: CGRect) -> Path {
         let side = min(rect.width, rect.height)
         return UnevenRoundedRectangle(topLeadingRadius: side * round, bottomLeadingRadius: side * sharp, bottomTrailingRadius: side * round, topTrailingRadius: side * sharp).path(in: rect)
+    }
+}
+
+/// The same for what is wide, such as the main button of a page.
+extension Shape where Self == UnevenRoundedRectangle {
+    static var mainButton: UnevenRoundedRectangle { .init(topLeadingRadius: 20, bottomLeadingRadius: 7, bottomTrailingRadius: 20, topTrailingRadius: 7) }
+}
+
+extension Look {
+    /// What iOS draws itself is written like the rest.
+    @MainActor static func letterSystemParts() {
+        UINavigationBar.appearance().titleTextAttributes = [.font: Lettering.ui(.strong, 17)]
+        UISegmentedControl.appearance().setTitleTextAttributes([.font: Lettering.ui(.medium, 14)], for: .normal)
+        UISegmentedControl.appearance().setTitleTextAttributes([.font: Lettering.ui(.strong, 14)], for: .selected)
     }
 }
 

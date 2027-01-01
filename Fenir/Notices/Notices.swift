@@ -3,17 +3,21 @@ import UIKit
 import UserNotifications
 
 /// Notifications on this phone, for whoever is signed in. Nothing here reads what is on screen.
-@MainActor
+@MainActor @Observable
 final class Notices: NSObject {
     static let shared = Notices()
     enum State: Equatable { case off, notAllowed, noRelay, on, failed }
 
     private(set) var state = State.off
+    /// A tap on a notification leads to its chat.
+    @ObservationIgnored let tapped = Tapped()
     /// For this phone's address. The answer comes to the app delegate.
-    var askApple: () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
-    private let saved = UserDefaults.standard
-    private var registering: Task<Void, Never>?
-    private lazy var answering = LockScreenAnswer(device: { Keychain.binding()?.device }) { notice in
+    @ObservationIgnored var askApple: () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
+    /// Apple brings nothing here any more.
+    @ObservationIgnored var leaveApple: () -> Void = { UIApplication.shared.unregisterForRemoteNotifications() }
+    @ObservationIgnored private let saved = UserDefaults.standard
+    @ObservationIgnored private var registering: Task<Void, Never>?
+    @ObservationIgnored private lazy var answering = LockScreenAnswer(device: { Keychain.binding()?.device }) { notice in
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: Center.content(notice), trigger: nil))
     }
 
@@ -54,7 +58,8 @@ final class Notices: NSObject {
     private func clear() {
         state = .off
         answering.forget()
-        for name in ["notices.preview", "notices.unlock-first"] { saved.removeObject(forKey: name) }
+        tapped.forget()
+        for name in ["notices.preview", "notices.unlock-first", "notices.off"] { saved.removeObject(forKey: name) }
         buttons()
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
@@ -64,10 +69,25 @@ final class Notices: NSObject {
     /// Asks the person, the first time.
     func turnOn() async {
         let allowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
-        if allowed { register() } else { state = .notAllowed }
+        if allowed {
+            saved.removeObject(forKey: "notices.off")
+            register()
+        } else { state = .notAllowed }
     }
 
-    private func register() { if Keychain.binding() != nil { askApple() } }
+    /// Nothing comes from now on, also if the server can't be told.
+    func turnOff() async {
+        saved.set(true, forKey: "notices.off")
+        leaveApple()
+        state = .off
+        await registering?.value
+        if isOff, let binding = Keychain.binding() { try? await HomeServer(binding: binding).forgetHere() }
+        if isOff { state = .off }
+    }
+    /// The person turned them off in the app. What the phone allows is something else.
+    private var isOff: Bool { saved.bool(forKey: "notices.off") }
+
+    private func register() { if Keychain.binding() != nil, !isOff { askApple() } }
 
     /// One after the other, so that the last one to reach the server has what the person chose last.
     func got(token: Data) async {
@@ -77,7 +97,7 @@ final class Notices: NSObject {
     }
 
     private func tellServer(_ token: Data) async {
-        guard let binding = Keychain.binding(), let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key) else { return }
+        guard !isOff, let binding = Keychain.binding(), let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: binding.key) else { return }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         guard settings.authorizationStatus == .authorized else { return }
         let result: State
@@ -85,10 +105,10 @@ final class Notices: NSObject {
             let told = try await HomeServer(binding: binding).tellHere(token: token, publicKey: key.publicKey.x963Representation, preview: preview)
             result = told ? .on : .noRelay
         } catch { result = .failed }
-        if Keychain.binding()?.device == binding.device { state = result }
+        if Keychain.binding()?.device == binding.device, !isOff { state = result }
     }
 
-    func gotNoToken() { if Keychain.binding() != nil { state = .failed } }
+    func gotNoToken() { if Keychain.binding() != nil, !isOff { state = .failed } }
 
     /// One that nobody sees, which takes others away.
     func quietly(_ payload: String?) async {
@@ -112,8 +132,10 @@ extension Notices: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let request = response.notification.request, said = response.actionIdentifier
         let notice = ["once", "declined"].contains(said) ? Center.read(request.content, name: request.identifier) : nil
+        let tap = said == UNNotificationDefaultActionIdentifier ? Center.info(request.content.userInfo) : nil
         nonisolated(unsafe) let done = done
         Task { @MainActor in
+            if let tap { tapped.tap(tap, device: Keychain.binding()?.device) }
             if let notice { await answered(said, notice) }
             done()
         }

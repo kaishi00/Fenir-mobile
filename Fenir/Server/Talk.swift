@@ -24,6 +24,20 @@ import Foundation
         let isLoading = all.isEmpty && live.loading.contains(chat)
         conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told)
         conversation.show(all, mine: mine)
+        if let it = live.known.state.chats[chat], it.kind != .botChat, let of = live.known.state.bots[it.bot] { conversation.show(beside: Beside(it, of: of.chat)) }
+        showBox()
+    }
+
+    /// What is in the message box besides words.
+    func showBox() {
+        conversation?.show(attached: live.known.uploads.filter { $0.chat == chat && $0.picked?.inBox == true }.map { upload in
+            var file = Self.attached(upload)
+            // Of a picture, both it and its copy have to arrive.
+            let copy = live.known.uploads.first { $0.smallOf == upload.id }
+            let share = Double(upload.has + (copy?.has ?? 0)) / Double(max(1, upload.size + (copy?.size ?? 0)))
+            if file.state == .going { if share < 1 { file.share = share } else { file.state = .there } }
+            return file
+        })
     }
 
     private func activity(_ all: [Message]) -> Activity {
@@ -47,11 +61,15 @@ import Foundation
 
     // MARK: What the person does
 
-    func send(_ text: String, spokenSeconds: Int?) {
+    func send(_ text: String, spokenSeconds: Int?) { sending { $0.send(text, to: chat) } }
+    func say(_ spoken: Spoken) { sending { $0.say(spoken, to: chat) } }
+    func writeOut(_ spoken: Spoken) { live.writeOut(spoken, for: chat) }
+
+    private func sending(_ f: (Live) -> Void) {
         let before = Set(live.known.unsent.map(\.id))
         // What changes is shown on the way, so the new one is told apart by what was there before.
         sent = { [weak live] in live?.known.unsent.last { !before.contains($0.id) }?.id }
-        live.send(text, to: chat)
+        f(live)
         sent = { nil }
     }
     /// The one that the person is sending right now.
@@ -88,8 +106,18 @@ import Foundation
         }
     }
 
+    func goOnWithoutWords(_ message: String) {
+        let there = live.known.state.messages[chat]?.first { $0.id == message }?.files ?? live.known.state.chats[chat]?.waiting?.first { $0.id == message }?.files
+        // What comes of it shows at the message. If it doesn't get there, that goes on waiting.
+        for file in there ?? [] where file.voice == true && file.heard?.state == "waits" { if let id = file.id { Task { try? await live.goOnWithoutWords(id) } } }
+    }
+
     func tryAgain(_ message: String) { live.tryAgain(message) }
     func takeBack(_ message: String) -> String? { live.takeBack(message) }
+    func attach(_ picked: [Picked]) async -> [String] { await live.attach(picked, to: chat) }
+    func detach(_ file: String) { live.detach(file) }
+    func picture(_ file: String) async -> Data? { await live.shown(file) }
+    func whole(_ file: Attached) async throws -> URL { try await live.whole(file) }
     func loadOlder() { live.loadOlder(chat) }
     func looked(_ isOpen: Bool) { looked() }
 
@@ -110,7 +138,7 @@ import Foundation
             let at = date(message.created)
             switch message.from {
             case .person:
-                all.append(Message(id: message.id, at: at, kind: .mine(Mine(message.text, files: message.files?.map(\.name) ?? []))))
+                all.append(Message(id: message.id, at: at, kind: .mine(mine(message.text, message.files))))
             case .fenir:
                 if let note = note(message) { all.append(Message(id: message.id, at: at, kind: .note(note))) }
             case .model:
@@ -127,7 +155,7 @@ import Foundation
         }
         let has = Set(there.map(\.id))
         for message in waiting where !has.contains(message.id) {
-            all.append(Message(id: message.id, at: date(message.created), kind: .mine(Mine(message.text, files: message.files?.map(\.name) ?? [], state: .queued))))
+            all.append(Message(id: message.id, at: date(message.created), kind: .mine(mine(message.text, message.files, .queued))))
         }
         let waits = Set(waiting.map(\.id))
         for one in known.unsent where one.chat == chat && !has.contains(one.id) && !waits.contains(one.id) {
@@ -137,9 +165,38 @@ import Foundation
             case .unsure: .unsure
             case .refused: .refused(one.why ?? String(localized: "Fenir didn’t take this."))
             }
-            all.append(Message(id: one.id, at: date(one.created), kind: .mine(Mine(one.text, state: state))))
+            all.append(Message(id: one.id, at: date(one.created), kind: .mine(Mine(one.text, voice: one.spoken.map { _ in .waits(nil) }, files: (one.files ?? []).compactMap { id in known.uploads.first { $0.id == id }.map(attached) }, state: state))))
         }
         return all
+    }
+
+    private static func attached(_ upload: Upload) -> Attached {
+        Attached(id: upload.id, name: upload.name, size: upload.size, wide: upload.picked?.wide, high: upload.picked?.high, state: upload.picked?.problem.map { .failed($0) } ?? .going)
+    }
+    private static func attached(_ file: Wire.File) -> Attached {
+        let state: Attached.State = switch file.state {
+        case "failed": .failed(file.problem ?? String(localized: "Fenir can’t use this file."))
+        case "gone": .gone
+        case "arriving": .going
+        default: .there
+        }
+        return Attached(id: file.id ?? "", name: file.name, size: file.size, wide: file.wide, high: file.high, state: file.id == nil ? .gone : state)
+    }
+
+    private static func mine(_ text: String, _ files: [Wire.File]?, _ state: Mine.State = .sent) -> Mine {
+        let files = files ?? [], said = files.first { $0.voice == true }
+        let voice: Mine.Voice? = said.map { said in
+            if said.state == "failed" { return .failed(said.problem ?? String(localized: "Fenir couldn’t use this recording.")) }
+            return switch said.heard?.state {
+            case "done": .done
+            case "none": .nobody
+            case "failed": .failed(said.heard?.problem ?? String(localized: "What you said couldn’t be written out."))
+            // Without anything about it, it is either on its way or nobody writes anything out here.
+            case nil where said.state == "ready": .failed(String(localized: "Nothing is written out on this Fenir."))
+            default: .waits(said.heard?.through)
+            }
+        }
+        return Mine(text, voice: voice, files: files.filter { $0.voice != true }.map(attached), state: state)
     }
 
     private static func answer(_ message: Wire.Message, isLast: Bool, problem: String?) -> Answer {
@@ -163,7 +220,7 @@ import Foundation
             }
             return answer
         }
-        for case .made(let made) in message.did { answer.files.append(made.name ?? String(localized: "A file that was deleted")) }
+        for case .made(let made) in message.did { answer.files.append(Attached(id: made.file, name: made.name ?? String(localized: "A file that was deleted"), size: made.size, state: made.name == nil ? .gone : .there)) }
         let isEmpty = message.text.isEmpty
         switch message.state {
         case .stopped:
@@ -219,7 +276,7 @@ import Foundation
     /// What is only there for the bot, and what only a newer Fenir says, isn't shown.
     private static func note(_ message: Wire.Message) -> Note? {
         guard let card = message.card else { return nil }
-        func note(_ title: String, _ about: String? = nil) -> Note { Note(title: title, about: about, text: message.text) }
+        func note(_ title: String, _ about: String? = nil) -> Note { Note(task: card.task, title: title, about: about, text: message.text) }
         switch card.kind {
         case "goal": return note(String(localized: "The task"))
         case "told": return note(String(localized: "Passed on from the chat"))

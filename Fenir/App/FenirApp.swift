@@ -1,7 +1,12 @@
 import UIKit
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {}
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_: UIApplication, willFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Look.letterSystemParts()
+        return true
+    }
+}
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -14,6 +19,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         self.window = window
+        window.overrideUserInterfaceStyle = Brightness.saved.style
         // The tests of how it feels use the example, as it is.
         if CommandLine.arguments.contains("-example") {
             window.rootViewController = RootController(model: AppModel(household: MadeUp.household(now: .now)))
@@ -35,8 +41,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         gate?.end()
         gate = nil
         let page: UIViewController
+        var opens: ((String) -> Void)?
         if let feed = session.feed {
-            page = RootController(model: AppModel(household: feed.household))
+            let model = AppModel(household: feed.household)
+            page = RootController(model: model)
+            opens = { [weak model] in model?.openTapped($0) }
         } else if isInExample {
             let household = MadeUp.household(now: .now)
             household.signOut = { [weak self] in
@@ -54,7 +63,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             page = GateController(gate: gate)
         }
         window.rootViewController?.presentedViewController?.dismiss(animated: false)
+        Pictures.forget()
         window.rootViewController = page
+        page.loadViewIfNeeded()
+        Notices.shared.tapped.opens = opens
         if window.isKeyWindow, !Motion.isCalm { UIView.transition(with: window, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction]) {} }
     }
 

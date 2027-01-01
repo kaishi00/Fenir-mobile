@@ -23,7 +23,7 @@ struct DictationPanel: View {
             }
             Group {
                 if dictation.words.isEmpty {
-                    Text(.listening).opacity(0.6)
+                    Text(dictation.listens ? .listening : .recorded).opacity(0.6)
                 } else {
                     Words(spacing: 6, line: 2) {
                         ForEach(Array(dictation.words.enumerated()), id: \.offset) { _, word in
@@ -41,7 +41,7 @@ struct DictationPanel: View {
             .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
             .padding(.top, 14)
             .padding(.bottom, 10)
-            Wave(moves: dictation.listens && !dictation.words.isEmpty).fill(words.opacity(0.85)).frame(height: 38).accessibilityHidden(true)
+            Wave(moves: dictation.listens && !dictation.words.isEmpty, levels: model.levels).fill(words.opacity(0.85)).frame(height: 38).accessibilityHidden(true)
             if dictation.phase == .interrupted {
                 Text("Interrupted. Nothing was sent.").font(.fenir(.strong, 15)).padding(.top, 8).transition(.opacity)
                     .accessibilityAddTraits(.isStaticText)
@@ -106,10 +106,10 @@ struct DictationPanel: View {
                 HStack(spacing: 8) {
                     cancel(words)
                     Spacer(minLength: 0)
-                    if !dictation.words.isEmpty { goOn(words) }
+                    if dictation.hasSomething { goOn(words) }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    if !dictation.words.isEmpty { goOn(words) }
+                    if dictation.hasSomething { goOn(words) }
                     cancel(words)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,13 +186,17 @@ struct Words: Layout {
     }
 }
 
-/// How loud it is. Made up until there is a microphone.
+/// How loud it is, the last moment at the end. Made up where there is no microphone.
 struct Wave: View {
     let moves: Bool
+    let levels: [Double]
     private var color: Color = .primary
     @Environment(\.accessibilityReduceMotion) private var calm
 
-    init(moves: Bool) { self.moves = moves }
+    init(moves: Bool, levels: [Double] = []) {
+        self.moves = moves
+        self.levels = levels
+    }
 
     func fill(_ color: Color) -> Wave {
         var wave = self
@@ -203,9 +207,10 @@ struct Wave: View {
     var body: some View {
         TimelineView(.animation(paused: calm || !moves)) { time in
             Canvas { context, size in
-                let count = 27, now = time.date.timeIntervalSinceReferenceDate
+                let count = AppModel.levelCount, now = time.date.timeIntervalSinceReferenceDate
                 for i in 0..<count {
-                    let loud = !moves ? 0.1 : calm ? 0.5 : 0.18 + 0.82 * abs(sin(now * 7 + Double(i) * 0.9) * sin(now * 3.1 + Double(i) * 0.37))
+                    let at = i - (count - levels.count)
+                    let loud = !levels.isEmpty ? max(0.1, at >= 0 ? levels[at] : 0) : !moves ? 0.1 : calm ? 0.5 : 0.18 + 0.82 * abs(sin(now * 7 + Double(i) * 0.9) * sin(now * 3.1 + Double(i) * 0.37))
                     let height = max(4, size.height * loud)
                     let x = (size.width - 4) * Double(i) / Double(count - 1)
                     context.fill(Path(roundedRect: CGRect(x: x, y: (size.height - height) / 2, width: 4, height: height), cornerRadius: 2), with: .color(color))

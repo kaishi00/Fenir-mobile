@@ -4,7 +4,12 @@ import SwiftUI
 /// The example shows all that is designed. Its rows lead nowhere, and say so.
 struct SettingsView: View {
     let model: AppModel
+    /// Where it opens.
+    @State var path: [SettingsPlace] = []
     let close: () -> Void
+    /// A page behind one of its rows is open, or none any more.
+    var deeper: (Bool) -> Void = { _ in }
+    @AppStorage(Brightness.key) private var brightness = Brightness.automatic
     @State private var scrolled: CGFloat = 0
     @State private var noteCount = 0
     @State private var triesAway = false
@@ -19,6 +24,32 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        NavigationStack(path: $path) {
+            list.toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: SettingsPlace.self) { place in
+                    switch place {
+                    case .about: AboutPage(model: model)
+                    case .devices: DevicesPage(model: model)
+                    case .notifications: NotificationsPage()
+                    case .look: LookPage()
+                    case .tokens: TokensPage(model: model)
+                    case .people: PeoplePage(model: model)
+                    case .accounts: ModelAccountsPage(model: model) { path.append($0) }
+                    case .account(let id): AccountPage(model: model, id: id)
+                    case .chatgpt: ChatGPTPage(model: model)
+                    case .claude: ClaudePage(model: model)
+                    case .addKey(let provider): AddKeyPage(model: model, provider: provider)
+                    case .addAddress: AddAddressPage(model: model)
+                    case .web: WebPage(model: model) { path.append(.webService($0)) }
+                    case .webService(let service): WebServicePage(model: model, service: service)
+                    }
+                }
+        }
+        .tint(.turn)
+        .onChange(of: path) { _, now in deeper(!now.isEmpty) }
+    }
+
+    private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: model.safeTop + 160 + 12)
@@ -32,6 +63,7 @@ struct SettingsView: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
         .overlay(alignment: .top) { header(SettingsFold(scrolled: scrolled, top: model.safeTop, width: model.width)) }
         .background(Color.page)
+        .ignoresSafeArea() // the model has it
         .modifier(NotInThisTest(taps: noteCount))
         .accessibilityAction(.escape, close)
         .sheet(isPresented: $triesAway) { AwayTrialView() }
@@ -39,8 +71,21 @@ struct SettingsView: View {
 
     /// Only what is true. More comes here as it is built.
     @ViewBuilder private var real: some View {
+        row("About you", "person", go: { path = [.about] }) { EmptyView() }
+        row("Devices & password", "iphone", line: true, go: { path = [.devices] }) { EmptyView() }
+        section(.preferences)
+        row(.notifications, "bell", value: Text(Notices.shared.state == .on ? .notificationsOn : .notificationsOff), go: { path = [.notifications] }) { EmptyView() }
+        row(.appearance, "circle.lefthalf.filled", value: Text(brightness.name), line: true, go: { path = [.look] }) { EmptyView() }
+        if languages.count > 1 {
+            row(.language, "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
+        }
+        section("AI & usage")
+        row("Model accounts", "cpu", go: { path = [.accounts] }) { EmptyView() }
+        row("Web search", "globe", line: true, go: { path = [.web] }) { EmptyView() }
+        row("Token usage", "chart.bar", line: true, go: { path = [.tokens] }) { EmptyView() }
         section("Household & connection")
-        row("Your Fenir", "house", value: Text(verbatim: model.household.address ?? ""))
+        row(.people, "person.2", go: { path = [.people] }) { EmptyView() }
+        row("Your Fenir", "house", value: Text(verbatim: model.household.address ?? ""), line: true)
         row(.connection, "wifi", value: model.household.isOffline ? Text("No connection") : Text(.connected), line: true)
         row("Try reaching it from outside", "point.topleft.down.to.point.bottomright.curvepath", line: true, go: { triesAway = true }) { EmptyView() }
         leave("Sign out") { asksToLeave = true }

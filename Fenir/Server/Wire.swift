@@ -111,7 +111,30 @@ enum Wire {
         var high: Int?
         /// The person spoke it into Fenir.
         var voice: Bool?
+        var heard: Heard?
     }
+
+    /// What is said in a recording. `through`: how much of it is written out, of 100.
+    struct Heard: Codable, Equatable, Sendable {
+        var state: String
+        var through: Int?
+        var language: String?
+        var problem: String?
+    }
+
+    /// One of the person's files, as they have it. `has`: how many of its bytes are there.
+    struct Kept: Codable, Equatable, Sendable {
+        var id: String
+        var size: Int
+        var has: Int
+        var state: String
+        var problem: String?
+        var words: String?
+        var heard: Heard?
+    }
+    struct OneFile: Decodable { var file: Kept }
+    /// Whether what is said gets written out on this Fenir.
+    struct Hearing: Decodable { var on: Bool }
 
     struct Message: Codable, Equatable, Identifiable, Sendable {
         enum From: String, Codable, Sendable { case person, model, fenir }
@@ -328,9 +351,118 @@ extension Wire {
     struct House: Decodable { var setUp: Bool }
     struct SignedIn: Decodable { var person: String; var session: String; var secret: String }
     struct Me: Codable, Equatable, Sendable { var person: String; var name: String; var role: String; var session: String }
+    /// Where someone is signed in. `seen`: when it was used last.
+    struct Device: Decodable, Equatable, Identifiable, Sendable { var id: String; var device: String; var seen: Int }
+    struct Devices: Decodable { var devices: [Device] }
+    struct Someone: Decodable, Equatable, Identifiable, Sendable { var id: String; var name: String; var role: String }
+    struct People: Decodable { var people: [Someone] }
+    struct Invite: Decodable, Equatable, Identifiable, Sendable { var id: String; var name: String; var role: String; var expires: Int }
+    struct Invites: Decodable { var invites: [Invite] }
+    struct NewInvite: Decodable { var id: String; var code: String; var expires: Int }
+    struct Profile: Decodable { var text: String }
+    /// What requests to models took on one day, with one account and for one purpose.
+    struct Spent: Decodable, Equatable, Sendable {
+        struct Amount: Decodable, Equatable, Sendable { var input = 0; var output = 0; var cached: Int? }
+        struct Unknown: Decodable, Equatable, Sendable { var requests = 0; var input = 0 }
+        struct Totals: Decodable, Equatable, Sendable { var final = Amount(); var estimated = Amount(); var unknown = Unknown() }
+        struct Made: Decodable, Equatable, Sendable { var parts: [String: Int] = [:]; var split = 0; var told = 0; var thought = 0 }
+        var day: String
+        var account: String
+        var purpose: String
+        var totals: Totals
+        var made: Made?
+    }
+    struct SpentDays: Decodable { var days: [Spent] }
+    /// Where models come from: a key at a provider, or an address of the household's own.
+    struct ModelAccount: Decodable, Equatable, Identifiable, Sendable {
+        /// A new key that isn't used yet. `again`: when Fenir tries it next, or nil if the provider refused it.
+        struct Pending: Decodable, Equatable, Sendable { var key: String; var why: String; var again: Int? }
+        /// Others here may use it.
+        struct Share: Decodable, Equatable, Sendable { var fast: Bool? }
+        var id: String
+        var kind: String?
+        var provider: String?
+        var name: String
+        var address: String?
+        /// Only how it ends. Empty if it is too short to show any of it.
+        var key: String?
+        var models: [String]?
+        var pending: Pending?
+        var share: Share?
+    }
+    struct OneModelAccount: Decodable { var account: ModelAccount }
+    /// A person's own ChatGPT plan. `others`: whether people besides the owner may use theirs.
+    struct ChatGPTPlan: Decodable, Equatable, Sendable { var allowed: Bool; var signedIn: Bool; var others: Bool; var note: String }
+    /// A person's own Claude plan, in Claude Code on Fenir's computer. `on`: whether people here may use theirs.
+    struct ClaudePlan: Decodable, Equatable, Sendable { var on: Bool; var signedIn: Bool; var note: String }
+    /// What Claude Code says while someone signs in to it.
+    struct ClaudeSays: Decodable, Equatable, Sendable { var id: String?; var said: String?; var open: Bool?; var signedIn: Bool? }
+    struct SignInPage: Decodable { var url: String }
+    /// What the server adds after signing out, such as what it couldn't tell the provider.
+    struct Left: Decodable { var note: String? }
+    /// How bots use the web, for everyone here.
+    struct Web: Decodable, Equatable, Sendable {
+        struct Counted: Decodable, Equatable, Sendable { var person: String; var today: Int; var month: Int }
+        struct Owner: Decodable, Equatable, Sendable { var key: String?; var searxng: String?; var firecrawl: String?; var home: [String]; var people: [Counted] }
+        var on: Bool
+        var service: String
+        var limit: Int?
+        var today: Int
+        var month: Int
+        var note: String
+        /// Only for the owner.
+        var owner: Owner?
+    }
+    struct ModelAccounts: Decodable { var accounts: [ModelAccount] }
     struct Bots: Decodable { var bots: [Bot] }
     struct Chats: Decodable { var chats: [Chat]; var next: String? }
+    struct Tasks: Decodable { var tasks: [Chat]; var next: String? }
     struct Messages: Decodable { var messages: [Message]; var next: String? }
+    struct OneBot: Decodable { var bot: Bot }
+    /// A model that can be chosen. `efforts`: how much it can think, the least first. `effort`: what it does by itself.
+    struct Offered: Decodable, Equatable, Sendable {
+        struct Ref: Codable, Equatable, Sendable { var account: String; var model: String }
+        struct Fast: Codable, Equatable, Sendable { var costs: String; var times: Double? }
+        var ref: Ref
+        var name: String
+        var accountName: String
+        /// Who shares it with the person.
+        var from: String?
+        var efforts: [String]
+        var guessed: Bool?
+        var effort: String?
+        var fast: Fast?
+    }
+    struct Models: Decodable, Equatable, Sendable {
+        struct Problem: Decodable, Equatable, Sendable { var account: String; var why: String }
+        var models: [Offered]
+        var problems: [Problem]
+        var loading: [String]
+        var pins: [Choice]
+    }
+    struct Pins: Decodable { var pins: [Choice] }
+    struct Memory: Decodable, Equatable, Identifiable, Sendable {
+        struct Before: Decodable, Equatable, Sendable { var text: String; var created: Int; var replaced: Int }
+        /// A page or a file that it is from.
+        struct Source: Decodable, Equatable, Sendable { var kind: String; var name: String? }
+        var id: String
+        var text: String
+        var basis: String
+        var created: Int
+        var applies: String?
+        var source: Source?
+        var history: [Before]
+    }
+    struct Memories: Decodable { var memories: [Memory]; var next: String? }
+    struct OneMemory: Decodable { var memory: Memory }
+    struct ForgetPlaces: Decodable, Equatable, Sendable {
+        struct Place: Decodable, Equatable, Sendable { var chat: String; var message: String; var start: Int; var length: Int; var text: String }
+        struct File: Decodable, Equatable, Sendable { var id: String; var name: String }
+        var places: [Place]
+        var texts: [String]
+        var files: [File]
+    }
+    struct Forgotten: Decodable { var forget: String; var until: Int? }
     struct OneChat: Decodable { var chat: Chat }
     struct OneMessage: Decodable { var message: Message }
     /// Without a message, it waits on the server.

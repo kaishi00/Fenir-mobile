@@ -61,10 +61,19 @@ enum AnswerPart: Equatable, Sendable {
         show()
     }
 
+    /// The example hears words, and keeps no sound.
+    func say(_ spoken: Spoken) {}
+    func writeOut(_ spoken: Spoken) {}
+    func goOnWithoutWords(_ message: String) {}
     func tryAgain(_ message: String) {}
     func takeBack(_ message: String) -> String? { nil }
     func askAgain(_ message: String) {}
     func loadOlder() {}
+    /// The example keeps none.
+    func attach(_ picked: [Picked]) async -> [String] { picked.map(\.name) }
+    func detach(_ file: String) {}
+    func picture(_ file: String) async -> Data? { nil }
+    func whole(_ file: Attached) async throws -> URL { throw NoAnswer() }
 
     private func add(_ kind: Message.Kind) -> String {
         lastID += 1

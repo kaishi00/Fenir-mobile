@@ -40,6 +40,11 @@ final class TwoPeople: Way, @unchecked Sendable {
     private var open: [(secret: String, into: AsyncThrowingStream<Piece, any Error>.Continuation)] = []
     var asked: [String] { lock.withLock { _asked } }
     var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
+    /// Nobody has set it up.
+    var isNew: Bool { get { lock.withLock { _isNew } } set { lock.withLock { _isNew = newValue } } }
+    /// It is set up, and the answer never arrives.
+    var losesAnswer: Bool { get { lock.withLock { _losesAnswer } } set { lock.withLock { _losesAnswer = newValue } } }
+    private var _isNew = false, _losesAnswer = false
     /// Answers about chats come late.
     var slow: Bool { get { lock.withLock { _slow } } set { lock.withLock { _slow = newValue } } }
 
@@ -73,7 +78,13 @@ final class TwoPeople: Way, @unchecked Sendable {
         let said = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         func answer(_ what: [String: Any], _ status: Int = 200) throws -> Heard { Heard(status: status, body: try JSONSerialization.data(withJSONObject: what)) }
         switch (method, path) {
-        case ("GET", "/v1/house"): return try answer(["setUp": true])
+        case ("GET", "/v1/house"): return try answer(["setUp": !isNew])
+        case ("POST", "/v1/set-up"):
+            guard isNew, said["code"] as? String == "K7Q2" else { return try answer(["error": "That isn’t the code."], 403) }
+            isNew = false
+            if losesAnswer { throw URLError(.networkConnectionLost) }
+            let who = (said["name"] as? String ?? "").lowercased()
+            return try answer(["person": who, "session": "s", "secret": who])
         case ("POST", "/v1/sign-in"):
             guard let name = said["name"] as? String, said["password"] as? String == "right for \(name)" else { return try answer(["error": "That name and password don’t go together."], 403) }
             #expect(said["keep"] as? String == "secret")
@@ -92,7 +103,8 @@ final class TwoPeople: Way, @unchecked Sendable {
             _ = lock.withLock { _ended.insert(who) }
             return try answer([:])
         case ("GET", "/v1/bots"): return try answer(["bots": [["id": "b-\(who)", "n": 1, "name": "Bot of \(who)", "chat": "c-\(who)", "created": 1, "instructions": "Helps \(who)."]]])
-        case ("GET", "/v1/chats"): return try answer(["chats": [["id": "c-\(who)", "bot": "b-\(who)", "kind": "bot-chat", "n": 2, "title": "", "created": 1, "active": 1, "doing": "nothing"]]])
+        case ("GET", "/v1/chats"): return try answer(["chats": [["id": "c-\(who)", "bot": "b-\(who)", "kind": "bot-chat", "n": 2, "title": "", "created": 1, "active": 1, "doing": "nothing"],
+                                                                      ["id": "t-\(who)", "bot": "b-\(who)", "kind": "task", "n": 2, "title": "Task of \(who)", "created": 1, "active": 1, "doing": "thinking", "task": ["from": "c-\(who)", "goal": "Goal of \(who)", "state": "running", "used": 5]]]])
         case ("GET", "/v1/chats/c-\(who)/messages"): return try answer(["messages": [["id": "m-\(who)", "chat": "c-\(who)", "n": 2, "created": 2, "text": "Secret of \(who)", "from": "person"]]])
         case ("POST", "/v1/chats/c-\(who)/messages"):
             let id = said["id"] as? String ?? "", text = said["text"] as? String ?? ""
@@ -170,6 +182,48 @@ final class TwoPeople: Way, @unchecked Sendable {
         await until("Ben is in") { session.feed?.household.person.name == "Ben" }
     }
 
+    private func atNewFenir() async -> (Session, Gate) {
+        fenir.isNew = true
+        let session = session(), gate = gate(session)
+        gate.place = "fenir.local"
+        gate.find()
+        await until("nobody has set it up") { gate.step == .new && gate.busy == nil }
+        return (session, gate)
+    }
+
+    @Test(.shows("account.sign-in")) func aNewFenirIsSetUpWithItsCode() async {
+        let (session, gate) = await atNewFenir()
+        gate.useSetUpCode()
+        #expect(gate.step == .new && gate.problem != nil)
+        gate.code = "guess"
+        gate.useSetUpCode()
+        (gate.name, gate.newPassword) = ("Ana", "short")
+        gate.setUp()
+        #expect(gate.step == .yourself && gate.problem != nil && !fenir.asked.contains("POST /v1/set-up"))
+        gate.newPassword = "long enough to be one"
+        gate.setUp()
+        await until("the code is refused") { gate.step == .new && gate.busy == nil }
+        #expect(gate.problem == "That isn’t the code." && session.feed == nil && ring.binding == nil)
+        gate.code = " K7Q2 "
+        gate.useSetUpCode()
+        #expect(gate.name == "Ana" && gate.newPassword == "long enough to be one")
+        gate.setUp()
+        await until("Ana is in") { session.feed != nil }
+        #expect(session.feed?.household.person.name == "Ana" && ring.binding?.secret == "ana")
+    }
+
+    @Test func aSetUpWhoseAnswerIsLostGoesOnWithSigningIn() async {
+        let (session, gate) = await atNewFenir()
+        fenir.losesAnswer = true
+        (gate.code, gate.name, gate.newPassword) = ("K7Q2", "Ana", "right for Ana")
+        gate.useSetUpCode()
+        gate.setUp()
+        await until("it says so") { gate.step == .signIn && gate.busy == nil }
+        #expect(gate.problem != nil && session.feed == nil)
+        gate.signIn()
+        await until("Ana is in") { session.feed != nil }
+    }
+
     @Test func aUsedLinkLeadsNowhere() async {
         let session = session(), gate = gate(session)
         gate.place = "https://fenir.local/join#used"
@@ -199,6 +253,7 @@ final class TwoPeople: Way, @unchecked Sendable {
         try? await Task.sleep(for: .milliseconds(120))
         session.feed?.live.saveAndWait()
         #expect(session.feed?.household.conversations.map(\.bot.name) == ["Bot of ben"])
+        #expect(session.feed?.household.besides.map(\.title) == ["Task of ben"] && session.feed?.household.goingOn.map(\.name) == ["Task of ben"])
         await until("only Ben’s is there") { !saved.contains("Secret of ana") && !saved.contains("Ana’s own words") && saved.contains("Secret of ben") }
         #expect(old.live.known == Known(), "and what still runs of hers has nothing")
         await until("the server was told") { fenir.asked.contains("DELETE /v1/sign-in") }
@@ -340,7 +395,7 @@ final class TwoPeople: Way, @unchecked Sendable {
     @Test(.shows("account.end-session")) func anOutboxThatCantBeReadStays() async throws {
         let all = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: all) }
-        for (person, outbox) in [("empty", "[]"), ("broken", "{")] {
+        for (person, outbox) in [("empty", #"{"unsent":[],"uploads":[]}"#), ("broken", "{")] {
             try FileManager.default.createDirectory(at: all.appending(path: person), withIntermediateDirectories: true)
             try Data(outbox.utf8).write(to: all.appending(path: "\(person)/unsent.json"))
         }

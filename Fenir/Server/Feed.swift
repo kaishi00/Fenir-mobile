@@ -2,13 +2,14 @@ import Foundation
 import UIKit
 
 /// Keeps what the screens show at what is known of one person's Fenir.
-@MainActor final class Feed {
+@MainActor final class Feed: Besides {
     let household: Household
     let live: Live
     private var talks: [String: Talk] = [:]
     /// Each bot's own picture, by the picture's ID, and those that are on their way.
     private var pictures: [String: UIImage] = [:]
     private var fetching: Set<String> = []
+    private let voice: Voice
     /// The app is in front of the person. What comes in behind it stays unread.
     var isInFront = true { didSet { if isInFront { readOpen() } } }
 
@@ -17,7 +18,12 @@ import UIKit
         let role = live.me.role == "owner" ? String(localized: "Household owner") : live.me.role == "guest" ? String(localized: "Guest of the household") : String(localized: "Member of the household")
         household = Household(person: Person(name: live.me.name, role: role))
         household.address = address.host() ?? address.absoluteString
-        household.unsent = { [weak live] in live?.known.unsent.count ?? 0 }
+        voice = Voice(live: live)
+        household.unsent = { [weak live] in live.map { $0.known.unsent.count + $0.leftSpoken().count } ?? 0 }
+        household.besidesSource = self
+        household.caring = self
+        household.account = AccountSource(live: live, home: address)
+        household.providers = Providers(live: live)
         live.changed = { [weak self] in self?.changed($0) }
         lists()
     }
@@ -26,11 +32,23 @@ import UIKit
         switch change {
         case .lists: lists()
         case .messages(let chat): refresh(chat)
+        case .box(let chat): talks[chat]?.showBox()
+        case .other("models"): if household.models != nil { Task { try? await loadModels() } }
+        case .other("memory"): household.memoryChanges += 1
+        case .other(let what): household.changes[what, default: 0] += 1
+        case .wrote(let words, let chat): household.wrote(words, chat)
+        case .notWritten(let why, _):
+            household.tell(String(localized: "\(why) What you said is still here, and you can send it as it is."))
+            household.conversationsChanged() // which offers it again
         case .line:
             household.isOffline = live.line.told
             for chat in talks.keys { refresh(chat) }
             // A picture that didn't come without it is asked for again.
-            if live.line.on { lists() }
+            if live.line.on {
+                lists()
+                // Home says so if there is none to answer.
+                if household.models == nil { Task { try? await loadModels() } }
+            }
         }
     }
 
@@ -49,19 +67,28 @@ import UIKit
             all.append(conversation)
             if let model = bot.model { facts[bot.chat] = BotFacts(model: model.model) }
         }
-        for gone in talks.keys.filter({ chat in !all.contains { $0.id == chat } }) { talks[gone] = nil }
+        let owns = Dictionary(uniqueKeysWithValues: bots.map { ($0.chat, OwnBot($0, chat: live.known.state.chats[$0.chat])) })
+        if household.owns != owns { household.owns = owns }
+        let beside = showBesides(bots)
+        for gone in talks.keys.filter({ chat in !(all + beside).contains { $0.id == chat } }) { talks[gone] = nil }
         if household.facts != facts { household.facts = facts }
         if household.conversations.map(\.id) != all.map(\.id) { household.conversations = all }
         household.isLoading = all.isEmpty && !live.known.listed
+        let writesOut = Set(live.known.uploads.filter(\.writes).map(\.chat))
+        if household.writesOut != writesOut { household.writesOut = writesOut }
+        if live.known.hears == true { if household.microphone == nil { household.microphone = voice } } else if household.microphone != nil { household.microphone = nil }
         household.unsentIsOnlyHere = !live.unsentKept && !live.known.unsent.isEmpty
         // Home shows what each bot said last, and what it asks.
-        let chats = Set(bots.map(\.chat))
+        let chats = Set(bots.map(\.chat) + beside.map(\.id))
         if live.onScreen != chats { live.onScreen = chats }
         readOpen()
     }
 
+    /// Nobody is heard any more, as when they sign out.
+    func end() { voice.end() }
+
     private func refresh(_ chat: String) {
-        guard let conversation = household.conversations.first(where: { $0.id == chat }), let talk = talks[chat] else { return }
+        guard let conversation = (household.conversations + household.conversationsBeside).first(where: { $0.id == chat }), let talk = talks[chat] else { return }
         talk.show(bot: conversation.bot, mine: talk.sent())
         readOpen()
     }
@@ -72,9 +99,77 @@ import UIKit
     }
 
     private func readOpen() {
-        guard isInFront, let open = household.conversations.first(where: \.isOpen) else { return }
+        guard isInFront, let open = (household.conversations + household.conversationsBeside).first(where: \.isOpen) else { return }
         talks[open.id]?.read()
     }
+
+    // MARK: Tasks and sessions
+
+    /// The one that was opened last. What needs the person is beside it, since Home asks it.
+    private var opened: String?
+    /// Where something was said before the app broke off. It is offered there.
+    private lazy var spokenIn = Set(live.leftSpoken().map(\.chat))
+
+    private func showBesides(_ bots: [Wire.Bot]) -> [Conversation] {
+        let of = Dictionary(uniqueKeysWithValues: bots.map { ($0.id, $0) }), chats = live.known.state.chats.values.filter { $0.kind != .botChat && of[$0.bot] != nil }.sorted { ($0.active, $0.id) > ($1.active, $1.id) }
+        let all = chats.map { Beside($0, of: of[$0.bot]!.chat) }
+        if household.besides != all { household.besides = all }
+        // A task's helpers are its own business.
+        let tasks = Set(all.filter(\.isTask).map(\.id))
+        let goingOn = zip(chats, all).filter { chat, it in it.isTask && it.goesOn && !tasks.contains(chat.task?.from ?? "") }.map { _, it in GoingOn(id: it.id, bot: it.bot, name: it.title, state: it.inShort, activity: it.activity) }
+        if household.goingOn != goingOn { household.goingOn = goingOn }
+        let before = Dictionary(uniqueKeysWithValues: household.conversationsBeside.map { ($0.id, $0) })
+        let shown = zip(chats, all).filter { chat, it in chat.id == opened || chat.doing == .asks || spokenIn.contains(chat.id) || before[chat.id]?.isOpen == true }.map { chat, it in
+            let bot = self.bot(of[chat.bot]!), conversation = before[chat.id] ?? Conversation(id: chat.id, bot: bot)
+            if talks[chat.id] == nil {
+                let talk = Talk(conversation, live: live) { [weak self] in self?.looked(chat.id) }
+                talks[chat.id] = talk
+                conversation.talk = talk
+            }
+            conversation.show(beside: it)
+            talks[chat.id]?.show(bot: bot, mine: talks[chat.id]?.sent())
+            return conversation
+        }
+        if household.conversationsBeside.map(\.id) != shown.map(\.id) { household.conversationsBeside = shown }
+        return shown
+    }
+
+    func conversation(_ chat: String) -> Conversation? {
+        opened = chat
+        lists()
+        return household.conversationsBeside.first { $0.id == chat }
+    }
+
+    func find(_ chat: String) async throws { try await live.find(chat) }
+
+    /// Where a list of tasks goes on, by the bot and the words that it was asked for.
+    private var pages: [[String]: String] = [:]
+
+    func tasks(of bot: String, words: String, more: Bool) async throws -> (found: [String], more: Bool) {
+        guard let it = live.known.state.bots.values.first(where: { $0.chat == bot }) else { return ([], false) }
+        let page = try await live.tasks(of: it.id, words: words, before: more ? pages[[bot, words]] : nil)
+        pages[[bot, words]] = page.next
+        return (page.chats, page.next != nil)
+    }
+    func sessions(more: Bool) async throws -> Bool { more ? try await live.moreSessions() : live.known.next != nil }
+    func begin(with bot: String) async throws -> String {
+        guard let it = live.known.state.bots.values.first(where: { $0.chat == bot }) else { throw NoAnswer() }
+        return try await live.beginSession(with: it.id)
+    }
+    func act(_ act: BesideAct, on chat: String) async throws {
+        switch act {
+        case .stop: try await live.stopTask(chat)
+        case .goWithout: try await live.goWithout(chat)
+        case .allowMore:
+            let task = live.known.state.chats[chat]?.task
+            try await live.allow(chat, max(task?.most ?? 0, task?.used ?? 0) + Self.more)
+        case .noLimit: try await live.allow(chat, nil)
+        case .rename(let title): try await live.rename(chat, title)
+        case .delete: try await live.delete(chat)
+        }
+    }
+    /// How many more tokens "Allow more" gives a task, as in the web app.
+    nonisolated static let more = 2_000_000
 
     // MARK: Bots
 

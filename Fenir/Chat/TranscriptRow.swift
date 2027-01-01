@@ -12,7 +12,7 @@ struct TranscriptRow {
         case waiting(Message)
         case decided(Decided)
         case ended(Answer.End)
-        case files([String])
+        case files([Attached], isMine: Bool, below: String?)
         case note(Note)
         case refused(String)
     }
@@ -32,14 +32,16 @@ struct TranscriptRow {
         if starts { add("time", .time(Self.time(message.at))) }
         switch message.kind {
         case .mine(let mine):
-            add("mine", .mine(mine))
-            if !mine.files.isEmpty { add("files", .files(mine.files)) }
+            // One that is only files needs no empty bubble.
+            let hasWords = !mine.shown.isEmpty || mine.files.isEmpty
+            if !mine.files.isEmpty { add("files", .files(mine.files, isMine: true, below: hasWords ? nil : mine.below)) }
+            if hasWords { add("mine", .mine(mine)) }
             if case .refused(let why) = mine.state { add("refused", .refused(why)) }
         case .answer(let answer):
             add("answer", .answer(answer))
             if let table = answer.table { add("table", .table(table)) }
             if let gauge = answer.gauge { add("gauge", .gauge(gauge)) }
-            if !answer.files.isEmpty { add("files", .files(answer.files)) }
+            if !answer.files.isEmpty { add("files", .files(answer.files, isMine: false, below: nil)) }
             if let end = answer.end { add("ended", .ended(end)) }
         case .approval, .question:
             add("waiting", .waiting(message))
@@ -55,13 +57,25 @@ struct TranscriptRow {
 }
 
 extension Mine {
+    /// Its words, or what it is while they aren't there.
+    var shown: String { text.isEmpty && voice != nil ? String(localized: "Voice message") : text }
+    var isSpoken: Bool { spokenSeconds != nil || voice != nil }
+
     /// What stands under it in small.
     var below: String? {
         switch state {
         case .leaving: nil
         case .behind: String(localized: "Waits to be sent")
-        case .sent, .refused: spokenSeconds.map(MineCell.spoken)
         case .sending: String(localized: .sending)
+        case .sent, .refused:
+            switch voice {
+            case .waits(let done?): String(localized: "Writing out what you said, \((Double(done) / 100).formatted(.percent.precision(.fractionLength(0))))")
+            case .waits: String(localized: "Writing out what you said")
+            case .nobody: String(localized: "Nobody was heard in it.")
+            case .failed(let why): why
+            case .done: String(localized: .spoken)
+            case nil: spokenSeconds.map(MineCell.spoken)
+            }
         case .waits: String(localized: "Waits for the connection")
         case .unsure: String(localized: "Checking whether it arrived")
         case .queued: String(localized: "Waits its turn")

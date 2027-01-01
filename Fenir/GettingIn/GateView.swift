@@ -45,7 +45,7 @@ struct GateView: View {
             .background(Color.page.ignoresSafeArea())
             // Nothing slides under the way back.
             .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
-                if gate.step == .place { Color.clear.frame(height: 44) } else {
+                if gate.step == .place { Color.page.frame(height: 44) } else {
                     Button { gate.back() } label: {
                         Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
                     }
@@ -86,8 +86,17 @@ struct GateView: View {
             button("Look around first", .looking, go: gate.lookAround)
         case .new:
             title("This Fenir is new")
-            words(Text("Nobody has set it up yet. Open it in a browser on its computer, where it shows a code, and do that first. Then sign in here."))
-            button("I’ve set it up", .looking, go: gate.find)
+            words(Text("Nobody has set it up yet. Its computer shows a code. Type it here, so only someone at that computer can take it over."))
+            entry("Set-up code", $gate.code, .code, capitals: .characters, go: gate.useSetUpCode)
+            button(.goOn, .checking, go: gate.useSetUpCode)
+            quietly("I’ve set it up already", go: gate.find)
+        case .yourself:
+            title("Who are you?")
+            words(Text("You look after this Fenir: you add its models and invite people."))
+            entry(.name, $gate.name, .name, content: .username, capitals: .words) { field = .newPassword }
+            secret("Choose a password", $gate.newPassword, .newPassword, .newPassword, go: gate.setUp)
+            Text(length).font(.fenir(.text, 14)).foregroundStyle(Color.quiet).padding(.top, 6)
+            button("Set up your Fenir", .checking, go: gate.setUp)
         case .signIn:
             title("Sign in")
             entry(.name, $gate.name, .name, content: .username, capitals: .words) { field = .password }
@@ -138,7 +147,7 @@ struct GateView: View {
         text.font(.fenir(.text, 17)).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func entry(_ label: LocalizedStringResource, _ text: Binding<String>, _ which: Field, prompt: String = "", kind: UIKeyboardType = .default, content: UITextContentType, capitals: TextInputAutocapitalization = .never, go: @escaping () -> Void) -> some View {
+    private func entry(_ label: LocalizedStringResource, _ text: Binding<String>, _ which: Field, prompt: String = "", kind: UIKeyboardType = .default, content: UITextContentType? = nil, capitals: TextInputAutocapitalization = .never, go: @escaping () -> Void) -> some View {
         labeled(label, which) {
             TextField(text: text, prompt: Text(verbatim: prompt).foregroundStyle(Color.quiet.opacity(0.6))) { Text(label) }
                 .keyboardType(kind).textInputAutocapitalization(capitals)
@@ -178,7 +187,7 @@ struct GateView: View {
             }
             .foregroundStyle(Color.page)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Color.ink, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 7, bottomTrailingRadius: 20, topTrailingRadius: 7))
+            .background(Color.ink, in: .mainButton)
         }
         .buttonStyle(Press())
         .disabled(gate.busy != nil)

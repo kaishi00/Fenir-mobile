@@ -44,6 +44,13 @@ struct Message: Identifiable, Equatable, Sendable {
 
 /// What the person said.
 struct Mine: Equatable, Sendable {
+    /// What is known of the words of something that was spoken.
+    enum Voice: Equatable, Sendable {
+        /// Of 100, how much of it is written out.
+        case waits(Int?)
+        case done, nobody
+        case failed(String)
+    }
     /// Nothing is said of one that arrived.
     enum State: Equatable, Sendable {
         case sent
@@ -63,11 +70,14 @@ struct Mine: Equatable, Sendable {
     }
     var text: String
     var spokenSeconds: Int?
-    var files: [String] = []
+    /// Nil for what was typed, and for words that came at once.
+    var voice: Voice?
+    var files: [Attached] = []
     var state = State.sent
 
-    init(_ text: String, spokenSeconds: Int? = nil, files: [String] = [], state: State = .sent) {
+    init(_ text: String, spokenSeconds: Int? = nil, voice: Voice? = nil, files: [Attached] = [], state: State = .sent) {
         self.text = text
+        self.voice = voice
         self.spokenSeconds = spokenSeconds
         self.files = files
         self.state = state
@@ -76,6 +86,8 @@ struct Mine: Equatable, Sendable {
 
 /// What Fenir itself says in a chat, such as a reminder or what came of a task.
 struct Note: Equatable, Sendable {
+    /// The task that it is about.
+    var task: String?
     var title: String
     var about: String?
     var text: String
@@ -124,8 +136,8 @@ struct Answer: Equatable, Sendable {
     var text: String
     var state = State.done
     var end: End?
-    /// The names of those that it made.
-    var files: [String] = []
+    /// Those that it made.
+    var files: [Attached] = []
     /// Why it doesn't go on right now, though it will.
     var waitsFor: String?
     var table: [[String]]?
@@ -264,6 +276,12 @@ enum Activity: Equatable, Sendable {
 /// Carries out what the person does in a conversation, and keeps the conversation at what came of it. A server, or the example.
 @MainActor protocol Talking: AnyObject {
     func send(_ text: String, spokenSeconds: Int?)
+    /// Sends what was said as it is.
+    func say(_ spoken: Spoken)
+    /// Has it written out for the message box.
+    func writeOut(_ spoken: Spoken)
+    /// The bot gets a message whose words don't come without them.
+    func goOnWithoutWords(_ message: String)
     func stop()
     func decide(_ message: String, _ decision: Decision)
     /// One of the person's own that was refused.
@@ -273,6 +291,13 @@ enum Activity: Equatable, Sendable {
     /// Has an answer that broke off asked for again.
     func askAgain(_ message: String)
     func loadOlder()
+    /// Into the message box. Gives the names of those that couldn't be taken in.
+    func attach(_ picked: [Picked]) async -> [String]
+    func detach(_ file: String)
+    /// What a picture looks like, small.
+    func picture(_ file: String) async -> Data?
+    /// All of a file, on this phone.
+    func whole(_ file: Attached) async throws -> URL
     /// Whether the person is looking at the conversation.
     func looked(_ isOpen: Bool)
 }
@@ -293,6 +318,8 @@ enum Activity: Equatable, Sendable {
 
     nonisolated let id: String
     private(set) var bot: Bot
+    /// What it is, if it isn't the bot's own one.
+    private(set) var beside: Beside?
     private(set) var activity: Activity = .rests
     /// The approval or question that waits for the person.
     private(set) var waiting: Message?
@@ -301,6 +328,9 @@ enum Activity: Equatable, Sendable {
     private(set) var isOffline = false
     /// Its messages are on their way for the first time.
     private(set) var isLoading = false
+
+    /// What is in its message box besides words.
+    private(set) var attached: [Attached] = []
 
     @ObservationIgnored private(set) var messages: [Message] = []
     @ObservationIgnored private(set) var hasOlder = false
@@ -317,12 +347,24 @@ enum Activity: Equatable, Sendable {
     }
 
     func send(_ text: String, spokenSeconds: Int? = nil) { talk?.send(text, spokenSeconds: spokenSeconds) }
+    func say(_ spoken: Spoken) { talk?.say(spoken) }
+    func writeOut(_ spoken: Spoken) { talk?.writeOut(spoken) }
+    func goOnWithoutWords(_ message: String) { talk?.goOnWithoutWords(message) }
     func stop() { talk?.stop() }
     func decide(_ message: String, _ decision: Decision) { if waiting(message) != nil { talk?.decide(message, decision) } }
     func tryAgain(_ message: String) { talk?.tryAgain(message) }
     func takeBack(_ message: String) -> String? { talk?.takeBack(message) }
     func askAgain(_ message: String) { talk?.askAgain(message) }
     func loadOlder() { if hasOlder { talk?.loadOlder() } }
+    func attach(_ picked: [Picked]) async -> [String] { await talk?.attach(picked) ?? picked.map(\.name) }
+    func detach(_ file: String) { talk?.detach(file) }
+    func picture(_ file: String) async -> Data? { await talk?.picture(file) }
+    func whole(_ file: Attached) async throws -> URL {
+        guard let talk else { throw NoAnswer() }
+        return try await talk.whole(file)
+    }
+    func show(beside: Beside?) { if self.beside != beside { self.beside = beside } }
+    func show(attached: [Attached]) { if self.attached != attached { self.attached = attached } }
 
     private func waiting(_ id: String) -> Message? { messages.last { $0.id == id && $0.waitsForPerson } }
 

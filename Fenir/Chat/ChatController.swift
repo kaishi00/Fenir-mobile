@@ -48,14 +48,20 @@ final class ChatController: UIViewController {
     /// The header was tapped: the bot's own page.
     var openBot: () -> Void = {}
 
+    var openTask: (String) -> Void = { _ in }
+
     /// Puts words back into the message box.
     var edit: (String) -> Void = { _ in }
 
     /// Where the words in the message box start, on screen. A sent message leaves from there.
     var messageBox: (_ spoken: Bool) -> CGPoint? = { _ in nil }
 
-    init(conversation: Conversation, goHome: @escaping () -> Void) {
+    private let look: @MainActor (Attached) async -> Void
+    private var fileActs: FileActs { FileActs(picture: { [weak conversation] in await conversation?.picture($0) }, open: look) }
+
+    init(conversation: Conversation, look: @escaping @MainActor (Attached) async -> Void = { _ in }, goHome: @escaping () -> Void) {
         self.conversation = conversation
+        self.look = look
         self.goHome = goHome
         super.init(nibName: nil, bundle: nil)
     }
@@ -222,7 +228,7 @@ final class ChatController: UIViewController {
         if case .answer(let answer) = row.kind {
             let above = AnswerCell.above(answer.workInShort.map(text.small))
             if answer.state != .done || row.message == roomy {
-                return AnswerCell.height(words: answer.text.isEmpty ? 0 : above + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height)
+                return AnswerCell.height(words: answer.text.isEmpty ? 0 : above + AnswerBody.of(answer.text, in: text, width: width).height)
             }
         }
         let key = "\(row.id)-\(row.kindName)"
@@ -231,8 +237,8 @@ final class ChatController: UIViewController {
         switch row.kind {
         case .time(let time): height = TranscriptText.size(text.small(time), width: width).height
         case .mine(let mine):
-            height = text.bubble(mine.text, width: width).height + (mine.below.map { 4 + TranscriptText.size(text.small($0), width: width).height } ?? 0)
-        case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height
+            height = text.bubble(mine.shown, width: width).height + (mine.below.map { 4 + TranscriptText.size(text.small($0), width: width).height } ?? 0)
+        case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + AnswerBody.of(answer.text, in: text, width: width).height
         case .table, .gauge, .waiting, .decided, .ended, .files, .note, .refused:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
             measure.safeAreaRegions = []
@@ -453,7 +459,7 @@ final class ChatController: UIViewController {
         let start = list.contentOffset.y
         rows[at].kind = .answer(answer)
         resize(at)
-        (cell(at) as? AnswerCell)?.write(answer, text: text)
+        (cell(at) as? AnswerCell)?.write(answer, text: text, width: width)
         if follows { glideToEnd(from: start) } else { showNewer(true) }
         startTicking()
     }
@@ -470,7 +476,7 @@ final class ChatController: UIViewController {
             }
         }
         if conversation.isOpen, let answer = current(id) {
-            UIAccessibility.post(notification: .announcement, argument: "\(conversation.bot.name): \(answer.text)")
+            UIAccessibility.post(notification: .announcement, argument: "\(conversation.bot.name): \(Written.plain(answer.text))")
         }
     }
 
@@ -515,6 +521,7 @@ final class ChatController: UIViewController {
         case .decide(let decision): conversation.decide(message, decision)
         case .askAgain: conversation.askAgain(message)
         case .tryAgain: conversation.tryAgain(message)
+        case .open(let task): openTask(task)
         case .edit: if let words = conversation.takeBack(message) { edit(words) }
         }
     }
@@ -550,11 +557,11 @@ final class ChatController: UIViewController {
 
 private extension TranscriptRow {
     var isMine: Bool { if case .mine = kind { true } else { false } }
-    var isSpoken: Bool { if case .mine(let mine) = kind { mine.spokenSeconds != nil } else { false } }
+    var isSpoken: Bool { if case .mine(let mine) = kind { mine.isSpoken } else { false } }
     var kindName: String {
         switch kind {
         case .time: "time"
-        case .mine(let mine): "mine\(mine.below ?? "")"
+        case .mine(let mine): "mine\(mine.shown)\(mine.below ?? "")"
         case .answer(let answer): "answer\(answer.text.count)"
         case .table: "table"
         case .gauge: "gauge"
@@ -562,7 +569,7 @@ private extension TranscriptRow {
             if case .approval(let approval) = message.kind { "waiting\(approval.problem ?? "")" } else { "waiting" }
         case .decided: "decided"
         case .ended(let end): "ended\(end)"
-        case .files(let names): "files\(names)"
+        case .files(let files, _, let below): "files\(files)\(below ?? "")"
         case .note: "note"
         case .refused(let why): "refused\(why)"
         }
@@ -589,12 +596,12 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
             return mine
         case .answer(let answer):
             let words = cell(AnswerCell.name, AnswerCell.self)
-            words.show(answer, bot: bot, text: text)
+            words.show(answer, bot: bot, text: text, width: width)
             return words
         case .table, .gauge, .waiting, .decided, .ended, .files, .note, .refused:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
-                RowCard(kind: row.kind, bot: bot) { [weak self] in self?.act($0, on: row.message) }
+                RowCard(kind: row.kind, bot: bot, acts: fileActs) { [weak self] in self?.act($0, on: row.message) }
             }.margins(.all, 0)
             return card
         }
@@ -636,16 +643,20 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         guard let at = indexPaths.first?.item else { return nil }
         let row = rows[at], words: String
+        var waits = false
         switch row.kind {
-        case .mine(let mine): words = mine.text
+        case .mine(let mine):
+            words = mine.text
+            if case .waits = mine.voice, mine.state == .sent || mine.state == .queued { waits = true }
         case .answer(let answer) where answer.state == .done: words = answer.text
         default: return nil
         }
-        return UIContextMenuConfiguration(actionProvider: { _ in
-            UIMenu(title: TranscriptRow.time(row.at), children: [
-                UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
-            ])
-        })
+        var actions: [UIAction] = []
+        if !words.isEmpty { actions.append(UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words }) }
+        if waits {
+            actions.append(UIAction(title: String(localized: "Go on without the words"), image: UIImage(systemName: "forward.end")) { [weak self] _ in self?.conversation.goOnWithoutWords(row.message) })
+        }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(title: TranscriptRow.time(row.at), children: actions) })
     }
 
     private func preview(at indexPath: IndexPath) -> UITargetedPreview? {
