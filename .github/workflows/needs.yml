@@ -45,7 +45,8 @@ jobs:
   issue:
     name: Keep the issue current
     needs: list
-    if: ${{ !cancelled() }}
+    # Only at the first try: started again, it would bring back a list that can be older than what is there.
+    if: ${{ !cancelled() && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

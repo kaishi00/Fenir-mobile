@@ -19,6 +19,7 @@ test("one test can show several, and a test that is off or a comment shows none"
   assert.equal(needs(fenir, { "A.swift": `@Test(.shows("chat.reply"), .disabled("later"))\n  // .shows("account.sign-in")` }).has.length, 0)
   assert.equal(needs(fenir, { "A.swift": `@Test(\n  .shows("chat.reply"),\n  .disabled("later (soon)")\n) func a() {}` }).has.length, 0)
   assert.equal(needs(fenir, { "A.swift": `@Suite(.disabled("later")) struct A {\n  @Test(.shows("chat.reply")) func a() {}\n}` }).has.length, 0)
+  assert.deepEqual(needs(fenir, { "A.swift": `@Suite(.disabled("a (b)")) struct A {\n  @Test(.shows("account.sign-in")) func a() { if true {} }\n}\nstruct B { @Test(.shows("chat.reply")) func b() {} }` }).has, ["chat.reply"])
   assert.equal(needs(fenir, { "A.swift": `/* shows("chat.reply") */ let a = "//" // shows("chat.reply")` }).has.length, 0)
   assert.deepEqual(needs(fenir, { "A.swift": `@Test("Says (hi)",\n  .shows("chat.reply"))\n@Test(.disabled("no")) func b() {}` }).has, ["chat.reply"])
 })

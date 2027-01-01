@@ -23,21 +23,26 @@ const areas = {
   notify: "Notifications", models: "Models and tokens", chatgpt: "Models and tokens", claude: "Models and tokens", tokens: "Models and tokens",
 }
 
-/** What is inside the parentheses that open at `at`. */
+/** What is inside the parentheses or braces that open at `at`. */
 function inside(text, at) {
+  const [opens, closes] = text[at] === "{" ? "{}" : "()"
   let depth = 0, quoted = false
   for (let i = at; i < text.length; i++) {
     if (quoted) { if (text[i] === "\\") i++; else if (text[i] === '"') quoted = false; continue }
     if (text[i] === '"') quoted = true
-    else if (text[i] === "(") depth++
-    else if (text[i] === ")" && --depth === 0) return text.slice(at + 1, i)
+    else if (text[i] === opens) depth++
+    else if (text[i] === closes && --depth === 0) return text.slice(at + 1, i)
   }
   return text.slice(at + 1)
 }
-/** The promises that the tests in a file show. One that is turned off shows none, and neither does a file with a suite that is. In a UI test, which has no traits, it is a call: `shows("chat.reply")`. */
+/** The promises that the tests in a file show. One that is turned off shows none, and neither does one in a suite that is. In a UI test, which has no traits, it is a call: `shows("chat.reply")`. */
 function shownIn(text) {
-  const code = text.replace(/"(?:\\.|[^"\\\n])*"|\/\*[^]*?\*\/|\/\/.*/g, (x) => (x[0] === '"' ? x : " ")), lists = []
-  for (const m of code.matchAll(/@Suite\s*\(/g)) if (/\.disabled\b/.test(inside(code, m.index + m[0].length - 1))) return []
+  let code = text.replace(/"(?:\\.|[^"\\\n])*"|\/\*[^]*?\*\/|\/\/.*/g, (x) => (x[0] === '"' ? x : " "))
+  for (const m of [...code.matchAll(/@Suite\s*\(/g)].reverse()) {
+    const open = code.indexOf("{", m.index), body = inside(code, open)
+    if (/\.disabled\b/.test(inside(code, m.index + m[0].length - 1))) code = code.slice(0, m.index) + code.slice(open + body.length + 1)
+  }
+  const lists = []
   for (const m of code.matchAll(/@(?:Test|Suite)\s*\(/g)) {
     const traits = inside(code, m.index + m[0].length - 1)
     if (!/\.disabled\b/.test(traits)) for (const s of traits.matchAll(/\.shows\s*\(/g)) lists.push(inside(traits, s.index + s[0].length - 1))
