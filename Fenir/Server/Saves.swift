@@ -57,8 +57,10 @@ final class Saves: Sendable {
 
     let folder: URL
     private let version: String
-    /// One after the other, in the order in which it was asked for.
-    private let line = DispatchQueue(label: "fenir.saves", qos: .utility)
+    /// One after the other, in the order in which it was asked for. One for everybody, so that whoever comes next finds
+    /// what was left of the one before as it is to be.
+    private static let line = DispatchQueue(label: "fenir.saves", qos: .utility)
+    private var line: DispatchQueue { Self.line }
 
     /// Where the folders of all people are.
     static let all = URL.applicationSupportDirectory.appending(path: "people", directoryHint: .isDirectory)
@@ -169,14 +171,19 @@ final class Saves: Sendable {
     /// Nothing of this person stays. What was asked for before is done by then, so none of it comes back.
     func clear() { line.sync { try? FileManager.default.removeItem(at: folder) } }
 
-    /// What only this phone has stays for when this person is back, and nothing else of theirs.
-    func keepOnly(unsent: [Unsent]) {
-        line.sync {
-            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent != "unsent.json" {
-                try? FileManager.default.removeItem(at: file)
+    /// Nobody is signed in. What only this phone has stays for when whoever wrote it is back, where nobody sees it, and
+    /// nothing else. Nothing waits for this.
+    static func keepUnsent(in all: URL = Saves.all) {
+        line.async {
+            for folder in (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? [] {
+                let outbox = folder.appending(path: "unsent.json")
+                // One that can't be read is kept: nobody knows what is in it.
+                if let data = try? Data(contentsOf: outbox), (try? JSONDecoder().decode([Unsent].self, from: data))?.isEmpty != true {
+                    for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent != outbox.lastPathComponent {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                } else { try? FileManager.default.removeItem(at: folder) }
             }
-            try? makeFolder()
-            try? put(unsent, "unsent")
         }
     }
 
@@ -184,9 +191,11 @@ final class Saves: Sendable {
     func finish() { line.sync {} }
 
     /// What is left of anyone else.
-    static func keepOnly(_ person: String?, in all: URL = Saves.all) {
-        for folder in (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? [] where folder.lastPathComponent != person.map(name) {
-            try? FileManager.default.removeItem(at: folder)
+    static func keepOnly(_ person: String, in all: URL = Saves.all) {
+        line.sync {
+            for folder in (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? [] where folder.lastPathComponent != name(person) {
+                try? FileManager.default.removeItem(at: folder)
+            }
         }
     }
 

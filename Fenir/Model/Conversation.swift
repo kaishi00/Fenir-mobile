@@ -44,11 +44,15 @@ struct Message: Identifiable, Equatable, Sendable {
 
 /// What the person said.
 struct Mine: Equatable, Sendable {
-    /// Nothing is said of one that arrived, or that just left.
+    /// Nothing is said of one that arrived.
     enum State: Equatable, Sendable {
         case sent
-        /// On its way for longer than usual. Fenir hasn't said that it has it.
+        /// Fenir hasn't said that it has it. Nothing is said of that as long as it just left.
+        case leaving
+        /// The same, for longer than usual.
         case sending
+        /// The one before it has to arrive first.
+        case behind
         /// Not tried yet, since there is no connection.
         case waits
         /// It may have arrived. It goes out again until the server says so, and is never there twice.

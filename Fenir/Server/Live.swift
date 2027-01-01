@@ -105,8 +105,8 @@ import Foundation
     }
 
     /// Nobody gets anything of this person any more, whatever is still on its way.
-    /// `keepsUnsent`: what the server never got waits for them, where nobody sees it.
-    func end(forget: Bool, keepsUnsent: Bool = false) {
+    /// `forget`: also nothing of theirs stays on the phone.
+    func end(forget: Bool) {
         over = true
         for task in [connecting, telling, drawing, saving, retry] { task?.cancel() }
         listening?.cancel()
@@ -114,10 +114,8 @@ import Foundation
         for wait in waits.values { wait.cancel() }
         changed = { _ in }
         signedOut = {}
-        if forget {
-            if keepsUnsent { saves.keepOnly(unsent: known.unsent) } else { saves.clear() }
-            known = Known()
-        }
+        if forget { saves.clear() } else if !unsentKept { saves.write(unsent: known.unsent) } // once more, since it may fit by now
+        known = Known()
     }
 
     // MARK: Staying current

@@ -132,8 +132,8 @@ import Foundation
         let waits = Set(waiting.map(\.id))
         for one in known.unsent where one.chat == chat && !has.contains(one.id) && !waits.contains(one.id) {
             let state: Mine.State = switch one.how {
-            case .waiting: isOffline ? .waits : now - one.created < Live.soon ? .sent : .sending
-            case .sending: isOffline ? .unsure : now - one.created < Live.soon ? .sent : .sending
+            case .waiting: isOffline ? .waits : now - one.created < Live.soon ? .leaving : .behind
+            case .sending: isOffline ? .unsure : now - one.created < Live.soon ? .leaving : .sending
             case .unsure: .unsure
             case .refused: .refused(one.why ?? String(localized: "Fenir didn’t take this."))
             }
@@ -196,20 +196,16 @@ import Foundation
         }
         switch of {
         case .command: approval.more = String(localized: "It can do all that your own account on that computer can.")
-        case .site:
-            // All of them, unless the title has the only one.
-            let sites = asked.value.split(separator: " ").map(String.init)
-            if sites.count > 1 || !asked.title.contains(asked.value) { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))).") }
+        case .site: approval.more = String(localized: "It reaches \(asked.value.split(separator: " ").map(String.init).formatted(.list(type: .and))).")
+        case .file:
+            // The site, the file's ID and its name. Without all of them nobody knows what a yes would be for.
+            let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
+            if parts.count == 3 { approval.more = String(localized: "\(parts[0]) gets “\(parts[2])”. You didn’t send or name this file here, so it asks.") } else {
+                approval.may = []
+                approval.more = String(localized: "This app can’t show which file it is. Look at it in Fenir’s web app.")
+            }
         case .doubt: approval.more = String(localized: "Look first, if doing it twice would do harm.")
         case .resume: approval.more = String(localized: "Only you can let it go on.")
-        case .file:
-            // The site, the file's ID and its name. The title cuts off a long one.
-            let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
-            if parts.count == 3, asked.title.contains(parts[0]), asked.title.contains(parts[2]) {
-                approval.more = String(localized: "You didn’t send or name this file here, so it asks.")
-            } else {
-                approval.more = String(localized: "\(parts.first ?? "") gets “\(parts.count == 3 ? parts[2] : asked.value)”. You didn’t send or name this file here, so it asks.")
-            }
         }
         return .approval(approval)
     }

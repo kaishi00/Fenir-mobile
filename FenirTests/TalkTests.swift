@@ -39,11 +39,16 @@ import Testing
             guard case .approval(let asked) = all.last?.kind else { return nil }
             return asked.more
         }
-        #expect(try more("site", "example.com", "Kiko wants to run a command that reaches example.com.") == nil)
+        #expect(try more("site", "example.com", "Kiko wants to run a command that reaches example.com.")?.contains("reaches example.com.") == true)
+        // Another one that only looks like it is no excuse.
+        #expect(try more("site", "example.com", "Kiko wants to run a command that reaches notexample.com.")?.contains("reaches example.com.") == true)
         #expect(try more("site", "example.com", "Kiko wants to run a command.")?.contains("example.com") == true)
         let two = try more("site", "a.example b.example", "Kiko wants to run a command that reaches 2 sites.")
         #expect(two?.contains("a.example") == true && two?.contains("b.example") == true)
-        #expect(try more("file", "a.example f1 my notes.txt", "Kiko wants to give a.example the file “my notes.txt”.")?.contains("notes") == false)
+        #expect(try more("file", "a.example f1 my notes.txt", "Kiko wants to give a.example the file “my notes.txt”.")?.contains("“my notes.txt”") == true)
+        let unclear = Talk.messages(of: "c", in: try known([["id": "m", "did": [approval(["of": "file", "value": "a.example"])]]]))
+        guard case .approval(let nobody) = unclear.last?.kind else { return #expect(Bool(false)) }
+        #expect(nobody.may.isEmpty)
         let cut = try more("file", "a.example f1 my very long notes.txt", "Kiko wants to give a.example the file “my very…”.")
         #expect(cut?.contains("a.example") == true && cut?.contains("my very long notes.txt") == true)
     }
@@ -71,14 +76,14 @@ import Testing
     @Test(.shows("app.slow-connection")) func whatIsSentStandsThereAtOnceAndOnce() throws {
         let one = Unsent(id: "x", chat: "c", text: "Hello", created: 9), other = Unsent(id: "y", chat: "other", text: "Not here", created: 9)
         func mine(_ known: Known, isOffline: Bool = false, now: Int = 10) -> [Mine] { Talk.messages(of: "c", in: known, isOffline: isOffline, now: now).compactMap { if case .mine(let mine) = $0.kind { mine } else { nil } } }
-        #expect(mine(try known([], unsent: [one, other])) == [Mine("Hello")])
+        #expect(mine(try known([], unsent: [one, other])) == [Mine("Hello", state: .leaving)])
         #expect(mine(try known([], unsent: [one]), isOffline: true) == [Mine("Hello", state: .waits)])
         // It takes longer than usual, and nobody has said that it is there.
         var leaves = one
         leaves.how = .sending
-        #expect(mine(try known([], unsent: [leaves])) == [Mine("Hello")])
+        #expect(mine(try known([], unsent: [leaves])) == [Mine("Hello", state: .leaving)])
         #expect(mine(try known([], unsent: [leaves]), now: 5000) == [Mine("Hello", state: .sending)])
-        #expect(mine(try known([], unsent: [one]), now: 5000) == [Mine("Hello", state: .sending)])
+        #expect(mine(try known([], unsent: [one]), now: 5000) == [Mine("Hello", state: .behind)])
         // It arrived, and this phone doesn't know yet.
         #expect(mine(try known([["id": "x", "text": "Hello", "from": "person"]], unsent: [one])) == [Mine("Hello")])
         let waiting: [String: Any] = ["waiting": [["id": "x", "text": "Hello", "how": "after", "created": 9]]]

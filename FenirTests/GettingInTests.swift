@@ -268,7 +268,8 @@ final class TwoPeople: Way, @unchecked Sendable {
         await until("Ana’s chat") { session.feed?.household.conversations.first?.messages.isEmpty == false }
         fenir.end("ana")
         await until("she is out") { session.feed == nil }
-        #expect(session.told != nil && ring.binding == nil && !saved.contains("Secret of ana"))
+        #expect(session.told != nil && ring.binding == nil)
+        await until("nothing is left of hers") { !saved.lowercased().contains("ana") }
     }
 
     /// Ana writes something without a connection, and is signed out on another device before it can go.
@@ -283,7 +284,7 @@ final class TwoPeople: Way, @unchecked Sendable {
         session.feed?.live.nudge()
         await until("she is out") { session.feed == nil }
         #expect(fenir.got.isEmpty && session.told != nil)
-        #expect(saved.contains("Only on this phone") && !saved.contains("Secret of ana"))
+        await until("only that is left of hers") { saved.contains("Only on this phone") && !saved.contains("Secret of ana") }
     }
 
     @Test(.shows("account.end-session")) func whatWasNotSentWaitsForWhoWroteIt() async {
