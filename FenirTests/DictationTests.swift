@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Fenir
 
 /// "An interrupted gesture or incoming phone call must never accidentally send a recording."
@@ -157,7 +158,7 @@ import Testing
 }
 
 extension Bot {
-    static func sample(_ name: String) -> Bot { Bot(id: name, name: name, role: "", picture: name, color: .gray) }
+    static func sample(_ name: String) -> Bot { Bot(id: name, name: name, role: "", face: .picture(UIImage()), color: .gray) }
 }
 
 extension Conversation {

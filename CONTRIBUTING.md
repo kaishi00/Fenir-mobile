@@ -42,6 +42,10 @@ server, its API and the web app are there.
   iOS shows one, also while the phone is locked. `Shared/` is compiled into it
   and the app. `FenirTests/iphone.json` is a copy of Fenir's
   `contract/iphone.json`: both sides are tested with it, so it only changes there.
+- **The faces that bots start with are drawn in Fenir's repository**, in
+  `packages/web/src/faces/drawn.ts`. `Fenir/Look/faces.json` is made from it with
+  `node scripts/faces.mjs ../Fenir` and never changed by hand. `Pose` moves their
+  parts as `drawn.css` does there.
 - **TestFlight builds are started by hand**, on main, with the TestFlight
   workflow. The secrets it signs with are in the GitHub environment `app-store`,
   which only main can use. It makes fresh profiles for every target that ships

@@ -1,12 +1,27 @@
 import Foundation
 import Observation
+import UIKit
 
 struct Bot: Identifiable, Equatable, Sendable {
     let id: String
     var name: String
     var role: String
-    var picture: String
+    var face: Face
     var color: BotColor
+
+    enum Face: Equatable, Sendable {
+        case drawn(Drawing)
+        /// The person's own.
+        case picture(UIImage)
+
+        /// What it gives its bot's place.
+        var color: BotColor {
+            switch self {
+            case .drawn(let drawing): drawing.color
+            case .picture(let picture): picture.strongestColor ?? .gray
+            }
+        }
+    }
 }
 
 struct Message: Identifiable, Equatable, Sendable {

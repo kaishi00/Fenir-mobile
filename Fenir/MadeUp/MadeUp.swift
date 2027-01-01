@@ -4,8 +4,8 @@ import UIKit
 /// An example household, in place of a server.
 @MainActor enum MadeUp {
     static func household(now: Date, quick: Bool = false) -> Household {
-        let nova = bot("Nova", "Everyday and code"), scout = bot("Scout", "Research")
-        let atlas = bot("Atlas", "The house"), mira = bot("Mira", "Writing")
+        let nova = bot("Nova", "Everyday and code", "wolf"), scout = bot("Scout", "Research", "diver")
+        let atlas = bot("Atlas", "The house", "cabin"), mira = bot("Mira", "Writing", "teapot")
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         func answers(_ list: [String]) -> Answers { Answers(list: list, quick: quick) }
 
@@ -71,8 +71,9 @@ import UIKit
         )
     }
 
-    private static func bot(_ name: String, _ role: String) -> Bot {
-        Bot(id: name, name: name, role: role, picture: name, color: UIImage(named: name)?.strongestColor ?? .gray)
+    private static func bot(_ name: String, _ role: String, _ drawing: String) -> Bot {
+        let face = Bot.Face.drawn(Drawing.named(drawing)!)
+        return Bot(id: name, name: name, role: role, face: face, color: face.color)
     }
 
     private static func numbered(_ list: [(Date, Message.Kind)]) -> [Message] {
