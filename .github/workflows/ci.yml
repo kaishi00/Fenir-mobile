@@ -32,6 +32,8 @@ jobs:
           "$(go env GOPATH)/bin/actionlint"
       - name: Check that texts can be translated
         run: node scripts/texts.mjs
+      - name: Test the list of what the phone needs
+        run: node --test scripts/needs.test.mjs
       # The review workflow reads its providers from this file.
       - name: Check opencode.json
         run: jq -e '.provider | length > 0' opencode.json
