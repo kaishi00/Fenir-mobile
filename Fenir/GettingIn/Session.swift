@@ -18,6 +18,10 @@ import Network
     private let unbind: () throws -> Void
     private let way: @Sendable (URL) -> any Way
     private var secret: String?
+    /// How often this phone was signed out.
+    private var outs = 0
+    /// Other words for who is signing in already. Their screen stays as it is.
+    var toldMore: (String) -> Void = { _ in }
     private let network = NWPathMonitor()
 
     /// Tests bring their own keychain and folder.
@@ -38,8 +42,8 @@ import Network
     /// As the app starts.
     func open() {
         if let binding = binding(), let data = try? Data(contentsOf: file), let signed = try? JSONDecoder().decode(Signed.self, from: data), signed.device == binding.device {
-            Saves.keepOnly(signed.me.person, in: people)
             begin(signed.me, server: binding.server, secret: binding.secret)
+            Saves.keepOnly(signed.me.person, in: people) {}
         } else {
             // What is left of a sign-in or sign-out that was cut off belongs to nobody.
             try? unbind()
@@ -52,11 +56,11 @@ import Network
     }
 
     /// Someone signed in, and the server said who they are.
-    func signedIn(_ me: Wire.Me, server: URL, secret: String) throws {
+    func signedIn(_ me: Wire.Me, server: URL, secret: String) async throws {
         end()
         // Before anything of the next person is there, nothing of anyone else is. What they wrote here themselves and
         // Fenir never got goes out now. The ID is random, so it is them at whatever address their Fenir has by now.
-        Saves.keepOnly(me.person, in: people)
+        await Saves.keepOnly(me.person, in: people)
         do {
             try bind(server, secret)
             guard let device = binding()?.device else { throw CocoaError(.fileWriteUnknown) }
@@ -110,12 +114,15 @@ import Network
     private func ended() {
         guard let feed else { return }
         let waits = !feed.live.known.unsent.isEmpty
+        outs += 1
+        let mine = outs
         feed.live.end(forget: false) { kept in
             guard waits, !kept else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.feed == nil else { return }
-                self.told = String(localized: "This phone was signed out. Your chats are safe in Fenir. What you wrote last wasn’t sent, and couldn’t be saved on this phone.")
-                self.changed()
+                guard let self, self.feed == nil, self.outs == mine else { return }
+                let told = String(localized: "This phone was signed out. Your chats are safe in Fenir. What you wrote last wasn’t sent, and couldn’t be saved on this phone.")
+                self.told = told
+                self.toldMore(told)
             }
         }
         self.feed = nil

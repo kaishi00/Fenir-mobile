@@ -21,7 +21,7 @@ import Observation
     var code = ""
     var newPassword = ""
     /// What happened before, such as that the phone was signed out.
-    let told: String?
+    var told: String?
     /// To the example household.
     let lookAround: () -> Void
 
@@ -34,7 +34,7 @@ import Observation
     private var over = false
     private let device: String
     private let way: @Sendable (URL) -> any Way
-    private let done: (Wire.Me, URL, String) throws -> Void
+    private let done: (Wire.Me, URL, String) async throws -> Void
     private let remember: (String?) -> Void
 
     static let shortest = 10
@@ -48,7 +48,7 @@ import Observation
     }
 
     init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) },
-         remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String) throws -> Void) {
+         remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String) async throws -> Void) {
         self.told = told
         self.device = device
         self.way = way
@@ -182,7 +182,7 @@ import Observation
         do {
             let me = try await asker.ask(Wire.Me.self, "GET", "/v1/me")
             if over { throw CancellationError() }
-            try done(me, server, signed.secret)
+            try await done(me, server, signed.secret)
         } catch {
             // Nobody uses this session, so it doesn't stay in their list of devices.
             Task { _ = try? await asker.ask(Anything.self, "DELETE", "/v1/sign-in") }

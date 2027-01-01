@@ -175,25 +175,29 @@ final class Saves: Sendable {
     /// nothing else. Nothing waits for this.
     static func keepUnsent(in all: URL = Saves.all) {
         line.async {
-            sweeps += 1
+            let mine = turn(all)
             for folder in folders(all) {
-                let outbox = folder.appending(path: "unsent.json")
-                // One that can't be read is kept: nobody knows what is in it. The next start looks again.
-                if FileManager.default.fileExists(atPath: outbox.path), (try? Data(contentsOf: outbox)).flatMap({ try? JSONDecoder().decode([Unsent].self, from: $0) })?.isEmpty != true {
-                    sweep(contents(folder).filter { $0.lastPathComponent != outbox.lastPathComponent }[...], sweeps)
+                // Only what surely has nothing unsent goes. Where that can't be read, all stays for the next start.
+                guard let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path).map({ folder.appending(path: $0) }) else { continue }
+                if let outbox = files.first(where: { $0.lastPathComponent == "unsent.json" }), (try? Data(contentsOf: outbox)).flatMap({ try? JSONDecoder().decode([Unsent].self, from: $0) })?.isEmpty != true {
+                    sweep(files.filter { $0 != outbox }[...], of: all, mine)
                 } else { putAway(folder, in: all) }
             }
         }
     }
 
     /// A few at a time, so that whoever signs in meanwhile doesn't wait for it. From then on it is theirs, and this ends.
-    private static func sweep(_ files: ArraySlice<URL>, _ mine: Int) {
-        guard sweeps == mine, !files.isEmpty else { return }
+    private static func sweep(_ files: ArraySlice<URL>, of all: URL, _ mine: Int) {
+        guard turns[all.path] == mine, !files.isEmpty else { return }
         for file in files.prefix(20) { try? FileManager.default.removeItem(at: file) }
-        line.async { sweep(files.dropFirst(20), mine) }
+        line.async { sweep(files.dropFirst(20), of: all, mine) }
     }
-    /// Only on the line. Counts who began or ended a sweep.
-    nonisolated(unsafe) private static var sweeps = 0
+    /// Only on the line. Counts for each place who began a sweep there, or ended it.
+    nonisolated(unsafe) private static var turns: [String: Int] = [:]
+    private static func turn(_ all: URL) -> Int {
+        turns[all.path, default: 0] += 1
+        return turns[all.path]!
+    }
 
     private static func contents(_ folder: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
     /// Everybody's, without what was put away.
@@ -215,12 +219,16 @@ final class Saves: Sendable {
     /// Waits until all is written, for when the app leaves the screen.
     func finish() { line.sync {} }
 
-    /// What is left of anyone else goes.
-    static func keepOnly(_ person: String, in all: URL = Saves.all) {
-        line.sync {
-            sweeps += 1
+    /// What is left of anyone else goes. Nobody's screen stands still for it.
+    static func keepOnly(_ person: String, in all: URL = Saves.all, then done: @escaping @Sendable () -> Void = {}) {
+        line.async {
+            _ = turn(all)
             for folder in folders(all) where folder.lastPathComponent != name(person) { putAway(folder, in: all) }
+            done()
         }
+    }
+    static func keepOnly(_ person: String, in all: URL = Saves.all) async {
+        await withCheckedContinuation { done in keepOnly(person, in: all) { done.resume() } }
     }
 
     private func file(_ name: String) -> URL { folder.appending(path: name.hasPrefix("picture-") ? name : "\(name).json") }

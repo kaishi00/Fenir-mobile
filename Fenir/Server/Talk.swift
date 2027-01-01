@@ -206,7 +206,7 @@ import Foundation
             // The site, the file's ID and its name. Without all of them nobody knows what a yes would be for.
             let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
             // Two files can have the same name.
-            if parts.count == 3, !parts[2].allSatisfy(\.isWhitespace) { approval.more = String(localized: "\(parts[0]) gets “\(parts[2])”, which Fenir knows as file \(parts[1].prefix(8).description). You didn’t send or name this file here, so it asks.") } else {
+            if parts.count == 3, !parts[2].allSatisfy(\.isWhitespace) { approval.more = String(localized: "\(parts[0]) gets “\(parts[2])”, which Fenir knows as file \(parts[1]). You didn’t send or name this file here, so it asks.") } else {
                 approval.may = []
                 approval.more = String(localized: "This app can’t show which file it is. Look at it in Fenir’s web app.")
             }

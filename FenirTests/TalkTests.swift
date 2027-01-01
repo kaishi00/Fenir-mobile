@@ -55,7 +55,7 @@ import Testing
             #expect(asked.may.isEmpty)
         }
         // Two files with one name are two cards.
-        #expect(try more("file", "a.example f1 notes.txt", "") != more("file", "a.example f2 notes.txt", ""))
+        #expect(try more("file", "a.example 01234567-1 notes.txt", "") != more("file", "a.example 01234567-2 notes.txt", ""))
         let cut = try more("file", "a.example f1 my very long notes.txt", "Kiko wants to give a.example the file “my very…”.")
         #expect(cut?.contains("a.example") == true && cut?.contains("my very long notes.txt") == true)
     }

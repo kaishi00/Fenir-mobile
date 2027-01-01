@@ -119,7 +119,7 @@ final class TwoPeople: Way, @unchecked Sendable {
 
     private func gate(_ session: Session) -> Gate {
         let fenir = fenir
-        return Gate(device: "Test", way: { _ in fenir }) { try session.signedIn($0, server: $1, secret: $2) }
+        return Gate(device: "Test", way: { _ in fenir }) { try await session.signedIn($0, server: $1, secret: $2) }
     }
 
     private func signIn(_ name: String, to session: Session) async {
@@ -315,7 +315,7 @@ final class TwoPeople: Way, @unchecked Sendable {
     }
 
     /// The phone may be locked, or its disk in trouble. That says nothing about what is in it.
-    @Test(.shows("account.end-session")) func anOutboxThatCantBeReadStays() throws {
+    @Test(.shows("account.end-session")) func anOutboxThatCantBeReadStays() async throws {
         let all = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: all) }
         for (person, outbox) in [("empty", "[]"), ("broken", "{")] {
@@ -326,11 +326,12 @@ final class TwoPeople: Way, @unchecked Sendable {
         try FileManager.default.createDirectory(at: all.appending(path: "locked/unsent.json"), withIntermediateDirectories: true)
         for at in 0..<50 { try Data("x".utf8).write(to: all.appending(path: "locked/chat-\(at).json")) }
         try FileManager.default.createDirectory(at: all.appending(path: "gone-before"), withIntermediateDirectories: true)
-        let saves = Saves(person: "x", in: all)
+        // Nor does one that can't be looked into go.
+        try Data("x".utf8).write(to: all.appending(path: "closed"))
         Saves.keepUnsent(in: all)
-        for _ in 0..<5 { saves.finish() }
         func left(_ folder: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: all.appending(path: folder).path)) ?? []).sorted() }
-        #expect(left("locked") == ["unsent.json"] && left("broken") == ["unsent.json"] && !left("").contains("empty"))
+        await until("only what may be unsent is left") { left("locked") == ["unsent.json"] && left("") == ["broken", "closed", "locked"] }
+        #expect(left("broken") == ["unsent.json"])
     }
 
     @Test func leavingWorksWithoutAConnection() async {
