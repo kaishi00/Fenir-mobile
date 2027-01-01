@@ -128,7 +128,8 @@ What Fenir promises is listed once, in
 [contract/behaviors.ts](https://github.com/kaishi00/Fenir/blob/main/contract/behaviors.ts)
 in Fenir's repository. A test here names the behavior it shows by the same id,
 and a new behavior gets its id there: `@Test(.shows("chat.reply"))`, on a test
-that would fail if the promise broke here. There is no second list in this
+that would fail if the promise broke here, or `shows("chat.reply")` in a UI test.
+There is no second list in this
 repository.
 
 What the phone doesn't have yet is worked out from that, in the issue "What the

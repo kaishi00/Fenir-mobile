@@ -17,6 +17,12 @@ test("what no test shows is missing, and something new on the server is too", ()
 test("one test can show several, and a test that is off or a comment shows none", () => {
   assert.deepEqual(needs(fenir, { "A.swift": `@Test(.shows("chat.reply", "account.sign-in"))` }).missing, [])
   assert.equal(needs(fenir, { "A.swift": `@Test(.shows("chat.reply"), .disabled("later"))\n  // .shows("account.sign-in")` }).has.length, 0)
+  assert.equal(needs(fenir, { "A.swift": `@Test(\n  .shows("chat.reply"),\n  .disabled("later (soon)")\n) func a() {}` }).has.length, 0)
+  assert.deepEqual(needs(fenir, { "A.swift": `@Test("Says (hi)",\n  .shows("chat.reply"))\n@Test(.disabled("no")) func b() {}` }).has, ["chat.reply"])
+})
+
+test("a UI test shows them with a call", () => {
+  assert.deepEqual(needs(fenir, { "UI.swift": `func testIt() {\n  shows("chat.reply")\n  // shows("account.sign-in")\n}\nfunc shows(_ promises: String...) {}` }).has, ["chat.reply"])
 })
 
 test("a promise that Fenir doesn't have, and one that was left out and is shown, are problems", () => {
