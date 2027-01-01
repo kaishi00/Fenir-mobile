@@ -146,6 +146,8 @@ struct PlanForm: View {
         isWriting = false
         let plan = plan, bot = bot
         trying.go(unsure: String(localized: "No answer came, so it isn’t certain that it was saved. Press the button again. It is never set twice.")) {
+            var setting = setting
+            defer { self.setting = setting } // also when no answer came
             if let before { try await schedules.change(before, to: plan) } else { try await schedules.set(plan, with: bot, &setting) }
             dismiss()
         }
