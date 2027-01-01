@@ -23,13 +23,15 @@ struct DictationPanel: View {
             }
             Group {
                 if dictation.words.isEmpty {
-                    Text("Listening").opacity(0.6)
+                    Text(.listening).opacity(0.6)
                 } else {
                     Words(spacing: 6, line: 2) {
                         ForEach(Array(dictation.words.enumerated()), id: \.offset) { _, word in
                             Text(word).transition(.opacity)
                         }
                     }
+                    // What is said has its own direction, whatever the app is read in.
+                    .environment(\.layoutDirection, dictation.text.startsAtTheRight ? .rightToLeft : .leftToRight)
                     .animation(.easeOut(duration: 0.3), value: dictation.words.count)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(dictation.text)
@@ -56,7 +58,7 @@ struct DictationPanel: View {
         .overlay(alignment: .topLeading) { face }
         .onAppear { Motion.with(.spring(duration: 0.36, bounce: 0.12)) { open = 1 } }
         .onChange(of: dictation.phase) { _, now in
-            if now == .interrupted { AccessibilityNotification.Announcement("Interrupted. Nothing was sent.").post() }
+            if now == .interrupted { AccessibilityNotification.Announcement(String(localized: "Interrupted. Nothing was sent.")).post() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dictation")
@@ -99,21 +101,35 @@ struct DictationPanel: View {
             .font(.fenir(.medium, 15))
             .transition(.opacity)
         } else {
-            HStack(spacing: 8) {
-                button("Cancel", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.endDictation() } }
-                Spacer(minLength: 0)
-                if !dictation.words.isEmpty {
-                    button("Edit", words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.editDictation() } }
-                    button("Send", words, bot.color.color) { Motion.with(.easeOut(duration: 0.17)) { model.sendDictation() } }
+            // Next to each other where they fit, which longer words or larger text may not.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    cancel(words)
+                    Spacer(minLength: 0)
+                    if !dictation.words.isEmpty { goOn(words) }
                 }
+                VStack(alignment: .leading, spacing: 8) {
+                    if !dictation.words.isEmpty { goOn(words) }
+                    cancel(words)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .transition(.opacity.combined(with: .offset(y: 8)))
         }
     }
 
-    private func button(_ title: String, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {
+    private func cancel(_ words: Color) -> some View {
+        button(.cancel, words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.endDictation() } }
+    }
+
+    @ViewBuilder private func goOn(_ words: Color) -> some View {
+        button(.edit, words.opacity(0.14), words) { Motion.with(.easeOut(duration: 0.17)) { model.editDictation() } }
+        button(.send, words, bot.color.color) { Motion.with(.easeOut(duration: 0.17)) { model.sendDictation() } }
+    }
+
+    private func button(_ title: LocalizedStringResource, _ back: Color, _ front: Color, press: @escaping () -> Void) -> some View {
         Button(action: press) {
-            Text(title).font(.fenir(.strong, 16)).lineLimit(1).padding(.horizontal, 17).frame(minHeight: 46)
+            Text(title).font(.fenir(.strong, 16)).padding(.horizontal, 17).padding(.vertical, 8).frame(minHeight: 46)
                 .foregroundStyle(front).background(back, in: .rect(cornerRadius: 12))
         }
         .buttonStyle(Press())

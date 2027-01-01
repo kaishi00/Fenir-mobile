@@ -3,7 +3,7 @@ import Security
 
 /// What only this phone may have: it is in no backup, and never on another one.
 enum Kept {
-    struct Failed: LocalizedError { var status: OSStatus; var errorDescription: String? { "The phone didn’t keep the sign-in (\(status))." } }
+    struct Failed: LocalizedError { var status: OSStatus; var errorDescription: String? { String(localized: "The phone didn’t keep the sign-in (\(status)).") } }
 
     private static func item(_ name: String) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.milim.fenir", kSecAttrAccount: name] }
 

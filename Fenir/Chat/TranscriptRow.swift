@@ -10,7 +10,7 @@ struct TranscriptRow {
         case table([[String]])
         case gauge(Gauge)
         case waiting(Message)
-        case decided(String, stopped: Bool)
+        case decided(Decision)
     }
 
     let id: String
@@ -35,8 +35,8 @@ struct TranscriptRow {
             if let gauge = answer.gauge { add("gauge", .gauge(gauge)) }
         case .approval, .question:
             add("waiting", .waiting(message))
-        case .decided(let choice, let stopped):
-            add("decided", .decided(choice, stopped: stopped))
+        case .decided(let decision):
+            add("decided", .decided(decision))
         }
         return rows
     }

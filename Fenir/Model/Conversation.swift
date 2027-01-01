@@ -30,12 +30,36 @@ struct Message: Identifiable, Equatable, Sendable {
         case answer(Answer)
         case approval(Approval)
         case question(Question)
-        case decided(String, stopped: Bool)
+        case decided(Decision)
     }
 
     let id: Int
     var at: Date
     var kind: Kind
+}
+
+/// What the person said to something that waited.
+enum Decision: Equatable, Sendable {
+    case once, declined
+    /// One of a question's own choices, in the bot's words.
+    case choice(String)
+
+    var allows: Bool { self != .declined }
+    /// As it is shown. What is done about it never depends on this.
+    var words: String {
+        switch self {
+        case .once: String(localized: "Run once")
+        case .declined: String(localized: "Don’t run")
+        case .choice(let choice): choice
+        }
+    }
+    fileprivate var said: String {
+        switch self {
+        case .once: "once"
+        case .declined: "declined"
+        case .choice(let choice): choice
+        }
+    }
 }
 
 struct Answer: Equatable, Sendable {
@@ -55,9 +79,9 @@ struct Answer: Equatable, Sendable {
             let count = steps.count { $0.kind == kind }
             return count == 0 ? nil : kind.did(count)
         }
-        if let workedSeconds { parts.append("\(workedSeconds) s") }
-        let line = parts.joined(separator: ", ")
-        return line.prefix(1).uppercased() + line.dropFirst()
+        if let workedSeconds { parts.append(String(localized: "\(workedSeconds) s", comment: "Seconds")) }
+        let line = parts.formatted(.list(type: .and, width: .narrow))
+        return line.prefix(1).localizedUppercase + line.dropFirst()
     }
 }
 
@@ -69,18 +93,18 @@ struct Step: Equatable, Sendable {
         /// The same in one word, for places without room.
         var doing: String {
             switch self {
-            case .search: "Searching"
-            case .read: "Reading"
-            case .run: "Running"
+            case .search: String(localized: .searching)
+            case .read: String(localized: .reading)
+            case .run: String(localized: .running)
             }
         }
 
         fileprivate func did(_ count: Int) -> String {
-            let times = count == 1 ? "once" : count == 2 ? "twice" : "\(count) times"
-            return switch self {
-            case .search: "searched \(times)"
-            case .read: count == 1 ? "read a page" : "read \(count) pages"
-            case .run: "ran \(count == 1 ? "a command" : "\(count) commands")"
+            // Their plurals are in Shared/Localizable.xcstrings. They stand in a list, so they begin small.
+            switch self {
+            case .search: count == 2 ? String(localized: "searched twice") : String(localized: "searched \(count) times")
+            case .read: String(localized: "read \(count) pages")
+            case .run: String(localized: "ran \(count) commands")
             }
         }
     }
@@ -173,19 +197,19 @@ enum Activity: Equatable, Sendable {
     }
 
     /// The person decided about something that waited.
-    func decide(_ message: Int, _ choice: String, allows: Bool = true) {
+    func decide(_ message: Int, _ decision: Decision) {
         guard let at = messages.firstIndex(where: { $0.id == message }), waiting?.id == message else { return }
-        messages[at].kind = .decided(choice, stopped: !allows)
+        messages[at].kind = .decided(decision)
         settle()
         changed?(.replaced)
-        if allows { begin(after: nil, said: choice, spoken: false) }
+        if decision.allows { begin(after: nil, said: decision.said, spoken: false) }
     }
 
     func stop() {
         guard let running else { return }
         running.task.cancel()
         self.running = nil
-        update(running.answer) { if $0.text.isEmpty { $0.text = $0.steps.isEmpty ? "You stopped this before it began." : "You stopped this." } }
+        update(running.answer) { if $0.text.isEmpty { $0.text = $0.steps.isEmpty ? String(localized: "You stopped this before it began.") : String(localized: "You stopped this.") } }
         finish(running.answer)
     }
 

@@ -160,6 +160,104 @@ import XCTest
         wait("a swipe goes back") { self.isHome }
     }
 
+    /// iOS writes every text that can be translated twice. So this is longer than any language, and one that isn't doubled was forgotten.
+    func testLongTexts() {
+        restart(["-NSDoubleLocalizedStrings", "YES"])
+        XCTAssert(face("Nova").waitForExistence(timeout: 20))
+        picture("17 Home, long")
+        face("Scout").tap()
+        wait("Scout opens") { !self.isHome }
+        sleep(1)
+        picture("18 Scout, long")
+        fits(["message-face", "microphone"])
+        app.buttons["bot-page"].tap()
+        XCTAssert(app.buttons["bot-page-close"].waitForExistence(timeout: 5))
+        sleep(1)
+        picture("19 Scout's page, long")
+        fits(["bot-page-close"])
+        app.buttons["bot-page-close"].tap()
+        sleep(1)
+        let microphone = app.buttons["microphone"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        microphone.press(forDuration: 1.5, thenDragTo: microphone.withOffset(CGVector(dx: 0, dy: -140)))
+        let send = app.buttons["Send Send"]
+        XCTAssert(send.waitForExistence(timeout: 5))
+        sleep(1)
+        picture("20 Saying it, long")
+        for button in [send, app.buttons["Edit Edit"], app.buttons["Cancel Cancel"]] { XCTAssert(app.frame.contains(button.frame), button.label) }
+        app.buttons["Cancel Cancel"].tap()
+        sleep(1)
+        drag(from: CGVector(dx: 0.2, dy: 0.5), to: CGVector(dx: 0.9, dy: 0.5))
+        wait("a swipe goes back") { self.isHome }
+        app.buttons["settings"].tap()
+        XCTAssert(app.buttons["settings-back"].waitForExistence(timeout: 5))
+        sleep(1)
+        picture("21 Settings, long")
+        let written = app.staticTexts.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label) + app.buttons.allElementsBoundByIndex.filter { $0.isHittable }.map(\.label)
+        XCTAssert(written.contains("Preferences Preferences"), written.description)
+        XCTAssert(written.contains { $0.hasPrefix("About you About you") }, written.description)
+    }
+
+    func testReadFromTheRight() {
+        restart(["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
+        XCTAssert(face("Nova").waitForExistence(timeout: 20))
+        picture("22 Home, from the right")
+        XCTAssertLessThan(app.buttons["settings"].frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(face("Nova").frame.midX, face("Mira").frame.midX)
+        face("Atlas").tap()
+        wait("Atlas opens") { !self.isHome }
+        sleep(1)
+        picture("23 Atlas, from the right")
+        XCTAssertLessThan(app.buttons["microphone"].frame.midX, app.buttons["message-face"].frame.midX)
+        drag(from: CGVector(dx: 0.8, dy: 0.5), to: CGVector(dx: 0.1, dy: 0.5))
+        wait("a swipe the other way goes back") { self.isHome }
+        face("Nova").tap()
+        wait("Nova opens") { !self.isHome }
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+            .press(forDuration: 0.02, thenDragTo: box.coordinate(withNormalizedOffset: CGVector(dx: 1.3, dy: 0.5)), withVelocity: 900, thenHoldForDuration: 0)
+        wait("Scout is next") { self.box.label == "Message Scout" }
+        box.tap()
+        app.typeText("Is it loud?")
+        picture("24 Writing, from the right")
+        app.buttons["Send"].tap()
+        sleep(1)
+        picture("25 Thinking, from the right")
+        sleep(4)
+        picture("26 Answered, from the right")
+        app.buttons["message-face"].tap()
+        sleep(1)
+        picture("27 All bots, from the right")
+        app.buttons["message-face"].tap()
+        sleep(1)
+        drag(from: CGVector(dx: 0.8, dy: 0.4), to: CGVector(dx: 0.1, dy: 0.4))
+        wait("a swipe goes back again") { self.isHome }
+        let scout = face("Scout").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        scout.press(forDuration: 1.5, thenDragTo: scout.withOffset(CGVector(dx: 0, dy: -140)))
+        XCTAssert(app.buttons["Edit"].waitForExistence(timeout: 5))
+        sleep(1)
+        picture("28 Saying it, from the right")
+        XCTAssertLessThan(app.buttons["Send"].frame.midX, app.buttons["Cancel"].frame.midX)
+        app.buttons["Cancel"].tap()
+        sleep(1)
+        app.buttons["settings"].tap()
+        XCTAssert(app.buttons["settings-back"].waitForExistence(timeout: 5))
+        sleep(1)
+        picture("29 Settings, from the right")
+        XCTAssertGreaterThan(app.buttons["settings-back"].frame.midX, app.frame.midX)
+        drag(from: CGVector(dx: 0.5, dy: 0.8), to: CGVector(dx: 0.5, dy: 0.55))
+        sleep(1)
+        picture("30 Settings, folded, from the right")
+    }
+
+    private func restart(_ arguments: [String]) {
+        app.terminate()
+        app.launchArguments = arguments
+        app.launch()
+    }
+
+    private func fits(_ names: [String]) {
+        for name in names { XCTAssert(app.frame.contains(app.buttons[name].frame), name) }
+    }
+
     func testLightAndLarge() {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]

@@ -9,26 +9,36 @@ struct SettingsView: View {
     @State private var noteCount = 0
     @State private var triesAway = false
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.openURL) private var openURL
+    /// The languages Fenir is there in. iOS has the choice for each app itself, as soon as there are two.
+    private var languages: [String] { Bundle.main.localizations.filter { $0 != "Base" } }
+    private var language: String {
+        let now = Bundle.main.preferredLocalizations.first ?? "en"
+        return Locale(identifier: now).localizedString(forIdentifier: now) ?? now
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: model.safeTop + 160 + 12)
                 row("About you", "person")
-                row("Devices & password", "iphone", value: "3", line: true)
-                section("Preferences")
-                row("Notifications", "bell", value: "On")
-                row("Appearance", "circle.lefthalf.filled", value: "Automatic", line: true) {
+                row("Devices & password", "iphone", value: Text(3, format: .number), line: true)
+                section(.preferences)
+                row(.notifications, "bell", value: Text(.notificationsOn))
+                row(.appearance, "circle.lefthalf.filled", value: Text(.automaticLook), line: true) {
                     HStack(spacing: -5) {
                         Cut().fill(Color(uiColor: Look.iris)).frame(width: 16, height: 16).offset(y: -2)
                         Cut().fill(Color(uiColor: Look.ice)).frame(width: 16, height: 16).offset(y: 3)
                     }
                 }
-                row("Default send action", "arrow.up", value: "Steer", line: true)
+                if languages.count > 1 {
+                    row(.language, "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
+                }
+                row("Default send action", "arrow.up", value: Text(.steer), line: true)
                 section("AI & usage")
                 broken
-                row("Web search", "globe", value: "Parallel")
-                row("Token usage", "chart.bar", value: "1.0M", line: true) {
+                row("Web search", "globe", value: Text(verbatim: "Parallel"))
+                row("Token usage", "chart.bar", value: Text(1_000_000, format: .number.notation(.compactName).precision(.fractionLength(1))), line: true) {
                     HStack(alignment: .bottom, spacing: 2) {
                         ForEach(Array([12, 15, 9, 14, 17, 13, 10].enumerated()), id: \.offset) { at, height in
                             RoundedRectangle(cornerRadius: 1).fill(at == 6 ? Color.ink : .quiet.opacity(0.55)).frame(width: 3, height: CGFloat(height))
@@ -36,8 +46,8 @@ struct SettingsView: View {
                     }
                 }
                 section("Household & connection")
-                row("People", "person.2", value: "2")
-                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: "Automatic", line: true, go: { triesAway = true }) { EmptyView() }
+                row(.people, "person.2", value: Text(2, format: .number))
+                row("Remote access", "point.topleft.down.to.point.bottomright.curvepath", value: Text(.automaticAccess), line: true, go: { triesAway = true }) { EmptyView() }
                 Color.clear.frame(height: 80)
             }
             .padding(.horizontal, 24)
@@ -75,7 +85,7 @@ struct SettingsView: View {
                 .position(calm ? CGPoint(x: 62, y: fold.top + 96 - fold.scrolled) : fold.circleCenter)
                 .opacity(calm ? max(0, 1 - fold.share * 1.6) : 1)
                 .accessibilityHidden(true)
-            Text("Settings").font(.fenir(.strong, 17)).foregroundStyle(Color.ink)
+            Text(.settings).font(.fenir(.strong, 17)).foregroundStyle(Color.ink)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: fold.width, height: 44)
                 .offset(y: fold.top)
@@ -86,28 +96,28 @@ struct SettingsView: View {
         .allowsHitTesting(false)
         .overlay(alignment: .topLeading) {
             Button(action: close) {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink)
+                Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(Press())
-            .accessibilityLabel("Back")
+            .accessibilityLabel(Text(.back))
             .accessibilityIdentifier("settings-back")
             .padding(.leading, 8)
             .padding(.top, fold.top)
         }
     }
 
-    private func section(_ title: String) -> some View {
+    private func section(_ title: LocalizedStringResource) -> some View {
         Text(title).font(.fenir(.display, 20)).tracking(-0.2).foregroundStyle(Color.ink)
             .padding(.top, 26).padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false) -> some View {
+    private func row(_ title: LocalizedStringResource, _ sign: String, value: Text? = nil, line: Bool = false) -> some View {
         row(title, sign, value: value, line: line) { EmptyView() }
     }
 
-    private func row(_ title: String, _ sign: String, value: String? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: @escaping () -> some View) -> some View {
+    private func row(_ title: LocalizedStringResource, _ sign: String, value: Text? = nil, line: Bool = false, go: (() -> Void)? = nil, @ViewBuilder picture: @escaping () -> some View) -> some View {
         ListRow(title: title, sign: sign, value: value, line: line, press: { if let go { go() } else { noteCount += 1 } }, picture: picture)
     }
 
@@ -123,7 +133,7 @@ struct SettingsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium))
+                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium))
             }
             .foregroundStyle(Color.broken)
             .padding(.horizontal, 12).padding(.vertical, 9)

@@ -30,6 +30,7 @@ final class Notices: NSObject {
 
     /// As the app starts, which can also be in the background, for a tap on a button.
     func start() {
+        Wording.leave()
         UNUserNotificationCenter.current().delegate = self
         buttons()
         answering.interrupted()
@@ -96,8 +97,8 @@ final class Notices: NSObject {
 
     private func buttons() { UNUserNotificationCenter.current().setNotificationCategories([question]) }
     var question: UNNotificationCategory {
-        let once = UNNotificationAction(identifier: "once", title: "Run once", options: unlockFirst ? [.authenticationRequired] : [])
-        let no = UNNotificationAction(identifier: "declined", title: "Don’t run", options: [])
+        let once = UNNotificationAction(identifier: "once", title: String(localized: "Run once"), options: unlockFirst ? [.authenticationRequired] : [])
+        let no = UNNotificationAction(identifier: "declined", title: String(localized: "Don’t run"), options: [])
         return UNNotificationCategory(identifier: Center.question, actions: [once, no], intentIdentifiers: [])
     }
 

@@ -84,7 +84,7 @@ final class ChatController: UIViewController {
         view.addSubview(headerSpace)
 
         var look = UIButton.Configuration.filled()
-        look.title = "New message"
+        look.title = String(localized: "New message")
         look.image = UIImage(systemName: "arrow.down")
         look.imagePadding = 6
         look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(scale: .small)
@@ -109,7 +109,7 @@ final class ChatController: UIViewController {
     }
 
     /// A small round button for one end of the talk. It is there only while that end is far away.
-    private func jump(_ sign: String, _ label: String, _ name: String, go: @escaping () -> Void) -> UIButton {
+    private func jump(_ sign: String, _ label: LocalizedStringResource, _ name: String, go: @escaping () -> Void) -> UIButton {
         var look = UIButton.Configuration.filled()
         look.image = UIImage(systemName: sign)
         look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
@@ -119,7 +119,7 @@ final class ChatController: UIViewController {
         let button = UIButton(configuration: look, primaryAction: UIAction { _ in go() })
         button.bounds.size = CGSize(width: 44, height: 44)
         button.alpha = 0
-        button.accessibilityLabel = label
+        button.accessibilityLabel = String(localized: label)
         button.accessibilityIdentifier = name
         button.layer.shadowOpacity = 0.25
         button.layer.shadowRadius = 8
@@ -139,7 +139,7 @@ final class ChatController: UIViewController {
         addChild(header)
         headerSpace.addSubview(header.view)
         header.didMove(toParent: self)
-        headerSpace.takes = { [headerState] in $0.y < top + ChatHeader.row || !headerState.tucked && ChatHeader.face(top).contains($0) }
+        headerSpace.takes = { [headerState, unowned headerSpace] in $0.y < top + ChatHeader.row || !headerState.tucked && ChatHeader.face(top).contains(headerSpace.way > 0 ? $0 : CGPoint(x: headerSpace.bounds.width - $0.x, y: $0.y)) }
         view.setNeedsLayout()
     }
 
@@ -148,6 +148,7 @@ final class ChatController: UIViewController {
         let size = view.bounds.size
         guard size.width > 0 else { return }
         view.layer.shadowPath = UIBezierPath(rect: view.bounds).cgPath
+        view.layer.shadowOffset.width = -10 * view.way
         headerSpace.frame = CGRect(x: 0, y: 0, width: size.width, height: safeTop + ChatHeader.row + ChatHeader.overhang)
         children.first?.view.frame = headerSpace.bounds
         list.bounds.size = CGSize(width: size.width, height: size.height + beyond)
@@ -165,7 +166,7 @@ final class ChatController: UIViewController {
         let size = newer.intrinsicContentSize
         newer.bounds.size = CGSize(width: size.width, height: max(40, size.height))
         newer.center = CGPoint(x: view.bounds.midX, y: view.bounds.height - covered - 26)
-        let x = view.bounds.width - 14 - 22, y = view.bounds.height - covered - 14 - 22
+        let x = view.way > 0 ? view.bounds.width - 14 - 22 : 14 + 22, y = view.bounds.height - covered - 14 - 22
         toEnd.center = CGPoint(x: x, y: y)
         toTop.center = CGPoint(x: x, y: y - 44 - 8)
     }
@@ -227,7 +228,7 @@ final class ChatController: UIViewController {
         switch row.kind {
         case .time(let time): height = TranscriptText.size(text.small(time), width: width).height
         case .mine(let said, let seconds):
-            height = text.bubble(said, width: width).height + (seconds == nil ? 0 : 4 + TranscriptText.size(text.small("Spoken"), width: width).height)
+            height = text.bubble(said, width: width).height + (seconds == nil ? 0 : 4 + TranscriptText.size(text.small(MineCell.spoken(seconds ?? 0)), width: width).height)
         case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + TranscriptText.size(text.words(answer.text, color: Look.ink), width: width).height
         case .table, .gauge, .waiting, .decided:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
@@ -395,9 +396,9 @@ final class ChatController: UIViewController {
             headerState.landed += 1
             return false
         }
-        // Where the last line of its words belongs, wherever the page is now.
+        // Where the last line of its words begins, wherever the page is now.
         let bubble = cell.bubble, inset = text.bubbleInsets
-        let goal = cell.contentView.convert(CGPoint(x: bubble.center.x - bubble.bounds.width / 2 + inset.left, y: bubble.center.y + bubble.bounds.height / 2 - inset.bottom), to: view)
+        let goal = cell.contentView.convert(CGPoint(x: bubble.center.x - (bubble.bounds.width / 2 - inset.left) * cell.way, y: bubble.center.y + bubble.bounds.height / 2 - inset.bottom), to: view)
         let left = flight.left(to: goal, at: now)
         bubble.transform = CGAffineTransform(translationX: left.x, y: left.y)
         return true
@@ -546,7 +547,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         case .table, .gauge, .waiting, .decided:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
-                RowCard(kind: row.kind, bot: bot) { [weak self] in self?.conversation.decide($0, $1, allows: $2) }
+                RowCard(kind: row.kind, bot: bot) { [weak self] in self?.conversation.decide($0, $1) }
             }.margins(.all, 0)
             return card
         }
@@ -593,7 +594,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         }
         return UIContextMenuConfiguration(actionProvider: { _ in
             UIMenu(title: TranscriptRow.time(row.at), children: [
-                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
+                UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words },
             ])
         })
     }

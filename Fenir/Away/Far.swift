@@ -4,7 +4,7 @@ import IrohLib
 /// The way to a server without an address. It keeps one connection, which goes on when the phone changes networks,
 /// and makes a new one when that is gone.
 actor Far {
-    struct Unreachable: LocalizedError { var errorDescription: String? { "Fenir can’t be reached right now." } }
+    struct Unreachable: LocalizedError { var errorDescription: String? { String(localized: "Fenir can’t be reached right now.") } }
 
     /// This phone's own key, which the server ties the sign-in to.
     private let secret: Data

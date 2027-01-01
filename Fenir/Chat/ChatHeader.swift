@@ -40,7 +40,7 @@ struct ChatHeader: View {
                 Image(systemName: "house").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(Press())
-            .accessibilityLabel("Home")
+            .accessibilityLabel(Text(.home))
             .foregroundStyle(bot.color.words)
             .padding(.leading, 8)
             .padding(.top, safeTop - 4)

@@ -28,6 +28,13 @@ enum Center {
         return try? JSONDecoder().decode(Notice.Info.self, from: data)
     }
 
+    /// As the relay gave it, in the app's language.
+    static func unopened(_ content: UNNotificationContent, _ wording: Wording) -> UNNotificationContent {
+        guard let own = content.mutableCopy() as? UNMutableNotificationContent else { return content }
+        own.body = wording.unopened
+        return own
+    }
+
     static func content(_ notice: Notice, silent: Bool = false) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = notice.title

@@ -165,7 +165,8 @@ final class RootController: UIViewController {
         chat.messageBox = { [weak self] spoken in
             guard let self else { return nil }
             // Where the last line in the message box starts, at its lower edge. What was said starts at the box's own edge.
-            return CGPoint(x: spoken ? 12 + 20 : 12 + 6 + 46 + 6, y: self.dockSpace.frame.maxY - 6 - 11)
+            let x: CGFloat = spoken ? 12 + 20 : 12 + 6 + 46 + 6
+            return CGPoint(x: self.view.way > 0 ? x : self.width - x, y: self.dockSpace.frame.maxY - 6 - 11)
         }
         return chat
     }
@@ -192,7 +193,12 @@ final class RootController: UIViewController {
 
     private func page(_ id: String?) -> UIView? { id.flatMap { chats[$0]?.view } }
 
-    private func shift(_ page: UIView, _ x: CGFloat) { page.transform = CGAffineTransform(translationX: x, y: 0) }
+    /// `x`: how far a page is from its place, forward. That is to the left where people read from the right, and nothing else here has to know.
+    private func shift(_ page: UIView, _ x: CGFloat) { page.transform = CGAffineTransform(translationX: x * view.way, y: 0) }
+    private func shifted(_ page: UIView) -> CGFloat { page.transform.tx * view.way }
+    /// The same for a finger.
+    private func moved(_ pan: UIPanGestureRecognizer) -> CGFloat { pan.translation(in: view).x * view.way }
+    private func speed(_ pan: UIPanGestureRecognizer) -> CGFloat { pan.velocity(in: view).x * view.way }
 
     /// Moves pages to their places, from wherever they are, at the speed the finger left them.
     private func move(_ places: [(UIView, CGFloat)], over time: TimeInterval, speed: CGFloat = 0, then: @escaping () -> Void) {
@@ -202,7 +208,7 @@ final class RootController: UIViewController {
             finishMoving()
             return
         }
-        let left = first.1 - first.0.transform.tx
+        let left = first.1 - shifted(first.0)
         let spring = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: abs(left) > 1 ? max(-30, min(30, speed / left)) : 0, dy: 0))
         let movement = UIViewPropertyAnimator(duration: time, timingParameters: spring)
         movement.isUserInteractionEnabled = true
@@ -278,7 +284,7 @@ final class RootController: UIViewController {
     // MARK: Swipes
 
     @objc private func pulledBack(_ pan: UIPanGestureRecognizer) {
-        let moved = pan.translation(in: view).x
+        let moved = self.moved(pan)
         switch pan.state {
         case .began:
             // Caught on its way in, the page stays under the finger where it is.
@@ -288,12 +294,12 @@ final class RootController: UIViewController {
                 whenMoved = nil
             }
             if let settings {
-                pull = .back(top: settings.view, under: pages, from: settings.view.transform.tx)
+                pull = .back(top: settings.view, under: pages, from: shifted(settings.view))
                 pages.isHidden = false
                 dockSpace.isHidden = false
             } else if let top = page(model.current) {
                 home.view.isHidden = false
-                pull = .back(top: top, under: home.view, from: top.transform.tx)
+                pull = .back(top: top, under: home.view, from: shifted(top))
             }
             pan.setTranslation(.zero, in: view)
         case .changed:
@@ -306,7 +312,7 @@ final class RootController: UIViewController {
                 setNeedsStatusBarAppearanceUpdate()
             }
         case .ended:
-            endBack(finishes: Swipe.finishes(distance: page(pull), speed: pan.velocity(in: view).x, width: width), speed: pan.velocity(in: view).x)
+            endBack(finishes: Swipe.finishes(distance: page(pull), speed: speed(pan), width: width), speed: speed(pan))
         case .cancelled, .failed:
             // Taken away by a call or the system: it goes back to where it was.
             endBack(finishes: false, speed: 0)
@@ -315,7 +321,7 @@ final class RootController: UIViewController {
     }
 
     private func page(_ pull: Pull?) -> CGFloat {
-        if case .back(let top, _, _) = pull { top.transform.tx } else { 0 }
+        if case .back(let top, _, _) = pull { shifted(top) } else { 0 }
     }
 
     private func endBack(finishes: Bool, speed: CGFloat) {
@@ -334,7 +340,7 @@ final class RootController: UIViewController {
 
     @objc private func pulledAside(_ pan: UIPanGestureRecognizer) {
         guard let current = model.current, let top = page(current) else { return }
-        let moved = pan.translation(in: view).x
+        let moved = self.moved(pan)
         let next = model.neighbor(moved < 0 ? 1 : -1)
         switch pan.state {
         case .began:
@@ -360,7 +366,7 @@ final class RootController: UIViewController {
         case .ended, .cancelled, .failed:
             guard case .side(let x) = pull else { return }
             pull = nil
-            let speed = pan.velocity(in: view).x, side: CGFloat = x < 0 ? -1 : 1
+            let speed = self.speed(pan), side: CGFloat = x < 0 ? -1 : 1
             if pan.state == .ended, let next, Swipe.finishes(distance: abs(x), speed: speed * side, width: width) {
                 go(to: next, speed: speed, pulled: true)
             } else {
@@ -455,16 +461,17 @@ extension RootController: UIGestureRecognizerDelegate {
             let y = pan.location(in: dockSpace).y
             return model.current != nil && !model.isWriting && !model.choosing && model.dictation == nil && y > dockSpace.bounds.height - model.composerHeight
         }
-        guard speed.x > 0, settings != nil || model.current != nil else { return false }
+        guard speed.x * view.way > 0, settings != nil || model.current != nil else { return false }
         let at = pan.location(in: view)
-        return settings != nil || !dockTakes(view.convert(at, to: dockSpace)) && !scrollsLeft(at)
+        return settings != nil || !dockTakes(view.convert(at, to: dockSpace)) && !scrollsBack(at)
     }
 
     /// A wide table or a line of code scrolls first.
-    private func scrollsLeft(_ point: CGPoint) -> Bool {
+    private func scrollsBack(_ point: CGPoint) -> Bool {
         var under = view.hitTest(point, with: nil)
         while let view = under {
-            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1, scroll.contentOffset.x > 0 { return true }
+            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.way > 0 ? scroll.contentOffset.x > 0 : scroll.contentOffset.x < scroll.contentSize.width - scroll.bounds.width { return true }
             under = view.superview
         }
         return false

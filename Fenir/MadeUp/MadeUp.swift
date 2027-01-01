@@ -132,7 +132,7 @@ import UIKit
             let text: String
             var steps: [Step] = []
             switch said {
-            case "Run once": text = "It’s on GitHub now, and the checks have started. I’ll tell you if one of them fails."
+            case "once": text = "It’s on GitHub now, and the checks have started. I’ll tell you if one of them fails."
             case "Quiet": text = "Then the Fjell 8 stays first. At night it makes about as much noise as a fridge."
             case "Cheap": text = "Then I’d take the Calora S. It’s 2,300 less, but you’d hear it with the window open."
             default:

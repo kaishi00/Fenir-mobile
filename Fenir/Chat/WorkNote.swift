@@ -45,7 +45,7 @@ struct WorkNote: View {
             .animation(Motion.isCalm ? nil : Motion.bounce, value: state.steps.count)
             HStack(spacing: 7) {
                 Sign(activity: now == nil ? .thinks : .works(""), size: 15)
-                rolling(now?.purpose ?? "Thinking", .fenir(.medium, 14.5), .working)
+                rolling(now?.purpose ?? String(localized: .thinking), .fenir(.medium, 14.5), .working)
             }
             if let now { rolling(now.detail, .fenir(.text, 13), .quiet).padding(.leading, 22) }
         }

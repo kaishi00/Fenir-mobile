@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+import UserNotifications
 @testable import Fenir
 
 // Tags are ids of contract/behaviors.ts in Fenir's repository.
@@ -52,6 +53,21 @@ func shown(_ text: String, binding: PhoneBinding = ana, standing: [Notice] = [])
 }
 private let question = #","asks":{"id":"5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11","of":"command","title":"Fenir wants to run a command.","what":"rm -r old\n# 旧","sites":null,"may":["once","chat"]}"#
 
+/// A bundle with a language that no app has. Its texts are the English ones with "qx" before them.
+private struct MadeUpLanguage {
+    let bundle: Bundle
+    init() throws {
+        let texts = [
+            "There is something new.", "Notifications work on this phone.", "New answer", "A question waits for you. Open the chat to answer it.", "There’s no whole answer. Open the chat to go on.",
+            "Waits for your answer", "No whole answer", "Wants to run a command on Fenir’s computer", "Wants to run a command that goes online", "Reaches %@", "Reminder // a notification that the person asked for",
+        ]
+        let place = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).bundle"), folder = place.appending(path: "qx.lproj")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try PropertyListEncoder().encode(Dictionary(uniqueKeysWithValues: texts.map { ($0, "qx \($0)") })).write(to: folder.appending(path: "Localizable.strings"))
+        bundle = try #require(Bundle(url: place))
+    }
+}
+
 @Suite(.tags(.notifyIPhone)) struct NoticeTests {
     @Test func opensWhatTheServerSealed() throws {
         let all = try Examples.read(), key = try P256.KeyAgreement.PrivateKey(rawRepresentation: from64(all.phone.privateKey))
@@ -86,7 +102,7 @@ private let question = #","asks":{"id":"5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11","o
     /// Whoever says yes there sees all that they say yes to.
     @Test func aQuestionShowsItsWholeCommand() throws {
         let one = try shown(told(more: question))
-        #expect(one.subtitle == "Fenir wants to run a command." && one.body == "rm -r old\n# 旧")
+        #expect(one.subtitle == "Wants to run a command on Fenir’s computer" && one.body == "rm -r old\n# 旧")
         #expect(one.info.approval == "5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11")
         let site = try shown(told(more: question.replacingOccurrences(of: #""sites":null"#, with: #""sites":"a.example b.example""#)))
         #expect(site.body == "Reaches a.example, b.example\nrm -r old\n# 旧")
@@ -107,6 +123,58 @@ private let question = #","asks":{"id":"5B0F3A52-7A55-4C36-9A3C-0D8A4B8F1C11","o
         #expect(Arrival.of(try seal(#"{"device":"\#(ana.device)","gone":["n1","n9"]}"#, for: ana), binding: ana, standing: standing) == .takeAway(["n1"]))
         guard case .show(_, _, let names) = Arrival.of(try seal(told(id: "n3", chat: "c3", more: #","gone":["n2"]"#), for: ana), binding: ana, standing: standing) else { Issue.record("It wasn't shown"); return }
         #expect(names == ["n2"])
+    }
+
+    /// Told apart in the app's language, whatever the server wrote and whether previews are on. Each text here is one that
+    /// only the made-up language has, so one that stayed English fails.
+    @Test func everyKindSaysWhatItIsInTheLanguageOfTheApp() throws {
+        let app = try MadeUpLanguage(), wording = Wording.of("qx", in: app.bundle)
+        func shown(_ name: String, _ change: (String) -> String = { $0 }) throws -> Notice {
+            let phone = PhoneBinding(server: ana.server, secret: ""), opens = change(try Examples.read()[name].opens)
+            let text = opens.replacingOccurrences(of: "5b0f3a52-7a55-4c36-9a3c-0d8a4b8f1c11", with: phone.device)
+            guard case .show(let notice, _, _) = Arrival.of(try seal(text, for: phone), binding: phone, standing: [], wording: wording) else { throw Sealed.Broken() }
+            return notice
+        }
+        let hidden = { (why: String) in try shown("hidden") { $0.replacingOccurrences(of: #""why":"answered""#, with: #""why":"\#(why)""#) }.body }
+        // Previews off. All five are different, so a question is never taken for an answer.
+        let plain = try ["answered", "needs-you", "reminder", "test"].map(hidden) + [shown("hidden question").body]
+        #expect(plain.allSatisfy { $0.hasPrefix("qx ") } && Set(plain).count == 5, "\(plain)")
+        #expect(try shown("hidden question").info.approval == nil)
+        #expect(try hidden("of a newer server") == "qx There is something new.", "never as something that it isn't")
+        // Previews on.
+        #expect(try shown("answered").subtitle == "" && shown("answered").body == "Tea is ready 茶")
+        let failed = try shown("failed"), asks = try shown("question")
+        #expect(failed.subtitle == "qx No whole answer" && failed.body == "No model answered.")
+        #expect(asks.subtitle == "qx Wants to run a command on Fenir’s computer" && asks.body == "rm -r old\n# 旧")
+        let site = try shown("question") { $0.replacingOccurrences(of: #""of":"command""#, with: #""of":"site""#).replacingOccurrences(of: #""sites":null"#, with: #""sites":"a.example""#) }
+        #expect(site.subtitle == "qx Wants to run a command that goes online" && site.body == "qx Reaches a.example\nrm -r old\n# 旧")
+        // Not one that can be answered there, so it shows what the server wrote, and what it is.
+        let later = try shown("question") { $0.replacingOccurrences(of: #""once","#, with: "") }
+        #expect(later.subtitle == "qx Waits for your answer" && later.info.approval == nil)
+    }
+
+    @Test func oneThatCannotBeOpenedIsInTheLanguageOfTheAppToo() throws {
+        let given = UNMutableNotificationContent()
+        given.title = "Fenir"
+        given.body = "There is something new."
+        let own = Center.unopened(given, .of("qx", in: try MadeUpLanguage().bundle))
+        #expect(own.title == "Fenir" && own.body == "qx There is something new.")
+        // The relay names this text by its key, and iOS looks it up in the app.
+        #expect(Bundle.main.localizedString(forKey: "There is something new.", value: "missing", table: nil) == "There is something new.")
+        #expect(Wording.of("no such language").unopened == "There is something new.")
+    }
+
+    /// iOS may run the extension in another language than the app, so the app leaves its own for it.
+    @MainActor @Test func theExtensionHasTheLanguagesOfTheApp() throws {
+        let shared = try #require(UserDefaults(suiteName: Keychain.group)), ask = Notices.shared.askApple
+        defer { Notices.shared.askApple = ask }
+        Notices.shared.askApple = {}
+        shared.removeObject(forKey: "language")
+        Notices.shared.start()
+        #expect(shared.string(forKey: "language") == Bundle.main.preferredLocalizations.first)
+        let folder = try #require(Bundle.main.builtInPlugInsURL), its = try #require(Bundle(url: folder.appending(path: "NotificationService.appex")))
+        #expect(Set(its.localizations) == Set(Bundle.main.localizations))
+        #expect(its.localizedString(forKey: "There is something new.", value: "missing", table: nil) == "There is something new.")
     }
 
     /// Ana signed out, Ben signed in on the same phone, and one of hers was still on its way.

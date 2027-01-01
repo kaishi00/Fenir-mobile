@@ -15,6 +15,16 @@ import Testing
         }
     }
 
+    /// Answers with what it was told.
+    private struct Repeats: Answering {
+        func answer(to said: String, spoken: Bool, in conversation: String) -> AsyncStream<AnswerPart> {
+            AsyncStream { stream in
+                stream.yield(.word(said))
+                stream.finish()
+            }
+        }
+    }
+
     private func answers(_ conversation: Conversation) -> [Answer] {
         conversation.messages.compactMap { if case .answer(let answer) = $0.kind { answer } else { nil } }
     }
@@ -40,6 +50,9 @@ import Testing
         talk.send("Is it quiet?")
         while talk.isAnswering { await Task.yield() }
         #expect(answers(talk).first?.workInShort == "Searched twice, read a page, 1 s")
+        let did = { (kinds: [Step.Kind]) in Answer(text: "Done", steps: kinds.map { Step(kind: $0, purpose: "", detail: "") }).workInShort }
+        #expect(did([.search]) == "Searched once" && did([.search, .search, .search]) == "Searched 3 times")
+        #expect(did([.run]) == "Ran a command" && did([.read, .read, .run, .run]) == "Read 2 pages, ran 2 commands")
     }
 
     @Test func stoppingEndsIt() {
@@ -55,15 +68,29 @@ import Testing
         let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
         let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Silent())
         #expect(talk.activity == .needsYou)
-        talk.decide(1, "Don’t run", allows: false)
-        talk.decide(1, "Run once")
+        talk.decide(1, .declined)
+        talk.decide(1, .once)
         #expect(talk.waiting == nil)
-        #expect(talk.messages.map(\.kind) == [.decided("Don’t run", stopped: true)])
+        #expect(talk.messages.map(\.kind) == [.decided(.declined)])
         #expect(!talk.isAnswering)
+    }
+
+    /// What a decision sends is the same in every language.
+    @Test func aDecisionIsNotSentAsItIsShown() async {
+        let ask = Message(id: 1, at: .now, kind: .approval(Approval(title: "Run it?", about: "", command: "ls")))
+        let talk = Conversation(bot: .sample("Nova"), messages: [ask], source: Repeats())
+        talk.decide(1, .once)
+        while talk.isAnswering { await Task.yield() }
+        #expect(answers(talk).map(\.text) == ["once"])
     }
 }
 
 struct SwipeTests {
+    @Test func whatIsSaidHasItsOwnDirection() {
+        #expect("مرحبا Nova".startsAtTheRight && "12 שלום".startsAtTheRight)
+        #expect(!"Hello مرحبا".startsAtTheRight && !"你好".startsAtTheRight && !"12".startsAtTheRight)
+    }
+
     @Test func aSwipeFinishesWhenItIsFarOrFast() {
         #expect(Swipe.finishes(distance: 150, speed: 0, width: 393))
         #expect(!Swipe.finishes(distance: 120, speed: 0, width: 393))

@@ -23,20 +23,20 @@ import Foundation
         // It was for whoever was signed in here before, so nothing of it is said again.
         guard let home, home.binding.device == notice.info.device else {
             let info = Notice.Info(device: "", id: UUID().uuidString)
-            return say(Notice(title: "Fenir", body: "Your answer wasn’t sent, because whoever was asked isn’t signed in here anymore.", info: info))
+            return say(Notice(title: "Fenir", body: String(localized: "Your answer wasn’t sent, because whoever was asked isn’t signed in here anymore."), info: info))
         }
         change { $0[approval] = Pending(info: notice.info, bot: notice.title) }
         defer { change { $0[approval] = nil } }
         do {
             let counts = try await home.answer(said, to: approval)
-            if counts == "withdrawn" { tell(notice, "The question was taken back before your answer came. Nothing was run because of it.") }
-            else if counts != said { tell(notice, "This was answered before, so your answer changed nothing.") }
+            if counts == "withdrawn" { tell(notice, String(localized: "The question was taken back before your answer came. Nothing was run because of it.")) }
+            else if counts != said { tell(notice, String(localized: "This was answered before, so your answer changed nothing.")) }
         } catch HomeServer.Trouble.never {
-            tell(notice, "Not sent. Your Fenir couldn’t be reached. Open the chat to answer there.")
+            tell(notice, String(localized: "Not sent. Your Fenir couldn’t be reached. Open the chat to answer there."))
         } catch HomeServer.Trouble.refused {
-            tell(notice, "Not sent. Your Fenir didn’t take the answer. Open the chat to answer there.")
+            tell(notice, String(localized: "Not sent. Your Fenir didn’t take the answer. Open the chat to answer there."))
         } catch {
-            tell(notice, "Nobody knows whether your answer arrived. Open the chat to see.")
+            tell(notice, String(localized: "Nobody knows whether your answer arrived. Open the chat to see."))
         }
     }
 
@@ -44,7 +44,7 @@ import Foundation
     func interrupted() {
         let left = pending()
         forget()
-        for was in left.values { tell(Notice(title: was.bot, body: "", info: was.info), "Nobody knows whether your answer arrived. Open the chat to see.") }
+        for was in left.values { tell(Notice(title: was.bot, body: "", info: was.info), String(localized: "Nobody knows whether your answer arrived. Open the chat to see.")) }
     }
 
     func forget() { saved.removeObject(forKey: place) }

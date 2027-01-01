@@ -37,7 +37,7 @@ struct HomeView: View {
                     }
                 }
                 if !news.isEmpty {
-                    section("New")
+                    section(.new)
                     ForEach(news) { conversation in
                         row(conversation, title: conversation.bot.name, isNew: true) {
                             Text(lastWords(conversation)).font(.fenir(.text, 16)).foregroundStyle(Color.ink).lineLimit(3)
@@ -74,9 +74,9 @@ struct HomeView: View {
     private var lead: String {
         let names = waiting.map(\.bot.name)
         switch names.count {
-        case 0: return "Nothing needs you right now."
-        case 1: return "\(names[0]) needs you."
-        default: return "\(names.formatted(.list(type: .and))) need you."
+        case 0: return String(localized: "Nothing needs you right now.")
+        case 1: return String(localized: "\(names[0]) needs you.", comment: "One bot")
+        default: return String(localized: "\(names.formatted(.list(type: .and))) need you.", comment: "Several bots")
         }
     }
 
@@ -106,7 +106,7 @@ struct HomeView: View {
         }
     }
 
-    private func section(_ title: String) -> some View {
+    private func section(_ title: LocalizedStringResource) -> some View {
         Text(title).font(.fenir(.strong, 15)).foregroundStyle(Color.quiet)
             .padding(.top, 22).padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
@@ -132,7 +132,7 @@ struct HomeView: View {
             .buttonStyle(Press())
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens the chat")
-            WaitingCard(message: message, bot: bot, atHome: true) { choice, allows in conversation.decide(message.id, choice, allows: allows) }
+            WaitingCard(message: message, bot: bot, atHome: true) { conversation.decide(message.id, $0) }
         }
         .foregroundStyle(bot.color.words)
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 20)
@@ -156,7 +156,7 @@ struct HomeView: View {
                 if isNew {
                     Sign(activity: .hasNews, size: 13).padding(.top, 8)
                 } else {
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
+                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.quiet)
                 }
             }
             .frame(minHeight: 58)

@@ -46,27 +46,27 @@ struct BotPageContent: View {
                         .frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .buttonStyle(Press())
-                .accessibilityLabel("Close")
+                .accessibilityLabel(Text(.close))
                 .accessibilityIdentifier("bot-page-close")
                 .padding(.trailing, -12)
             }
             .padding(.bottom, 16)
-            ListRow(title: "Picture", sign: "photo", value: "Your own", press: press)
-            ListRow(title: "Color", sign: "paintpalette", value: "From the picture", line: true, press: press) {
+            ListRow(title: .picture, sign: "photo", value: Text("Your own"), press: press)
+            ListRow(title: .color, sign: "paintpalette", value: Text("From the picture"), line: true, press: press) {
                 Cut().fill(bot.color.color).frame(width: 22, height: 22)
             }
             ListRow(title: "Job and personality", sign: "text.quote", line: true, press: press)
-            ListRow(title: "Model", sign: "cpu", value: facts.model, line: true, press: press)
+            ListRow(title: .model, sign: "cpu", value: Text(verbatim: facts.model), line: true, press: press)
             Color.clear.frame(height: 20)
             ListRow(title: "What it remembers", sign: "bookmark", value: count(facts.memories), press: press)
-            ListRow(title: "Tasks", sign: "checklist", value: count(facts.tasks), line: true, press: press)
-            ListRow(title: "Sessions", sign: "bubble.left.and.bubble.right", value: count(facts.sessions), line: true, press: press)
-            ListRow(title: "Files", sign: "doc", value: count(facts.files), line: true, press: press)
+            ListRow(title: .tasks, sign: "checklist", value: count(facts.tasks), line: true, press: press)
+            ListRow(title: .sessions, sign: "bubble.left.and.bubble.right", value: count(facts.sessions), line: true, press: press)
+            ListRow(title: .files, sign: "doc", value: count(facts.files), line: true, press: press)
         }
         .padding(.horizontal, 24)
         .padding(.top, 30)
         .padding(.bottom, 12)
     }
 
-    private func count(_ number: Int) -> String { number == 0 ? "None yet" : String(number) }
+    private func count(_ number: Int) -> Text { number == 0 ? Text("None yet") : Text(number, format: .number) }
 }

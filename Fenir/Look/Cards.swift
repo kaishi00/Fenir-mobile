@@ -5,7 +5,7 @@ struct WaitingCard: View {
     let message: Message
     let bot: Bot
     var atHome = false
-    var decide: (String, Bool) -> Void
+    var decide: (Decision) -> Void
 
     var body: some View {
         switch message.kind {
@@ -18,6 +18,8 @@ struct WaitingCard: View {
                     .padding(.horizontal, 12).padding(.vertical, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(atHome ? Color(uiColor: Look.dark) : .page, in: .rect(cornerRadius: 10))
+                    // A command reads from the left everywhere.
+                    .environment(\.layoutDirection, .leftToRight)
                     .accessibilityLabel("Command: \(approval.command)")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { approvalButtons }
@@ -50,19 +52,19 @@ struct WaitingCard: View {
     }
 
     @ViewBuilder private var approvalButtons: some View {
-        CardButton(title: "Run once", bot: bot, atHome: atHome, main: true) { decide("Run once", true) }
-        CardButton(title: "Don’t run", bot: bot, atHome: atHome) { decide("Don’t run", false) }
+        CardButton(title: Text("Run once"), bot: bot, atHome: atHome, main: true) { decide(.once) }
+        CardButton(title: Text("Don’t run"), bot: bot, atHome: atHome) { decide(.declined) }
     }
 
     private func choices(_ question: Question, _ alignment: Alignment) -> some View {
         ForEach(question.choices, id: \.self) { choice in
-            CardButton(title: choice, bot: bot, atHome: atHome, wide: alignment) { decide(choice, true) }
+            CardButton(title: Text(verbatim: choice), bot: bot, atHome: atHome, wide: alignment) { decide(.choice(choice)) }
         }
     }
 }
 
 struct CardButton: View {
-    let title: String
+    let title: Text
     let bot: Bot
     let atHome: Bool
     var main = false
@@ -71,10 +73,10 @@ struct CardButton: View {
 
     var body: some View {
         Button(action: press) {
-            Text(title)
+            title
                 .font(.fenir(.strong, 16))
-                .lineLimit(1)
-                .padding(.horizontal, 17)
+                .multilineTextAlignment(wide == .leading ? .leading : .center)
+                .padding(.horizontal, 17).padding(.vertical, 8)
                 .frame(maxWidth: wide == nil ? nil : .infinity, minHeight: 46, alignment: wide ?? .center)
                 .foregroundStyle(main ? (atHome ? bot.color.color : bot.color.words) : (atHome ? bot.color.words : .ink))
                 .background(main ? (atHome ? bot.color.words : bot.color.color) : (atHome ? bot.color.words.opacity(0.14) : .raisedMore), in: .rect(cornerRadius: 12))
