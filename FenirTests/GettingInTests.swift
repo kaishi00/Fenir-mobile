@@ -119,7 +119,7 @@ final class TwoPeople: Way, @unchecked Sendable {
 
     private func gate(_ session: Session) -> Gate {
         let fenir = fenir
-        return Gate(device: "Test", way: { _ in fenir }) { try await session.signedIn($0, server: $1, secret: $2) }
+        return Gate(device: "Test", way: { _ in fenir }) { try await session.signedIn($0, server: $1, secret: $2, isWanted: $3) }
     }
 
     private func signIn(_ name: String, to session: Session) async {
@@ -259,6 +259,28 @@ final class TwoPeople: Way, @unchecked Sendable {
         #expect(session.feed == nil)
     }
 
+    /// The page went while the phone was made ready for them.
+    @Test(.shows("household.isolation")) func aPageThatGoesInTheMiddleSignsNobodyIn() async throws {
+        let session = session(), fenir = fenir
+        var asked: [Bool] = [], goes: () -> Void = {}
+        let gate = Gate(device: "Test", way: { _ in fenir }) { me, server, secret, isWanted in
+            asked.append(isWanted())
+            goes()
+            asked.append(isWanted())
+            try await session.signedIn(me, server: server, secret: secret, isWanted: isWanted)
+        }
+        goes = { gate.end() }
+        gate.place = "fenir.local"
+        gate.find()
+        await until("the address is found") { gate.step == .signIn && gate.busy == nil }
+        (gate.name, gate.password) = ("Ana", "right for Ana")
+        gate.signIn()
+        await until("the session is ended") { fenir.asked.contains("DELETE /v1/sign-in") }
+        #expect(asked == [true, false] && session.feed == nil && ring.binding == nil && !saved.lowercased().contains("ana"))
+        await signIn("Ben", to: session)
+        #expect(session.feed?.household.person.name == "Ben" && ring.binding?.secret == "ben")
+    }
+
     @Test func aNameIsOneWordOfTheCommand() {
         #expect(Gate.forShell(" Ana ") == "Ana" && Gate.forShell("") == "name" && Gate.forShell("Ana Maria") == "\"Ana Maria\"" && Gate.forShell("a\"$b") == "\"a\\\"\\$b\"")
     }
@@ -338,9 +360,12 @@ final class TwoPeople: Way, @unchecked Sendable {
         let session = session()
         await signIn("Ana", to: session)
         fenir.offline = true
+        var pages = 0, more: [String] = []
+        (session.changed, session.toldMore) = ({ pages += 1 }, { more.append($0) })
         session.signOut(server: URL(string: "http://fenir.local")!)
         #expect(session.feed == nil && session.told == nil)
         await until("it says that Fenir doesn’t know") { session.told != nil }
+        #expect(pages == 1 && more == [session.told], "whoever signs in by then keeps their page")
     }
 
     @Test func aSignInThatCantBeKeptIsTakenBack() async {

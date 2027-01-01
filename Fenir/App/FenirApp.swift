@@ -22,7 +22,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 self?.isInExample = false
                 self?.show()
             }
-            session.toldMore = { [weak self] in self?.gate?.told = $0 }
+            session.toldMore = { [weak self] in self?.gate?.tell($0) }
             session.open()
             show()
         }
@@ -49,7 +49,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let gate = Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
                 self?.isInExample = true
                 self?.show()
-            }, done: { [session] in try await session.signedIn($0, server: $1, secret: $2) })
+            }, done: { [session] in try await session.signedIn($0, server: $1, secret: $2, isWanted: $3) })
             self.gate = gate
             page = GateController(gate: gate)
         }

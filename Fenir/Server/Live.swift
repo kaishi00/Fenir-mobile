@@ -71,12 +71,13 @@ import Foundation
     /// What was written before the app was opened waits until the server is there.
     private let opened = Live.now()
 
-    init(me: Wire.Me, asker: Asker, saves: Saves, pace: Pace = Pace()) {
+    /// `known`: what was read of it already.
+    init(me: Wire.Me, asker: Asker, saves: Saves, known: Known? = nil, pace: Pace = Pace()) {
         self.me = me
         self.asker = asker
         self.saves = saves
         self.pace = pace
-        known = saves.read()
+        self.known = known ?? saves.read()
     }
 
     static func now() -> Int { Int(Date.now.timeIntervalSince1970 * 1000) }

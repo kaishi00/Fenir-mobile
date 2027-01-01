@@ -21,7 +21,10 @@ import Observation
     var code = ""
     var newPassword = ""
     /// What happened before, such as that the phone was signed out.
-    var told: String?
+    private(set) var told: String?
+    /// What came out since this page is here, on whatever step the person is by now.
+    private(set) var late: String?
+    func tell(_ words: String) { (told, late) = (words, words) }
     /// To the example household.
     let lookAround: () -> Void
 
@@ -34,7 +37,8 @@ import Observation
     private var over = false
     private let device: String
     private let way: @Sendable (URL) -> any Way
-    private let done: (Wire.Me, URL, String) async throws -> Void
+    /// The last one says whether this page is still there.
+    private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
     private let remember: (String?) -> Void
 
     static let shortest = 10
@@ -48,7 +52,7 @@ import Observation
     }
 
     init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) },
-         remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String) async throws -> Void) {
+         remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void) {
         self.told = told
         self.device = device
         self.way = way
@@ -182,7 +186,7 @@ import Observation
         do {
             let me = try await asker.ask(Wire.Me.self, "GET", "/v1/me")
             if over { throw CancellationError() }
-            try await done(me, server, signed.secret)
+            try await done(me, server, signed.secret) { [self] in !over }
         } catch {
             // Nobody uses this session, so it doesn't stay in their list of devices.
             Task { _ = try? await asker.ask(Anything.self, "DELETE", "/v1/sign-in") }

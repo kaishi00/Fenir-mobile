@@ -90,25 +90,28 @@ final class Saves: Sendable {
 
     /// What the first screen needs: everything but the messages of chats that aren't a bot's own. Nothing if there is none
     /// or it can't be read. The server has everything but what wasn't sent.
-    func read() -> Known {
-        line.sync {
-            var known = Known()
-            if var unsent: [Unsent] = get("unsent") {
-                // It was on its way when the app ended, and nobody heard what became of it.
-                for at in unsent.indices where unsent[at].how == .sending { unsent[at].how = .unsure }
-                known.unsent = unsent
-            }
-            guard let head: Head = get("head") else { return known }
-            var messages: [String: [Wire.Message]] = [:]
-            for chat in head.state.chats.values where chat.kind == .botChat { messages[chat.id] = get("chat-\(Self.name(chat.id))") }
-            known.state = ServerState(head.state, messages: messages)
-            (known.place, known.listed, known.next, known.older, known.reads) = (head.place, head.listed, head.next, head.older, head.reads)
-            if head.version != version {
-                known.state.makeOldest()
-                known.listed = false
-            }
-            return known
+    func read() -> Known { line.sync { first() } }
+    /// The same while somebody signs in, whose screen doesn't stand still for it.
+    func readLater() async -> Known {
+        await withCheckedContinuation { done in line.async { done.resume(returning: self.first()) } }
+    }
+    private func first() -> Known {
+        var known = Known()
+        if var unsent: [Unsent] = get("unsent") {
+            // It was on its way when the app ended, and nobody heard what became of it.
+            for at in unsent.indices where unsent[at].how == .sending { unsent[at].how = .unsure }
+            known.unsent = unsent
         }
+        guard let head: Head = get("head") else { return known }
+        var messages: [String: [Wire.Message]] = [:]
+        for chat in head.state.chats.values where chat.kind == .botChat { messages[chat.id] = get("chat-\(Self.name(chat.id))") }
+        known.state = ServerState(head.state, messages: messages)
+        (known.place, known.listed, known.next, known.older, known.reads) = (head.place, head.listed, head.next, head.older, head.reads)
+        if head.version != version {
+            known.state.makeOldest()
+            known.listed = false
+        }
+        return known
     }
 
     /// The messages that `read` left out. There can be many, so this takes its time.

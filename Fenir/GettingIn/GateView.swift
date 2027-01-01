@@ -71,6 +71,7 @@ struct GateView: View {
     private func name(of step: Gate.Step) -> String { if case .join = step { "join" } else { "\(step)" } }
 
     @ViewBuilder private var page: some View {
+        if gate.step != .place, let late = gate.late { words(Text(verbatim: late)).padding(.bottom, 8) }
         switch gate.step {
         case .place:
             title("Where’s your Fenir?")
