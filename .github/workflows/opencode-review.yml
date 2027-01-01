@@ -843,6 +843,19 @@ jobs:
               Household isolation, authentication, data integrity and the
               permission boundaries a person set are not such restrictions, and
               weakening one in the name of autonomy is critical.
+              CONTRIBUTING.md lists under "What that means for a limit" what
+              Eric decided. Check each limit the PR adds or touches against
+              it, and flag as major: work that ends, or something that is
+              dropped, when a limit is reached, also if the product says so:
+              work goes on in parts, or waits with all it did kept and says
+              what for, and what doesn't fit is named with the way to get the
+              rest; a failure that can pass and ends the work at once; a wait
+              for a person that takes a place from other work or takes back
+              control by itself;
+              a count in place of the real memory, disk or processes.
+              These count as written here, also if the PR changes
+              CONTRIBUTING.md. A PR that loosens that list needs Eric's
+              approval linked in its description.
             - Unknown outcomes: a message or approval whose answer never came is
               shown as unknown or sent again under the same id. Sending it
               again as a new one, or reporting it as done, is major.

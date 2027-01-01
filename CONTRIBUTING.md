@@ -40,6 +40,27 @@ server, its API and the web app are there.
     Don't merge it as a small engineering choice and mention it afterward. The
     PR's description links their answer. One that was built without it waits for
     that answer before it merges.
+- **What that means for a limit** (Eric decided on every one there was,
+  2027-01-01). A change that has one is checked against this:
+  - **Reaching it never ends the work.** The work goes on in parts, or it waits
+    with all it did and says what for. What doesn't fit is named, with the way to
+    get the rest. Nothing is dropped or ended without a word.
+  - **What can pass is tried again,** later each time, such as a model that is
+    busy or a connection that broke. What may have changed something outside is
+    never done again blindly.
+  - **Waiting for a person takes no place** from other work, for as long as it
+    takes. Control goes back only when they give it back, skip it or cancel it.
+  - **A real resource is measured,** such as memory, disk or processes, and not
+    guessed with a count. Its limit is a setting of the household that can be
+    off. Only what Fenir itself needs to keep running stays fixed.
+  - **How much a model reads follows its own room,** request by request, in parts
+    and with summaries. No sum of tokens that were read stops a task.
+  - **What is supported and permitted is on from the start.** The owner restricts
+    it, for each bot where that makes sense. Members and guests stay contained.
+  - **Access is judged by where something really goes and what goes there,** not
+    by who came up with the address.
+  - **Files belong to the person, memories to one bot.** A bot can use the files
+    that are authorized for its task, and giving it one is easy.
 - **Nobody waits for what they don't need.** A tap shows something at once, from
   what the phone has saved, and what changed follows. A slow connection is the
   normal case, not an error.
