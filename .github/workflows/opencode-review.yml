@@ -787,13 +787,14 @@ jobs:
             - critical: a crash, data loss, a security hole, one person's data
               reaching another, or code that won't compile. However rare.
             - major: a feature that fails in normal use, a test that fails by
-              chance, or a break of a rule the focus areas call major
+              chance, or a break of a rule under "Rules every change keeps" in
+              CONTRIBUTING.md or of one that the focus areas call major
             - minor: everything else worth fixing: an edge case (an unusual input
               to a heuristic, such as a rare phrasing or file path, is one), rare
               timing that loses nothing, a missing test the focus areas don't
               call major, or a maintenance problem. Write it so that it can be
               fixed from the issue alone.
-            - nit: optional polish
+            - nit: optional polish, which needs no issue
             List at most the three most important minor findings and three nits;
             leave the rest out.
 
@@ -804,8 +805,9 @@ jobs:
 
             ## Findings
             First those that block the merge, then the others. For each, write:
-            ### [blocks the merge: critical/major] Title, or
-            ### [can wait for an issue: minor/nit] Title
+            ### [blocks the merge: critical/major] Title,
+            ### [can wait for an issue: minor] Title, or
+            ### [optional: nit] Title
             **File:** path:line
             **Issue:** What goes wrong, and when
             **Suggestion:** How to fix it
