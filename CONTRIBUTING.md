@@ -156,6 +156,10 @@ one runs only when the first finds no blockers, and a PR that only touches docs
 and config gets the first alone. The workflow runs main's copy, so a change to
 it is first exercised by the review after it merges.
 
+Editing a PR's description starts no review. After adding the link to Eric's
+approval of a restriction, someone who can push here runs the workflow by hand
+with the PR's number. For a fork's PR, that is a maintainer.
+
 A PR from a fork is reviewed after a maintainer reads it and adds the
 `run-review` label, and then on every push while it has the label.
 
