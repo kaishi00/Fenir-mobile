@@ -70,12 +70,12 @@ struct PlanForm: View {
                 TextField("What to remind you of", text: $words, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(1...6).focused($isWriting).modifier(PlaceToWrite(color: .raised))
             }
             when
-            choosing("If Fenir is off then", $missed) {
-                Text(isTask ? "Do it once it’s back" : "Remind me once it’s back").tag("once")
-                Text("Leave it out").tag("skip")
-            }
+            choosing("If Fenir is off then", $missed, [
+                ("once", isTask ? String(localized: "Do it once it’s back") : String(localized: "Remind me once it’s back")),
+                ("skip", String(localized: "Leave it out"))
+            ])
             if before == nil, model.conversations.count > 1 {
-                choosing(isTask ? "Who does it" : "In the Bot Chat with", $bot) { ForEach(model.conversations) { Text(verbatim: $0.bot.name).tag($0.id) } }
+                choosing(isTask ? "Who does it" : "In the Bot Chat with", $bot, model.conversations.map { ($0.id, $0.bot.name) })
             }
             if isTask { task }
             Trouble(why: trying.problem)
@@ -104,23 +104,23 @@ struct PlanForm: View {
         .environment(\.timeZone, .gmt) // the clock is shown as it was set, wherever this phone is
         .frame(minHeight: 48)
         Text(verbatim: plan.when(zone)).aside()
-        choosing("How often", $often) { ForEach(choices, id: \.self) { one in Text(verbatim: one?.inWords ?? String(localized: .onlyOnce)).tag(one) } }
+        choosing("How often", $often, choices.map { ($0, $0?.inWords ?? String(localized: .onlyOnce)) })
         if let ends = often?.ends { Text(verbatim: ends).aside() }
     }
 
     @ViewBuilder private var task: some View {
-        choosing("What comes of it goes to", $to) {
-            Text(.inbox).tag("inbox")
-            Text("The Bot Chat").tag("bot-chat")
-            if before?.job?.to == "chat" { Text("The chat it was asked for in").tag("chat") }
-            Text("Only its schedule, without telling me").tag("history")
-        }
+        choosing("What comes of it goes to", $to, [
+            ("inbox", String(localized: .inbox)),
+            ("bot-chat", String(localized: "The Bot Chat"))
+        ] + (before?.job?.to == "chat" ? [("chat", String(localized: "The chat it was asked for in"))] : []) + [
+            ("history", String(localized: "Only its schedule, without telling me"))
+        ])
         if often != nil {
-            choosing("You hear of it", $tell) {
-                Text("Each time").tag("always")
-                Text("Only when there is something to tell").tag("news")
-                Text("Once there is something to tell, then it ends").tag("once")
-            }
+            choosing("You hear of it", $tell, [
+                ("always", String(localized: "Each time")),
+                ("news", String(localized: "Only when there is something to tell")),
+                ("once", String(localized: "Once there is something to tell, then it ends"))
+            ])
         }
         NavigationLink {
             ModelPage(model: model, bot: bot, forTasks: true, picked: $choice)
@@ -142,10 +142,21 @@ struct PlanForm: View {
 
     private func head(_ text: LocalizedStringResource) -> some View { Text(text).modifier(ListHead()).accessibilityHidden(true) }
 
-    private func choosing<Value: Hashable>(_ title: LocalizedStringResource, _ value: Binding<Value>, @ViewBuilder _ some: () -> some View) -> some View {
+    /// The system's own button for this draws a choice of several lines over what is above it.
+    private func choosing<Value: Hashable>(_ title: LocalizedStringResource, _ value: Binding<Value>, _ some: [(value: Value, name: String)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             head(title)
-            Picker(selection: value, content: some) { Text(title) }.pickerStyle(.menu).tint(.turn).padding(.leading, -12).frame(minHeight: 44)
+            let now = some.first { $0.value == value.wrappedValue }?.name ?? ""
+            Menu {
+                Picker(selection: value) { ForEach(some, id: \.value) { Text(verbatim: $0.name).tag($0.value) } } label: { Text(title) }.pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(verbatim: now).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
+                }
+                .font(.fenir(.text, 17)).foregroundStyle(Color.turn).padding(.vertical, 8).frame(minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityLabel(Text(title)).accessibilityValue(Text(verbatim: now))
         }
     }
 
