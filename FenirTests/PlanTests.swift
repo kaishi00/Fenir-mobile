@@ -19,6 +19,7 @@ final class Plans: Way, @unchecked Sendable {
     var putOff: Int? { lock.withLock { _putOff } }
     /// What the server can't give now.
     var off: Set<String> { get { lock.withLock { _off } } set { lock.withLock { _off = newValue } } }
+    func put(_ id: String, _ it: [String: Any]) { lock.withLock { _all[id] = it } }
     func elsewhere(_ id: String, _ what: [String: Any]) { lock.withLock { _all[id] = _all[id]!.merging(what) { $1 }.merging(["version": _all[id]!["version"] as! Int + 1]) { $1 } } }
     var here: Any { get { lock.withLock { _here } } set { lock.withLock { _here = newValue } } }
     func all(_ id: String) -> [String: Any]? { lock.withLock { _all[id] } }
@@ -300,8 +301,31 @@ final class Plans: Way, @unchecked Sendable {
         plans.lost = 1
         await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben back"), with: "c", &setting) }
         #expect(plans.ids.contains { plans.all($0)?["words"] as? String == "Call Ben back" }, "it got there")
-        let one = try await schedules.set(plan("Call Ben"), with: "c", &setting)
-        #expect(one.words == "Call Ben")
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
+        // Another device writes the same as they did once. Nobody can tell then whose it is, so nothing is written over it.
+        let id = try #require(plans.ids.first { !["daily", "wish", "came", "job"].contains($0) })
+        plans.elsewhere(id, ["words": "Call Ben back"])
+        await #expect(throws: Refused.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
+        #expect(plans.all(id)?["words"] as? String == "Call Ben back")
+        let one = try await schedules.set(plan("Call Ben at noon"), with: "c", &setting)
+        #expect(one.words == "Call Ben at noon")
+    }
+
+    /// A change that never got there is sent again.
+    @Test func aChangeThatGotLostOnItsWayIsMade() async throws {
+        let (feed, schedules) = try await begun()
+        defer { feed.live.end(forget: true) }
+        var setting = Schedules.Setting()
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
+        plans.losesOnly = "PATCH"
+        plans.lost = 1
+        let id = try #require(plans.ids.first { !["daily", "wish", "came", "job"].contains($0) }), before = try #require(plans.all(id))
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben back"), with: "c", &setting) }
+        plans.put(id, before)
+        let one = try await schedules.set(plan("Call Ben back"), with: "c", &setting)
+        #expect(one.words == "Call Ben back")
     }
 
     /// One of the two lists shows also while the other can't be had, and asking twice for older ones has each once.
