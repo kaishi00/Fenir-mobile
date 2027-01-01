@@ -24,6 +24,7 @@ import Foundation
         let spoken = Spoken(id: Live.newID(), chat: chat, started: Live.now())
         taken.insert(spoken.id)
         let recording = Recorded(spoken, saves: live.recordings, listens: true)
+        recording.undecided = { [weak self] in self?.taken.remove(spoken.id) }
         current = recording
         return recording
     }
@@ -48,6 +49,9 @@ import Foundation
     let isSound = true
     /// Someone has sent it, or thrown it away.
     var decided: () -> Void = {}
+    /// It is for the person to decide after all.
+    var undecided: () -> Void = {}
+    private(set) var wasCut = false
     private let spoken: Spoken
     private let saves: Saves
     private let recorder: Recorder?
@@ -72,7 +76,8 @@ import Foundation
         decided()
         guard !isDropped else { return nil }
         guard let recorder else { return spoken }
-        let seconds = await recorder.end()
+        let (seconds, wasCut) = await recorder.end()
+        self.wasCut = wasCut
         guard !isDropped else { return nil }
         guard let seconds, seconds > 0, saves.size(of: spoken.id) > 0 else {
             drop()
@@ -82,6 +87,8 @@ import Foundation
         spoken.seconds = seconds
         return spoken
     }
+
+    func keep() { if !isDropped { undecided() } }
 
     func drop() {
         decided()
@@ -104,6 +111,7 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
     private var timer: (any DispatchSourceTimer)?
     private var seconds: Double?
     private var isOver = false
+    private var wasCut = false
     private var hadSomething = false
 
     init(_ into: AsyncStream<Caught>.Continuation) { self.into = into }
@@ -149,6 +157,8 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
     private func stop(cut: Bool) {
         if isOver { return }
         isOver = true
+        // It can have stopped since anyone last looked.
+        wasCut = cut || recorder?.isRecording == false
         timer?.cancel()
         timer = nil
         if let recorder {
@@ -163,12 +173,12 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
         into.finish()
     }
 
-    /// How long it is. Nil if nothing was recorded.
-    func end() async -> Double? {
+    /// How long it is, nil if nothing was recorded, and whether the system ended it.
+    func end() async -> (seconds: Double?, wasCut: Bool) {
         await withCheckedContinuation { done in
             Self.line.async { [self] in
                 stop(cut: false)
-                done.resume(returning: seconds)
+                done.resume(returning: (seconds, wasCut))
             }
         }
     }

@@ -29,6 +29,10 @@ enum Caught: Equatable, Sendable {
     var isSound: Bool { get }
     /// Stops listening. What was said stays on the phone. Nil if nothing of it is there.
     func end() async -> Spoken?
+    /// Whether the system ended it before the person did. Known once it has ended.
+    var wasCut: Bool { get }
+    /// It has ended, and the person decides later what becomes of it.
+    func keep()
     /// Stops listening and forgets it.
     func drop()
 }

@@ -24,6 +24,8 @@ import Foundation
             }
         }
         func end() async -> Spoken? { nil }
+        let wasCut = false
+        func keep() {}
         func drop() {}
     }
 }

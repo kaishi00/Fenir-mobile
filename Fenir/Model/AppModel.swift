@@ -397,10 +397,28 @@ struct BotFacts: Equatable, Sendable {
     func lifted(_ hold: UUID) {
         ended(hold)
         guard hold == talkingHold else { return }
-        switch dictation?.lift() {
+        let lift = dictation?.lift()
+        if let recording, recording.isSound, let said = dictation, lift == .send || lift == .drop { return lifted(recording, said, sends: lift == .send) }
+        switch lift {
         case .send: sendDictation()
         case .drop: endDictation()
         case .nothing, nil: break
+        }
+    }
+
+    /// The system can have ended it just before the finger left, and word of that not be here yet. Then the lift sends
+    /// nothing, and what was said waits for the person.
+    private func lifted(_ recording: any Recording, _ said: Dictation, sends: Bool) {
+        letGo()
+        guard let conversation = conversation(said.conversation) else { return recording.drop() }
+        if sends {
+            if current != conversation.id { stage?.open(conversation.id) }
+            stage?.buzz(strong: false)
+        }
+        Task { [weak self] in
+            let spoken = await recording.end()
+            if recording.wasCut { if spoken != nil { recording.keep() } } else if sends, let spoken { conversation.say(spoken) } else { recording.drop() }
+            self?.offerWhatIsLeft()
         }
     }
 

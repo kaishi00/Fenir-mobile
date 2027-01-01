@@ -10,6 +10,8 @@ import Testing
     /// How much there is as soon as it listens.
     enum Much { case enough, little, nothing }
     var much = Much.enough
+    /// The system ended it, and nobody has heard of that yet.
+    var isCut = false
     init(_ live: Live) { self.live = live }
 
     func ask() async -> Bool { true }
@@ -17,7 +19,10 @@ import Testing
         let spoken = Spoken(id: Live.newID(), chat: chat, started: Live.now())
         taken.insert(spoken.id)
         say(spoken)
-        return Sound(spoken, live.recordings, much) {}
+        let sound = Sound(spoken, live.recordings, much) {}
+        sound.cut = { [weak self] in self?.isCut == true }
+        sound.undecided = { [weak self] in self?.taken.remove(spoken.id) }
+        return sound
     }
     func say(_ spoken: Spoken) {
         try! live.recordings.write(spoken)
@@ -44,6 +49,9 @@ import Testing
             if much == .nothing { drop() }
             return much == .nothing ? nil : spoken
         }
+        var cut: () -> Bool = { false }, undecided: () -> Void = {}
+        var wasCut: Bool { cut() }
+        func keep() { undecided() }
         func drop() { decided(); saves.forget(spoken: spoken.id, sound: true) }
     }
 }
@@ -147,6 +155,29 @@ import Testing
         #expect(model.dictation == nil)
         try? await Task.sleep(for: .milliseconds(30))
         #expect(fenir.arrived.count == 1)
+        live.end(forget: true)
+    }
+
+    /// The system ended it, and the finger leaves before word of that has come.
+    @Test func aLiftAfterTheSystemEndedItSendsNothing() async {
+        let (live, _, model) = await open()
+        let microphone = model.household.microphone as? Hears
+        microphone?.isCut = true
+        for much in [Hears.Much.enough, .little] {
+            microphone?.much = much
+            let finger = model.held("c")
+            if much == .enough { await until { model.dictation?.hasSomething == true } }
+            model.lifted(finger)
+            await until("it waits") { model.dictation?.phase == .interrupted }
+            #expect(fenir.arrived.isEmpty && live.known.unsent.isEmpty && files().count == 2)
+            model.endDictation()
+            #expect(model.dictation == nil && files().isEmpty)
+        }
+        microphone?.much = .enough
+        _ = model.held("c")
+        await until { model.dictation?.hasSomething == true }
+        model.sendDictation()
+        await until("the button sends it") { fenir.arrived.count == 1 }
         live.end(forget: true)
     }
 
