@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Fenir
 
 /// "An interrupted gesture or incoming phone call must never accidentally send a recording."

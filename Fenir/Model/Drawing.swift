@@ -20,6 +20,19 @@ struct Drawing: Identifiable, Equatable, Sendable {
         /// What it is: "head", "eyes", "smoke". See `Pose`.
         var classes: Set<String> = []
         var opacity = 1.0
+
+        private var ends: [CGPoint] {
+            switch kind {
+            case .shape(let shape): shape.outline.compactMap(\.end)
+            case .group(let parts): parts.flatMap(\.ends)
+            }
+        }
+        /// What a part that grows turns about.
+        var middle: CGPoint? {
+            let all = ends, x = all.map(\.x), y = all.map(\.y)
+            guard let left = x.min(), let right = x.max(), let top = y.min(), let bottom = y.max() else { return nil }
+            return CGPoint(x: (left + right) / 2, y: (top + bottom) / 2)
+        }
     }
 
     struct Shape: Equatable, Sendable {
@@ -28,13 +41,6 @@ struct Drawing: Identifiable, Equatable, Sendable {
         var stroke: BotColor?
         var width = 1.0
         var roundEnds = false
-
-        /// The middle of it, which a part that grows turns about.
-        var middle: CGPoint {
-            let all = outline.compactMap(\.end), x = all.map(\.x), y = all.map(\.y)
-            guard let left = x.min(), let right = x.max(), let top = y.min(), let bottom = y.max() else { return .zero }
-            return CGPoint(x: (left + right) / 2, y: (top + bottom) / 2)
-        }
     }
 
     enum Line: Equatable, Sendable {

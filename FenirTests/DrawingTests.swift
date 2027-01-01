@@ -39,7 +39,14 @@ struct DrawingTests {
         for (part, sleeps, awake) in [("eyes", false, true), ("on", false, true), ("shut", true, false), ("off", true, false), ("bloom", false, false), ("head", true, true)] {
             #expect((Pose([part], .sleeps, at: 1) != nil) == sleeps && (Pose([part], .awake, at: nil) != nil) == awake, "\(part)")
         }
-        #expect(Pose(["bloom"], .needsYou, at: nil) != nil)
+        #expect(Pose(["bloom"], .needsYou, at: nil) != nil && Pose(["bud"], .needsYou, at: nil) == nil)
+    }
+
+    @Test func eyesCloseWhereTheyAre() throws {
+        let eyes = try #require(one("<g class=\"eyes\"><circle cx=\"82\" cy=\"84\" r=\"8\"/><circle cx=\"118\" cy=\"84\" r=\"8\"/></g>")?.parts.first)
+        #expect(Pose(eyes.classes, .awake, at: 1)?.about == nil)
+        let middle = try #require(eyes.middle)
+        #expect(abs(middle.x - 100) < 0.01 && abs(middle.y - 84) < 0.01)
     }
 
     @Test func nothingMovesWithoutATimeOrAsleep() {

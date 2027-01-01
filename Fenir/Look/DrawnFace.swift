@@ -29,7 +29,8 @@ struct DrawnFace: View {
             }
             switch part.kind {
             case .group(let parts):
-                draw(parts, in: own, at: time)
+                // As one picture, or what lies on top of each other in it would shine through.
+                if own.opacity < 1 { own.drawLayer { draw(parts, in: $0, at: time) } } else { draw(parts, in: own, at: time) }
             case .shape(let shape):
                 let path = Path(shape.outline)
                 if let fill = shape.fill { own.fill(path, with: .color(fill.color)) }
@@ -37,10 +38,6 @@ struct DrawnFace: View {
             }
         }
     }
-}
-
-private extension Drawing.Part {
-    var middle: CGPoint? { if case .shape(let shape) = kind { shape.middle } else { nil } }
 }
 
 private extension Path {
