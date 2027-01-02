@@ -2,7 +2,7 @@ import Foundation
 
 /// A Fenir that says on the network at home that it is there. Anyone in that network can say so, and the name is only what
 /// its computer calls itself. Who it really is shows with the key, once the app connects.
-struct Nearby: Equatable, Identifiable, Sendable {
+struct Nearby: Hashable, Identifiable, Sendable {
     let key: String
     let name: String
     /// Nobody has set it up yet.

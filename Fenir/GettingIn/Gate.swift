@@ -27,7 +27,10 @@ import Observation
     /// What came out since this page is here, on whatever step the person is by now.
     private(set) var late: String?
     /// What says at home that it is a Fenir.
-    private(set) var nearby: [Nearby] = []
+    var nearby: [Nearby] { announced.filter { !silent.contains($0) } }
+    private var announced: [Nearby] = []
+    private var silent: Set<Nearby> = []
+    @ObservationIgnored private var checking: Set<Nearby> = []
     /// The one from last time first, then those that wait to be set up.
     var around: [Nearby] { nearby.filter(knows) + nearby.filter { !knows($0) && $0.isFresh } + nearby.filter { !knows($0) && !$0.isFresh } }
     func tell(_ words: String) { (told, late) = (words, words) }
@@ -129,11 +132,30 @@ import Observation
     /// Goes on for as long as the page that shows them is there.
     func lookNearby() async {
         while !Task.isCancelled {
-            for await all in network.look() { nearby = all }
+            for await all in network.look() {
+                // One that crashed stays announced for two minutes. Each shows at once, and goes if nothing is where it says.
+                let new = all.filter { !announced.contains($0) }
+                announced = all
+                for one in new { check(one) }
+            }
             // Nobody knows by then whether they are still there.
-            nearby = []
+            announced = []
             // It broke off, such as after the phone slept.
             try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// One that was only slow, or started again, comes back.
+    private func check(_ one: Nearby) {
+        guard checking.insert(one).inserted else { return }
+        Task {
+            defer { checking.remove(one) }
+            while announced.contains(one) {
+                if await !network.at(one).isEmpty { silent.remove(one); return }
+                silent.insert(one)
+                try? await Task.sleep(for: .seconds(5))
+            }
+            silent.remove(one)
         }
     }
 
