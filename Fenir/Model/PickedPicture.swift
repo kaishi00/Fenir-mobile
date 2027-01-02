@@ -69,7 +69,7 @@ struct PickedPicture: Sendable {
             return [WebP.Frame(picture: square, ms: 0)]
         case .moving(let data):
             guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw CantOpen() }
-            let count = CGImageSourceGetCount(source)
+            let count = CGImageSourceGetCount(source), longest = max(1024, Int((max(part.wide, part.high) * min(1, sharp)).rounded(.up)))
             var frames: [WebP.Frame] = [], least = 1000 / OwnPicture.often - 1
             for n in 0..<count {
                 try Task.checkCancellation()
@@ -79,7 +79,7 @@ struct PickedPicture: Sendable {
                     frames[frames.count - 1].ms += ms
                 } else {
                     try autoreleasepool {
-                        guard let one = CGImageSourceCreateImageAtIndex(source, n, [kCGImageSourceShouldCache: false] as CFDictionary), let square = Self.square(one, part) else { throw CantOpen() }
+                        guard let one = Self.part(n, of: source, longest: longest), let square = Self.square(one, part) else { throw CantOpen() }
                         frames.append(WebP.Frame(picture: square, ms: ms))
                     }
                     // Once there are too many, every second one goes, and its time to the one before.
@@ -123,6 +123,13 @@ struct PickedPicture: Sendable {
     /// Never opens all of a large photo at once.
     private static func small(_ source: CGImageSource, longest: Int, upright: Bool = true) -> CGImage? {
         CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: upright, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary)
+    }
+
+    /// One part of a picture that moves, as it lies. A large one comes smaller, since a phone ends an app whose pictures take all its memory.
+    static func part(_ n: Int, of source: CGImageSource, longest: Int) -> CGImage? {
+        let about = CGImageSourceCopyPropertiesAtIndex(source, n, nil) as? [CFString: Any], wide = about?[kCGImagePropertyPixelWidth] as? Int ?? 0, high = about?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        if max(wide, high) <= longest { return CGImageSourceCreateImageAtIndex(source, n, [kCGImageSourceShouldCache: false] as CFDictionary) }
+        return CGImageSourceCreateThumbnailAtIndex(source, n, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: longest, kCGImageSourceShouldCache: false] as CFDictionary)
     }
 
     /// How long one of them shows, in milliseconds. Nil if it says nothing of that.

@@ -46,6 +46,24 @@ import UniformTypeIdentifiers
         await until("and how it moves") { feed.household.conversations.first?.bot.moving?.data == Data("moves".utf8) }
     }
 
+    /// What the phone makes, as the phone plays it: red, and then blue.
+    @Test(.shows("bot.picture")) func itReallyMoves() async throws {
+        func all(_ color: [UInt8]) -> WebP.Frame { WebP.Frame(picture: WebP.Square(side: 64, rgba: Array(repeating: color, count: 64 * 64).flatMap(\.self)), ms: 300) }
+        let own = try #require(OwnPicture([all([255, 0, 0, 255]), all([0, 0, 255, 255])], id: "a")), host = UIHostingController(rootView: MovingPicture(data: try #require(own.moving), still: try #require(UIImage(data: own.still))).frame(width: 64, height: 64))
+        host.safeAreaRegions = []
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
+        window.windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        window.rootViewController = host
+        window.isHidden = false
+        var seen: Set<String> = []
+        await until("both were there") {
+            let shot = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            if let color = shot.strongestColor { seen.insert(color.red > color.blue ? "red" : "blue") }
+            return seen.count == 2
+        }
+        #expect(seen.count == 2)
+    }
+
     @Test func whatIsNoPictureHasNoCopy() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try Data("%PDF-1.7 and more".utf8).write(to: file)

@@ -12,6 +12,8 @@ import UIKit
     /// The same for those that move.
     private var moving: [String: Data] = [:]
     private var fetchingMoving: Set<String> = []
+    /// Those that the bots had when that was last looked at.
+    private var had: Set<String>?
     private let voice: Voice
     private let schedules: Schedules
     /// The app is in front of the person. What comes in behind it stays unread.
@@ -276,6 +278,9 @@ import UIKit
     /// Those that no bot has any more.
     private func dropPictures() {
         let has = Set(live.known.state.bots.values.compactMap(\.picture?.id))
+        guard live.known.listed, has != had else { return }
+        had = has
+        live.dropPictures() // also when it was another device that changed one
         if !pictures.keys.allSatisfy(has.contains) { pictures = pictures.filter { has.contains($0.key) } }
         if !moving.keys.allSatisfy(has.contains) { moving = moving.filter { has.contains($0.key) } }
     }

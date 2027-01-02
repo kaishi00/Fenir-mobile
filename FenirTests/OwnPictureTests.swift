@@ -40,6 +40,12 @@ struct OwnPictureTests {
         #expect(some.count == 10 && abs(some.reduce(0) { $0 + $1.ms } - 1000) < 0.01)
     }
 
+    /// Every second one is the same, and exactly those would be left.
+    @Test func whatMovesStillMovesWithFewer() {
+        let two = frames(2, ms: 100, side: 2), some = OwnPicture.fewer((0..<20).map { two[$0 % 2] }, often: 5)
+        #expect(some.count == 10 && some.contains { $0.picture != some[0].picture })
+    }
+
     /// What nobody sees doesn't color what is beside it.
     @Test func aSmallerOneIsTheAverage() {
         let small = WebP.Square(side: 2, rgba: [200, 0, 0, 255, 100, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 0]).smaller(1)

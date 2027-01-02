@@ -473,7 +473,7 @@ import Foundation
     }
 
     /// Pictures of bots that are gone, or have another one now.
-    private func dropPictures() { saves.keepPictures(Set(known.state.bots.values.compactMap(\.picture?.id).flatMap { [Self.saved($0, moving: false), Self.saved($0, moving: true)] })) }
+    func dropPictures() { saves.keepPictures(Set(known.state.bots.values.compactMap(\.picture?.id).flatMap { [Self.saved($0, moving: false), Self.saved($0, moving: true)] })) }
 
     // MARK: Sending
 

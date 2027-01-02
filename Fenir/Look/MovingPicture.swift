@@ -45,11 +45,9 @@ struct MovingPicture: View {
             guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             (self.source, count) = (source, CGImageSourceGetCount(source))
         }
-        /// Decoded away from the screen.
+        /// Decoded away from the screen, no larger than a screen needs, and none of those before is kept.
         nonisolated func part(_ n: Int) async -> (image: UIImage?, ms: Double) {
-            let how: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
-            let image = CGImageSourceCreateImageAtIndex(source, n, how as CFDictionary)
-            return (image.map { UIImage(cgImage: $0) }, PickedPicture.time(of: n, in: source) ?? 100)
+            autoreleasepool { (PickedPicture.part(n, of: source, longest: 1024).flatMap { UIImage(cgImage: $0).preparingForDisplay() }, PickedPicture.time(of: n, in: source) ?? 100) }
         }
     }
 

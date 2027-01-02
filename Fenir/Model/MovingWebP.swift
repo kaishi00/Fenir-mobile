@@ -4,7 +4,7 @@ import libwebp
 /// Pictures that Fenir keeps small, one or many after each other. iOS reads WebP and can't write it.
 enum WebP {
     /// Four bytes for each pixel, as many to a side.
-    struct Square: Sendable {
+    struct Square: Equatable, Sendable {
         var side: Int
         var rgba: [UInt8]
     }
@@ -101,11 +101,16 @@ struct OwnPicture: Equatable, Sendable {
         return nil
     }
 
-    /// What is left out adds its time to the one before, so that it takes as long as it did.
+    /// What is left out adds its time to the one before, so that it takes as long as it did. Of those that come together, one
+    /// that is different from what was shown before is kept, so that what moves doesn't stand still afterwards.
     static func fewer(_ all: [WebP.Frame], often: Double) -> [WebP.Frame] {
         let least = 1000 / often - 1
         var some: [WebP.Frame] = []
-        for one in all { if let last = some.last, last.ms < least { some[some.count - 1].ms += one.ms } else { some.append(one) } }
+        for one in all {
+            guard let last = some.last, last.ms < least else { some.append(one); continue }
+            some[some.count - 1].ms += one.ms
+            if some.count > 1, some[some.count - 2].picture == last.picture, one.picture != last.picture { some[some.count - 1].picture = one.picture }
+        }
         return some
     }
 }
