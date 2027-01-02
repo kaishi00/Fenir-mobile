@@ -33,6 +33,7 @@ struct SettingsView: View {
                     case .devices: DevicesPage(model: model)
                     case .notifications: NotificationsPage()
                     case .look: LookPage()
+                    case .sending: SendingPage(model: model)
                     case .tokens: TokensPage(model: model)
                     case .people: PeoplePage(model: model)
                     case .accounts: ModelAccountsPage(model: model) { path.append($0) }
@@ -78,6 +79,7 @@ struct SettingsView: View {
         section(.preferences)
         row(.notifications, "bell", value: Text(Notices.shared.state == .on ? .notificationsOn : .notificationsOff), go: { path = [.notifications] }) { EmptyView() }
         row(.appearance, "circle.lefthalf.filled", value: Text(brightness.name), line: true, go: { path = [.look] }) { EmptyView() }
+        row("Default send action", "arrow.up", value: Text(model.household.usualWay.name), line: true, go: { path = [.sending] }) { EmptyView() }
         if languages.count > 1 {
             row(.language, "character.bubble", value: Text(verbatim: language), line: true, go: { openURL(URL(string: UIApplication.openSettingsURLString)!) }) { EmptyView() }
         }

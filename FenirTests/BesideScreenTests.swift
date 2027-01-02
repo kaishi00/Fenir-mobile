@@ -122,6 +122,7 @@ import UIKit
             try await show("an address \(name)", height: 1300, AccountPage(model: model, id: "a"))
             try await show("a refused key \(name)", AccountPage(model: model, id: "k"))
             try await show("a new key \(name)", AddKeyPage(model: model, provider: .anthropic))
+            try await show("default send action \(name)", SendingPage(model: model))
             try await show("Claude plan \(name)", ClaudePage(model: model))
             try await show("web search \(name)", height: 1500, WebPage(model: model) { _ in })
             try await show("SearXNG \(name)", WebServicePage(model: model, service: .searxng))

@@ -46,9 +46,9 @@ import Foundation
                 for case .command(let it) in message.did where stopping[it.id].map({ $0 != (it.stopping == true) }) == true { stopping[it.id] = nil }
             }
         }
-        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, stopping: stopping, models: models(), bot: bot.name)
+        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, stopping: stopping, turning: live.turning, models: models(), bot: bot.name)
         let isLoading = all.isEmpty && live.loading.contains(chat)
-        conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told)
+        conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told, ways: Self.ways(chat, in: live.known))
         conversation.show(all, mine: mine)
         if let it = live.known.state.chats[chat], it.kind != .botChat, let of = live.known.state.bots[it.bot] { conversation.show(beside: Beside(it, of: of.chat)) }
         showBox()
@@ -87,8 +87,66 @@ import Foundation
 
     // MARK: What the person does
 
-    func send(_ text: String, spokenSeconds: Int?) { sending { $0.send(text, to: chat) } }
-    func say(_ spoken: Spoken) { sending { $0.say(spoken, to: chat) } }
+    func send(_ text: String, spokenSeconds: Int?, way: Sending) {
+        let (interrupts, queues) = now(way)
+        sending { $0.send(text, to: chat, interrupts: interrupts, queues: queues) }
+    }
+    func say(_ spoken: Spoken, way: Sending) {
+        let (interrupts, queues) = now(way)
+        sending { $0.say(spoken, to: chat, interrupts: interrupts, queues: queues) }
+    }
+    /// What a way means right now. Without an answer nothing is interrupted, and nothing waits for a bot that rests.
+    private func now(_ way: Sending) -> (interrupts: String?, queues: Bool) {
+        switch way {
+        case .steer: (nil, false)
+        case .interrupt: (Self.writing(in: chat, live.known), false)
+        case .queue: (nil, Self.works(chat, in: live.known) || live.known.unsent.contains { $0.chat == chat && $0.how != .refused })
+        }
+    }
+    /// The answer that comes in right now.
+    private static func writing(in chat: String, _ known: Known) -> String? { known.state.messages[chat]?.last { $0.state == .writing }?.id }
+    /// Whether a message can steer, interrupt or wait. A task works until it has ended, also between two answers, but not
+    /// while it waits for what the person says.
+    static func works(_ chat: String, in known: Known) -> Bool {
+        if writing(in: chat, known) != nil { return true }
+        guard let it = known.state.chats[chat] else { return false }
+        if it.doing != .nothing { return true }
+        return it.task.map { $0.ended == nil && $0.why != "person" } ?? false
+    }
+    static func ways(_ chat: String, in known: Known) -> [Sending] {
+        !works(chat, in: known) ? [] : writing(in: chat, known) == nil ? [.steer, .queue] : Sending.allCases
+    }
+
+    func turn(_ message: String, _ act: InQueue.Act) async -> String? {
+        func waiting() -> Wire.Waiting? { live.known.state.chats[chat]?.waiting?.first { $0.id == message } }
+        guard live.turning[message] == nil, let it = waiting() else { return nil }
+        live.turning[message] = act
+        problems[message] = nil
+        again()
+        defer {
+            live.turning[message] = nil
+            again()
+            live.changed(.messages(chat: chat)) // its page can have been opened anew meanwhile
+        }
+        do {
+            switch act {
+            case .go(.interrupt):
+                let answer = Self.writing(in: chat, live.known)
+                try await live.change(waiting: message, in: chat, to: answer == nil ? .steer : .interrupt, answer: answer)
+            case .go(let way): try await live.change(waiting: message, in: chat, to: way)
+            case .send: try await live.change(waiting: message, in: chat, to: .queue)
+            case .edit:
+                try await live.drop(waiting: message, in: chat, withFiles: false)
+                return it.text
+            case .remove: try await live.drop(waiting: message, in: chat, withFiles: true)
+            }
+        } catch let no as Refused {
+            problems[message] = no.why
+            // It is in the chat by now, where nothing would say why its words didn't come back.
+            if act == .edit || act == .remove, waiting() == nil { live.changed(.tooLate) }
+        } catch { problems[message] = String(localized: "Fenir can’t be reached. Try again when it’s back.") }
+        return nil
+    }
     func writeOut(_ spoken: Spoken) { live.writeOut(spoken, for: chat) }
 
     private func sending(_ f: (Live) -> Void) {
@@ -221,7 +279,7 @@ import Foundation
     private static func date(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(time) / 1000) }
 
     /// The chat as its transcript shows it: what the server has, then what waits there, then what isn't there yet.
-    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), stopping: [String: Bool] = [:], models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
+    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), stopping: [String: Bool] = [:], turning: [String: InQueue.Act] = [:], models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
         let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
         var all: [Message] = []
         let placed = Placed(there)
@@ -257,8 +315,13 @@ import Foundation
             }
         }
         let has = Set(there.map(\.id))
+        let ways = ways(chat, in: known)
         for message in waiting where !has.contains(message.id) {
-            all.append(Message(id: message.id, at: date(message.created), kind: .mine(mine(message.text, message.files, .queued))))
+            let isHeld = message.held == true, steers = message.how == "steer" && !isHeld
+            // What nothing is left of can only go away. Files can't go back into the message box yet.
+            let isEmpty = message.text.isEmpty && message.files?.allSatisfy { $0.state == "gone" || $0.state == "failed" } != false
+            let turn = InQueue(steers: steers, isHeld: isHeld && !isEmpty, ways: isEmpty ? [] : ways.filter { $0 != (steers ? .steer : .queue) }, canEdit: !message.text.isEmpty && message.files?.isEmpty != false, isEmpty: isEmpty, doing: turning[message.id], problem: problems[message.id])
+            all.append(Message(id: message.id, at: date(message.created), kind: .mine(mine(message.text, message.files, .queued(turn)))))
         }
         let waits = Set(waiting.map(\.id))
         for one in known.unsent where one.chat == chat && !has.contains(one.id) && !waits.contains(one.id) {

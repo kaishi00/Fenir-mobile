@@ -19,6 +19,7 @@ struct TranscriptRow {
         case planning(Planning)
         case reminder(Reminder)
         case refused(String)
+        case turn(InQueue)
     }
 
     let id: String
@@ -45,6 +46,7 @@ struct TranscriptRow {
             if !mine.files.isEmpty { add("files", .files(mine.files, isMine: true, below: hasWords ? nil : mine.below)) }
             if hasWords { add("mine", .mine(mine)) }
             if case .refused(let why) = mine.state { add("refused", .refused(why)) }
+            if case .queued(let turn) = mine.state { add("turn", .turn(turn)) }
         case .answer(let answer):
             if !answer.tasks.isEmpty { add(Self.tasks, .tasks(answer.tasks, isOpen: opened.contains(message.id))) }
             add("answer", .answer(answer))
@@ -83,7 +85,8 @@ extension Mine {
         case .leaving: nil
         case .behind: String(localized: "Waits to be sent")
         case .sending: String(localized: .sending)
-        case .sent, .refused:
+        // Why one waits that Fenir has stands below this.
+        case .sent, .refused, .queued:
             switch voice {
             case .waits(let done?): String(localized: "Writing out what you said, \((Double(done) / 100).formatted(.percent.precision(.fractionLength(0))))")
             case .waits: String(localized: "Writing out what you said")
@@ -94,7 +97,6 @@ extension Mine {
             }
         case .waits: String(localized: "Waits for the connection")
         case .unsure: String(localized: "Checking whether it arrived")
-        case .queued: String(localized: "Waits its turn")
         }
     }
 }

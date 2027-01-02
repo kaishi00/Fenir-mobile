@@ -19,6 +19,9 @@ import UIKit
         let role = live.me.role == "owner" ? String(localized: "Household owner") : live.me.role == "guest" ? String(localized: "Guest of the household") : String(localized: "Member of the household")
         household = Household(person: Person(name: live.me.name, role: role))
         household.address = address.host() ?? address.absoluteString
+        let person = live.me.person
+        household.usualWay = Sending.usual(of: person)
+        household.keepUsualWay = { $0.keep(for: person) }
         voice = Voice(live: live)
         schedules = Schedules(live: live)
         household.unsent = { [weak live] in live?.waitsHere ?? 0 }
@@ -46,6 +49,7 @@ import UIKit
         case .notWritten(let why, _):
             household.tell(String(localized: "\(why) What you said is still here, and you can send it as it is."))
             household.conversationsChanged() // which offers it again
+        case .tooLate: household.tell(String(localized: "Your message is in the chat already."))
         case .line:
             household.isOffline = live.line.told
             for chat in talks.keys { refresh(chat) }

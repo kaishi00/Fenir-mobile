@@ -219,7 +219,20 @@ struct Composer: View {
             }
 
             if model.canSend {
-                action("arrow.up", .send, conversation?.bot.color.color ?? .turn, conversation?.bot.color.words ?? .page) { model.send() }
+                let color = conversation?.bot.color.color ?? .turn, words = conversation?.bot.color.words ?? .page
+                if let ways = conversation?.ways, !ways.isEmpty {
+                    // Held, it shows the other ways.
+                    let usual = ways.contains(model.household.usualWay) ? model.household.usualWay : .steer
+                    Menu {
+                        ForEach(ways.filter { $0 != usual }, id: \.self) { way in
+                            Button { model.send(way) } label: { Text(way.name); Text(way.does) }
+                        }
+                    } label: { face("arrow.up", color, words) } primaryAction: { model.send() }
+                        .accessibilityLabel(Text(.send))
+                        .accessibilityValue(Text(usual.name))
+                        .accessibilityHint(Text(usual.does))
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                } else { action("arrow.up", .send, color, words) { model.send() } }
             } else if conversation?.isAnswering == true {
                 action("stop.fill", "Stop the answer", Color(uiColor: Look.ice), Color(uiColor: Look.dark)) { conversation?.stop() }
             }
@@ -229,14 +242,16 @@ struct Composer: View {
         .animation(Motion.bounce, value: conversation?.isAnswering)
     }
 
+    private func face(_ sign: String, _ color: Color, _ words: Color) -> some View {
+        Image(systemName: sign)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(words)
+            .frame(width: 44, height: 44)
+            .background(color, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 18, topTrailingRadius: 6))
+    }
+
     private func action(_ sign: String, _ label: LocalizedStringResource, _ color: Color, _ words: Color, press: @escaping () -> Void) -> some View {
-        Button(action: press) {
-            Image(systemName: sign)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(words)
-                .frame(width: 44, height: 44)
-                .background(color, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 6, bottomTrailingRadius: 18, topTrailingRadius: 6))
-        }
+        Button(action: press) { face(sign, color, words) }
         .buttonStyle(Press())
         .accessibilityLabel(Text(label))
         .transition(.scale(scale: 0.5).combined(with: .opacity))

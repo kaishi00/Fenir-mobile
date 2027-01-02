@@ -94,7 +94,7 @@ import Testing
         // It arrived, and this phone doesn't know yet.
         #expect(mine(try known([["id": "x", "text": "Hello", "from": "person"]], unsent: [one])) == [Mine("Hello")])
         let waiting: [String: Any] = ["waiting": [["id": "x", "text": "Hello", "how": "after", "created": 9]]]
-        #expect(mine(try known([], chat: waiting, unsent: [one])) == [Mine("Hello", state: .queued)])
+        #expect(mine(try known([], chat: waiting, unsent: [one])) == [Mine("Hello", state: .queued(InQueue()))])
         var no = one
         (no.how, no.why) = (.refused, "Too long.")
         #expect(mine(try known([], unsent: [no])) == [Mine("Hello", state: .refused("Too long."))])

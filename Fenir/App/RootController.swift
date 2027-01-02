@@ -158,6 +158,7 @@ final class RootController: UIViewController {
         if let chat = chats[conversation.id] { return chat }
         let chat = ChatController(conversation: conversation, look: { [weak self, weak conversation] file in if let conversation { await self?.model.look(at: file, of: conversation) } }) { [weak self] in self?.goBack() }
         chat.edit = { [weak self] in self?.model.edit($0, in: conversation.id) }
+        chat.giveBack = { [weak self] in self?.model.giveBack($0, in: conversation.id) }
         chat.openTask = { [weak self] in self?.model.openBeside($0) }
         chat.openCommands = { [weak self] in self?.openCommands(of: $0, at: $1, in: conversation) }
         chat.openComingUp = { [weak self] in self?.openPlan(at: .comingUp) }

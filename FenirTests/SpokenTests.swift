@@ -123,6 +123,21 @@ import Testing
         live.end(forget: true)
     }
 
+    @Test(.shows("chat.queue")) func liftingTheFingerSendsItTheUsualWay() async {
+        let (live, _, model) = await open()
+        fenir.online = false
+        await until { live.line.told }
+        model.household.usualWay = .queue
+        for count in 1...2 {
+            let finger = model.held("c")
+            await until { model.dictation?.hasSomething == true }
+            model.lifted(finger)
+            await until { live.known.unsent.count == count }
+        }
+        #expect(live.known.unsent.map(\.queues) == [nil, true], "the second one waits for what comes of the first")
+        live.end(forget: true)
+    }
+
     /// The app broke off while someone spoke. Nothing is sent, and nothing is lost.
     @Test func whatWasSaidBeforeTheAppBrokeOffIsOfferedAndNeverSentByItself() async {
         var (live, _, model) = await open()

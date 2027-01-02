@@ -19,6 +19,8 @@ struct Unsent: Codable, Equatable, Identifiable, Sendable {
     var why: String?
     /// The answer that it ends. Without one, a bot at work reads it at its next step.
     var interrupts: String?
+    /// It waits until the bot is done.
+    var queues: Bool?
     /// What was spoken for it. Its bytes can go after the message.
     var spoken: Spoken?
     /// What goes with it, in order. Their bytes can come later too.

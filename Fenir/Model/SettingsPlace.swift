@@ -1,7 +1,7 @@
 import Foundation
 
 /// What is behind the rows of Settings.
-enum SettingsPlace: Hashable { case about, bots, devices, notifications, look, tokens, people, accounts, account(String), chatgpt, claude, addKey(Provider), addAddress, web, webService(WebService) }
+enum SettingsPlace: Hashable { case about, bots, devices, notifications, look, sending, tokens, people, accounts, account(String), chatgpt, claude, addKey(Provider), addAddress, web, webService(WebService) }
 
 /// The providers that a key can be for.
 enum Provider: String, CaseIterable {
