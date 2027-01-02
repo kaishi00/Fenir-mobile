@@ -131,7 +131,8 @@ final class FarWay: Way {
         let work = Task { first.end(await Result.of(f)) }
         let wait = Task {
             try await Task.sleep(for: time)
-            first.end(.failure(Silent()))
+            // What came at the last moment still counts, and so does its connection.
+            guard first.end(.failure(Silent())) else { return }
             // One slow answer says nothing about the connection as long as others come.
             let isDead = lock.withLock {
                 guard ContinuousClock.now - heard > silence / 2 else { return false }

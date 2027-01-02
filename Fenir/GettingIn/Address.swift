@@ -113,6 +113,7 @@ struct Address: Equatable, Sendable {
     /// The first time, iOS asks whether the app may look on the network at home, and says that there is none until the person
     /// has answered. So that isn't taken for a no right away.
     private static func look(at place: URL, over way: @Sendable (URL) -> any Way, _ numbers: @Sendable (String) async -> [String], _ only: String?, _ patience: Duration, _ confirms: Bool) async -> Result<Found?, NotOpen> {
+        if let only, let its = place.link?.key, its != only { return .success(nil) }
         let start = ContinuousClock.now
         while !Task.isCancelled {
             let isLate = ContinuousClock.now - start >= patience

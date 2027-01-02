@@ -226,6 +226,8 @@ struct HomeAddressTests {
             let other = Plain(["setUp": false, "key": String(repeating: "cd", count: 32), "port": 45871]), home = TwoPeople()
             await #expect(throws: Address.NotOpen.self) { _ = try await Address.find(link.places, way: { $0.link == nil ? other as any Way : home }, numbers: numbers, key: link.key, patience: .milliseconds(40)) }
         }
+        let was = try #require(AppLink(key: String(repeating: "cd", count: 32), at: ["192.168.1.9:1"]).place)
+        #expect(try await Address.find([was], way: { _ in TwoPeople() }, key: key) == nil, "one from before isn't the one of the code")
         #expect(try Address("192.168.1.20:8420/start#K7Q2.\(key).45871").places.first?.link?.address == "http://192.168.1.20:8420")
         #expect(throws: Address.Trouble.unreadable) { try Address("http://fenir.local:8420/start#K7Q2.short.45871") }
     }
