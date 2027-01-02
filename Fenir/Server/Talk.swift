@@ -205,7 +205,7 @@ import Foundation
                 } else if let card = message.card, card.kind == "task" {
                     all.append(Message(id: message.id, at: at, kind: .task(TaskLine(message, card, in: known))))
                 } else if let card = message.card, card.kind == "result" {
-                    all.append(Message(id: message.id, at: at, kind: .task(TaskLine(result: message, card))))
+                    all.append(Message(id: message.id, at: at, kind: .task(TaskLine(result: message, card, in: known))))
                 } else if let note = note(message) { all.append(Message(id: message.id, at: at, kind: .note(note))) }
             case .model:
                 let isLast = message.id == there.last?.id && waiting.isEmpty

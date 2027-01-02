@@ -96,7 +96,7 @@ extension TaskLine {
     init(_ message: Wire.Message, _ card: Wire.Card, in known: Known) {
         // Nobody else says what came of a scheduled one, and in the task itself there is nowhere else to read it.
         if card.result == true || card.task == message.chat || card.task.flatMap({ known.state.chats[$0]?.task?.schedule }) != nil {
-            self.init(result: message, card)
+            self.init(result: message, card, in: known)
             return
         }
         self.init(task: card.task, title: card.title ?? "", card.task.flatMap { Now($0, in: known) } ?? Now(state: card.state, why: card.why), message, in: known)
@@ -117,12 +117,16 @@ extension TaskLine {
 
     /// `said`: what came of it last. It can have gone on since then, and then that is over.
     private init(task: String?, title: String, _ now: Now, _ said: Wire.Message?, in known: Known) {
-        self.init(task: task.flatMap { known.state.gone.contains($0) ? nil : $0 }, title: title, status: now.asks ? .needsApproval : TaskStatus(state: now.state, why: now.why, can: now.can))
+        self.init(task: Self.there(task, known), title: title, status: now.asks ? .needsApproval : TaskStatus(state: now.state, why: now.why, can: now.can))
         let isStill = said?.card?.state == now.state && said?.card?.why == now.why
         if let card = said?.card { files = Self.files(card) }
         let words = Written.plain((isStill ? said?.text : nil) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         switch status {
-        case .needsYou: text = words.isEmpty ? Written.plain(now.last ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : words
+        case .needsYou:
+            // The list of tasks has how its newest words begin. If the message begins otherwise, it asked that an earlier time.
+            let newest = (now.last ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let isIt = newest.isEmpty || said?.text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(newest) == true
+            text = isIt && !words.isEmpty ? words : Written.plain(newest).trimmingCharacters(in: .whitespacesAndNewlines)
         case .needsApproval, .outOfTokens: text = words
         case .failed, .blocked: text = words.isEmpty ? Beside.ended(now.state, now.why) ?? "" : words
         // What one that did only a part has to report stays in it too.
@@ -132,12 +136,14 @@ extension TaskLine {
     }
 
     /// What came of a scheduled task, which is told where the person wants it.
-    init(result message: Wire.Message, _ card: Wire.Card) {
-        self.init(task: card.task, title: card.title ?? "", status: TaskStatus(state: card.state, why: card.why))
+    init(result message: Wire.Message, _ card: Wire.Card, in known: Known) {
+        self.init(task: Self.there(card.task, known), title: card.title ?? "", status: TaskStatus(state: card.state, why: card.why))
         text = Beside.ended(card.state, card.why) ?? ""
         report = Written.plain(message.text)
         files = Self.files(card)
     }
 
+    /// One that was deleted opens nothing.
+    private static func there(_ task: String?, _ known: Known) -> String? { task.flatMap { known.state.gone.contains($0) ? nil : $0 } }
     private static func files(_ card: Wire.Card) -> [Attached] { (card.files ?? []).map(Talk.attached) }
 }

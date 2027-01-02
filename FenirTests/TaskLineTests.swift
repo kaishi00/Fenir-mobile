@@ -102,12 +102,18 @@ import Testing
         // Its question is there before the message with it, and a question is over once it waits for something else.
         func now(_ task: [String: Any], _ messages: Wire.Message...) throws -> TaskLine { try #require(lines(Talk.messages(of: "c", in: try known(messages, chats: ["t1": ["task": task]])).last).first) }
         #expect(try now(job("waiting", ["why": "person", "last": "Which?"]), started) == TaskLine(task: "t1", title: "T1", status: .needsYou, text: "Which?"))
+        // It can ask a second time, and the first question was answered.
+        #expect(try now(job("waiting", ["why": "person", "last": "Blue or **gr"]), started, asks).text == "Blue or green?")
+        #expect(try now(job("waiting", ["why": "person", "last": "How many?"]), started, asks).text == "How many?")
         #expect(try now(job("waiting", ["why": "model"]), asks) == TaskLine(task: "t1", title: "T1", status: .waitsForModel))
         #expect(try now(job("running"), failed) == TaskLine(task: "t1", title: "T1", status: .running), "it was begun again")
         // One that was deleted opens nothing.
         var without = try known([started])
         without.state.apply(.gone(chat: "t1"))
         #expect(lines(Talk.messages(of: "c", in: without)[0])[0].task == nil)
+        without.state.apply(.gone(chat: "t2"))
+        without.state.apply(.message(try came("t2", 4, ["result": true])))
+        #expect(lines(Talk.messages(of: "c", in: without).last) == [TaskLine(title: "T2", status: .done, report: "Report")])
         // It asks for a yes while it runs.
         #expect(lines(Talk.messages(of: "c", in: try known([started], chats: ["t1": ["doing": "asks", "task": job("running")]]))[0])[0].status == .needsApproval)
     }
