@@ -82,3 +82,5 @@ schemes:
         FenirUITests: [test]
     test:
       targets: [FenirTests, FenirUITests]
+      # CI makes one film of everything. A second one by Xcode takes too much of GitHub's Mac (#26).
+      preferredScreenCaptureFormat: screenshots
