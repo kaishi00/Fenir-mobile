@@ -700,7 +700,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
             words.show(answer, bot: bot, text: text, width: width)
             words.openCommands = { [weak self] in self?.openCommands(row.message, nil) }
             return words
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .planning, .reminder, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .commands, .planning, .reminder, .refused:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
                 RowCard(kind: row.kind, bot: bot, acts: fileActs) { [weak self] in self?.act($0, on: row.message) }
