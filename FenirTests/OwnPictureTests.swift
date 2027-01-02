@@ -46,6 +46,15 @@ struct OwnPictureTests {
         #expect(some.count == 10 && some.contains { $0.picture != some[0].picture })
     }
 
+    /// A fine pattern that changes places is the same gray in a smaller one. It doesn't stand still because of that.
+    @Test func whatIsFineStillMoves() throws {
+        let side = OwnPicture.side, two = [0, 1].map { odd in
+            WebP.Frame(picture: WebP.Square(side: side, rgba: (0..<side * side).flatMap { at -> [UInt8] in (at / side + at) % 2 == odd ? [255, 255, 255, 255] : [0, 0, 0, 255] }), ms: 100)
+        }
+        let all = (0..<12).map { two[$0 % 2] }, whole = try #require(OwnPicture(all, id: "a")?.moving)
+        #expect(try #require(OwnPicture(all, id: "a", largest: whole.count * 2 / 3)).moving != nil)
+    }
+
     /// What nobody sees doesn't color what is beside it.
     @Test func aSmallerOneIsTheAverage() {
         let small = WebP.Square(side: 2, rgba: [200, 0, 0, 255, 100, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 0]).smaller(1)

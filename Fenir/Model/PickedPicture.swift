@@ -69,7 +69,7 @@ struct PickedPicture: Sendable {
             return [WebP.Frame(picture: square, ms: 0)]
         case .moving(let data):
             guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw CantOpen() }
-            let count = CGImageSourceGetCount(source), longest = max(1024, Int((max(part.wide, part.high) * min(1, sharp)).rounded(.up)))
+            let count = CGImageSourceGetCount(source), longest = min(3072 /* 36 MB for a square one, which is still sharp as close as one can go */, max(1024, Int((max(part.wide, part.high) * min(1, sharp)).rounded(.up))))
             var frames: [WebP.Frame] = [], least = 1000 / OwnPicture.often - 1
             for n in 0..<count {
                 try Task.checkCancellation()

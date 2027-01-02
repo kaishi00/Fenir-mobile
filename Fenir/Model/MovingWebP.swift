@@ -83,21 +83,28 @@ struct OwnPicture: Equatable, Sendable {
         // Smaller before rougher. If not even the last will do, half as many of those, until they do.
         var tries: [(side: Int, often: Double, quality: Float)] = [(256, 15, 82), (256, 10, 70), (192, 10, 65), (160, 8, 50), (128, 6, 40)]
         let seconds = frames.reduce(0) { $0 + $1.ms } / 1000
-        var less = min(6, Double(frames.count) / seconds) / 2
-        while less * seconds > 1 {
-            tries.append((128, less, 40))
-            less /= 2
+        // And if what moves is so fine that it is gone in the smaller ones, the whole size with few parts.
+        for side in [128, 256] {
+            var less = min(6, Double(frames.count) / seconds) / (side == 256 ? 1 : 2)
+            while less * seconds > 1 {
+                tries.append((side, less, 40))
+                less /= 2
+            }
         }
+        var fits = false
         for (n, how) in tries.enumerated() {
             let some = Self.fewer(frames, often: how.often).map { WebP.Frame(picture: $0.picture.smaller(how.side), ms: $0.ms) }
             let from = 1 - 1 / Double(n + 1), part = 1 / Double(n + 1) - 1 / Double(n + 2)
             guard let all = WebP.moving(some, quality: how.quality, far: { far(from + part * $0) }) else { return nil }
-            if all.count <= largest {
-                // If what moves isn't in this part of it, only one is left.
-                moving = all.dropFirst(30).prefix(4).elementsEqual("ANIM".utf8) ? all : nil
-                return
-            }
+            guard all.count <= largest else { continue }
+            fits = true
+            let moves = all.dropFirst(30).prefix(4).elementsEqual("ANIM".utf8)
+            if moves { moving = all }
+            // With all there is, one that stands still has nothing in this part that moves.
+            if moves || n == 0 { return }
         }
+        // Nothing that one could see moves in any of them.
+        if fits { return }
         return nil
     }
 
