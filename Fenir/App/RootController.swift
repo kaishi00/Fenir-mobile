@@ -33,6 +33,8 @@ final class RootController: UIViewController {
 
     private let backPan = UIPanGestureRecognizer()
     private let sidePan = UIPanGestureRecognizer()
+    /// Where the finger of a swipe came down.
+    private var cameDown = CGPoint.zero
 
     init(model: AppModel) {
         self.model = model
@@ -232,8 +234,11 @@ final class RootController: UIViewController {
     /// The same for a finger.
     private func moved(_ pan: UIPanGestureRecognizer) -> CGFloat { pan.translation(in: view).x * view.way }
     private func speed(_ pan: UIPanGestureRecognizer) -> CGFloat { pan.velocity(in: view).x * view.way }
-    /// The page starts where it is, not with a jump. What a busy phone hands over all at once still counts as moved.
-    private func starts(_ pan: UIPanGestureRecognizer) { pan.setTranslation(CGPoint(x: Swipe.sinceSeen(moved(pan)) * view.way, y: 0), in: view) }
+    /// The page starts where it is, not with a jump. What a busy phone hands over all at once still counts as moved:
+    /// the recognizer itself forgets all that came before its `.began` is told, so it counts from where the finger came down.
+    private func starts(_ pan: UIPanGestureRecognizer) {
+        pan.setTranslation(CGPoint(x: Swipe.sinceSeen((pan.location(in: view).x - cameDown.x) * view.way) * view.way, y: 0), in: view)
+    }
 
     /// Moves pages to their places, from wherever they are, at the speed the finger left them.
     private func move(_ places: [(UIView, CGFloat)], over time: TimeInterval, speed: CGFloat = 0, then: @escaping () -> Void) {
@@ -615,9 +620,17 @@ extension RootController: UIGestureRecognizerDelegate {
         return false
     }
 
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if recognizer === backPan || recognizer === sidePan, recognizer.numberOfTouches == 0 { cameDown = touch.location(in: view) }
+        return true
+    }
+
     /// Scrolling waits until it is clear that the finger doesn't go sideways. Both decide after the same few points.
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        recognizer === backPan && other is UIPanGestureRecognizer && other.view is UIScrollView
+        if recognizer === backPan { return other is UIPanGestureRecognizer && other.view is UIScrollView }
+        // A finger that rests on the message box opens the keyboard. After a busy moment its time can be up before the phone
+        // sees that it moved, so that waits for the swipe too. Once the person writes, there is no swipe to wait for.
+        return recognizer === sidePan && !model.isWriting && other is UILongPressGestureRecognizer && other.view is UITextView
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
