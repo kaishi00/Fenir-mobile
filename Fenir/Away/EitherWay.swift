@@ -27,7 +27,8 @@ final class EitherWay: Way {
     /// How long the better one may take to connect while there is another.
     nonisolated(unsafe) var patience: Duration
     private let lock = NSLock()
-    private nonisolated(unsafe) var failed: ContinuousClock.Instant?
+    /// The first one didn't get through the last time, and the phone has been on the same network since.
+    private nonisolated(unsafe) var failed = false
 
     init(_ far: FarWay, patience: Duration = .seconds(3), other: @escaping @Sendable () -> (any Way)?) { (self.far, self.patience, self.other) = (far, patience, other) }
 
@@ -35,7 +36,7 @@ final class EitherWay: Way {
     var surest: any Way { far }
 
     func moved() async {
-        lock.withLock { failed = nil }
+        lock.withLock { failed = false }
         await far.moved()
     }
 
@@ -43,11 +44,11 @@ final class EitherWay: Way {
     private func instead() async throws -> (any Way)? {
         guard let other = other() else { return nil }
         // Nobody waits again for what just didn't get through. It goes on trying, and counts as soon as it is there.
-        let isLate = lock.withLock { failed.map { ContinuousClock.now - $0 < .seconds(30) } ?? false }
+        let isLate = lock.withLock { failed }
         let isOpen = await far.isOpen(within: isLate ? .zero : patience)
         // Somebody who doesn't want it any more didn't wait for all of that, so it says nothing of the way.
         try Task.checkCancellation()
-        if !isLate || isOpen { lock.withLock { failed = isOpen ? nil : .now } }
+        lock.withLock { failed = !isOpen }
         return isOpen ? nil : other
     }
 
@@ -78,7 +79,14 @@ final class EitherWay: Way {
                         for try await piece in far.listen(path, headers: headers) { into.yield(piece) }
                         return into.finish()
                     }
-                    do { for try await piece in other.listen(path, headers: headers) { into.yield(piece) } } catch let error as URLError where Self.neverThere.contains(error.code) {
+                    var began = false
+                    do {
+                        for try await piece in other.listen(path, headers: headers) {
+                            began = true
+                            into.yield(piece)
+                        }
+                    } catch let error as URLError where !began && Self.neverThere.contains(error.code) {
+                        // Two answers never come as one: what broke off begins anew with whoever listens.
                         for try await piece in far.listen(path, headers: headers) { into.yield(piece) }
                     }
                     into.finish()

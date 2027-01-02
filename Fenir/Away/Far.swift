@@ -61,9 +61,9 @@ actor Far: Streams {
     private func open() async throws -> Connection {
         guard let key = link.key, !over else { throw Unreachable() }
         if isOld {
-            let old = own
+            // It can take a second to close if its relay doesn't answer, and nobody has to wait for that.
+            if let old = own { Task { try? await old.close() } }
             (own, isOld) = (nil, false)
-            try? await old?.close()
         }
         if own == nil {
             let relay = try relay.map { try RelayMode.customFromUrls(urls: [$0]) } ?? RelayMode.disabled()

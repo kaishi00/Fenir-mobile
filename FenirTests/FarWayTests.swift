@@ -427,6 +427,7 @@ struct EitherWayTests {
     }
     private struct Near: Way {
         var fails: URLError.Code?
+        var after: String?
         var then: @Sendable () -> Void = {}
         func ask(_: String, _: String, headers _: [String: String], body _: Data?, within _: TimeInterval) async throws -> Heard {
             if let fails { throw URLError(fails) }
@@ -436,6 +437,7 @@ struct EitherWayTests {
             AsyncThrowingStream {
                 if let fails {
                     then()
+                    if let after { $0.yield(.bytes(Data(after.utf8))) }
                     return $0.finish(throwing: URLError(fails))
                 }
                 $0.yield(.bytes(Data("address".utf8)))
@@ -482,6 +484,14 @@ struct EitherWayTests {
         var got = Data()
         for try await piece in way.listen("/", headers: [:]) { if case .bytes(let some) = piece { got += some } }
         #expect(got == Data("far".utf8))
+    }
+
+    /// Half of an update, and the next one right behind it, would be neither.
+    @Test func whatBrokeOffDoesntGoOnTheOtherWay() async throws {
+        let far = Gated(), way = EitherWay(FarWay(far), patience: .milliseconds(10)) { Near(fails: .notConnectedToInternet, after: "half", then: { far.isOpen = true }) }
+        var got = Data()
+        await #expect(throws: URLError.self) { for try await piece in way.listen("/", headers: [:]) { if case .bytes(let some) = piece { got += some } } }
+        #expect(got == Data("half".utf8))
     }
 
     /// Who left while it was being made says nothing of whether it can be.
