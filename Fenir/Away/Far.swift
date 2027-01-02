@@ -68,7 +68,7 @@ actor Far: Streams {
         let tries = [Task { end(await .of { (try await connect(last), last) }) }, Task { [link] in
             end(await .of {
                 try await Task.sleep(for: .seconds(1))
-                guard let found = await link.again(), found != last else { throw Unreachable() }
+                guard let found = await Self.again(link), found != last else { throw Unreachable() }
                 return (try await connect(found), found)
             })
         }]
@@ -76,6 +76,16 @@ actor Far: Streams {
         let found = try await first.value()
         at = found.1
         return found.0
+    }
+
+    /// Where it is now: at the address that someone typed, or as it says itself in the network at home.
+    private static func again(_ link: AppLink) async -> [String]? {
+        guard let key = link.key else { return nil }
+        let first = First<[String]>(of: 2)
+        let ways = [Task { first.end(await .of { if let at = await link.again() { at } else { throw Unreachable() } }) },
+                    Task { first.end(await .of { if let at = await Browse.at(key: key) { at } else { throw Unreachable() } }) }]
+        defer { for one in ways { one.cancel() } }
+        return await withTaskCancellationHandler { try? await first.value() } onCancel: { for one in ways { one.cancel() } }
     }
 
     func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {

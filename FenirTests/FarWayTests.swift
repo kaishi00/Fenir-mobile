@@ -262,6 +262,51 @@ struct HomeAddressTests {
         #expect(saved == "https://fenir.example.com")
     }
 
+    @Test func whatIsAnnouncedAtHomeIsRead() throws {
+        let other = String(repeating: "cd", count: 32)
+        let mine = try #require(Nearby(service: "Fenir abababab", ["key": key, "name": "home\nserver\u{0}", "fresh": "1"]))
+        #expect(mine.name == "homeserver" && mine.isFresh && mine.key == key)
+        #expect(Nearby(service: "x", ["key": "short", "name": "a"]) == nil && Nearby(service: "x", ["name": "a"]) == nil)
+        let nameless = try #require(Nearby(service: "y", ["key": other]))
+        #expect(nameless.name == "Fenir" && !nameless.isFresh)
+        #expect(Nearby.list([mine, nameless, mine]).map(\.key) == [other, key])
+        let link = try #require(mine.place(at: ["192.168.1.20:8420"])?.link)
+        #expect(link.name == "homeserver" && link.key == key && link.at == ["192.168.1.20:8420"] && link.address == nil)
+    }
+
+    /// Nobody types an address for one that says it is there, nor the next time.
+    @MainActor @Test func oneNearbyIsATapAway() async throws {
+        let home = TwoPeople(), one = try #require(Nearby(service: "Fenir abababab", ["key": key, "name": "Ana's computer"])), gone = try #require(Nearby(service: "gone", ["key": String(repeating: "cd", count: 32), "name": "old"]))
+        let around = Around(look: { AsyncStream { $0.yield([one, gone]) } }, at: { $0 == one ? ["192.168.1.20:8420"] : [] })
+        var saved: String?
+        func gate(_ before: String?) -> Gate { Gate(before: before, device: "iPhone", way: { _ in home }, numbers: numbers, patience: .milliseconds(40), around: around, remember: { saved = $0 }) { _, _, _, _ in } }
+        let first = gate(nil), looks = Task { await first.lookNearby() }
+        defer { looks.cancel() }
+        await until("they are there") { first.nearby == [one, gone] }
+        first.choose(gone)
+        await until("it is said") { first.problem != nil && first.busy == nil }
+        #expect(first.step == .place && saved == nil && !first.knows(one))
+        first.choose(one)
+        await until("it asks who they are") { first.step == .signIn }
+        #expect(first.place == "Ana's computer" && saved.flatMap { URL(string: $0) }?.link?.key == key)
+        let next = gate(saved)
+        #expect(next.place == "Ana's computer" && next.knows(one))
+        next.find()
+        await until("it is found by what stands there") { next.step == .signIn }
+    }
+
+    @MainActor @Test func aScannedCodeGoesOnByItself() async throws {
+        let home = TwoPeople()
+        home.isNew = true
+        let gate = Gate(device: "iPhone", way: { _ in home }, numbers: numbers) { _, _, _, _ in }
+        gate.take("WIFI:T:WPA;S:home;;")
+        #expect(gate.problem != nil && gate.step == .place && gate.place.isEmpty)
+        gate.take("http://192.168.1.20:8420/start#K7Q2.\(key).45871")
+        await until("it asks who they are") { gate.step == .yourself }
+        gate.take("https://fenir.example.com")
+        #expect(gate.step == .yourself, "a late one changes nothing")
+    }
+
     /// The path of a request goes on the server's URL, and its key stays.
     @Test func aRequestToItKeepsWhereItGoes() throws {
         let place = try #require(AppLink(key: key, at: ["[fd00::1]:9"], address: "http://fenir.local:8420").place), asked = place.appending(path: "v1/approvals/a")

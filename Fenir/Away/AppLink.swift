@@ -11,8 +11,10 @@ struct AppLink: Equatable, Codable, Sendable {
     var address: String?
     /// An invitation's or the set-up's code.
     var code: String?
+    /// What its computer calls itself. Only to show, and only this app writes it.
+    var name: String?
 
-    init(key: String, at: [String], address: String? = nil) { (self.key, self.at, self.address) = (key, at, address) }
+    init(key: String, at: [String], address: String? = nil, name: String? = nil) { (self.key, self.at, self.address, self.name) = (key, at, address, name) }
 
     /// Where the server is, as the app keeps it: the same, without the code. Everything else in the app knows a server by
     /// its URL, and this one goes over `FarWay`. Nothing without the server's key.
@@ -26,6 +28,7 @@ struct AppLink: Equatable, Codable, Sendable {
         if let relay { pairs.append(("r", relay)) }
         for one in at { pairs.append(("a", one)) }
         if let address { pairs.append(("u", address)) }
+        if let name { pairs.append(("n", name)) }
         if let code { pairs.append(("c", code)) }
         return URL(string: "fenir://open#" + pairs.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }.joined(separator: "&"))
     }
@@ -42,6 +45,7 @@ struct AppLink: Equatable, Codable, Sendable {
             case "a": at.append(value)
             case "u": address = value
             case "c": code = value
+            case "n": name = value
             default: continue // from a newer Fenir
             }
         }

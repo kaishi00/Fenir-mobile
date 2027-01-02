@@ -54,6 +54,11 @@
 			</dict>
 		</dict>
 	</dict>
+	<!-- What Fenir announces at home, see Browse. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_fenir._udp</string>
+	</array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>RedHatDisplay-Medium.ttf</string>

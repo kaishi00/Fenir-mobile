@@ -15,6 +15,7 @@ struct GateView: View {
     @FocusState private var field: Field?
     /// How far, up to where the name above is gone. It goes as a whole, so that it is never seen cut.
     @State private var scrolled: CGFloat = 0
+    @State private var scans = false
     private enum Field { case place, name, password, code, newPassword }
 
     var body: some View {
@@ -61,6 +62,15 @@ struct GateView: View {
                 field = nil
                 AccessibilityNotification.ScreenChanged().post()
             }
+            .onChange(of: gate.nearby.first?.key) { _, first in
+                if gate.step == .place, first != nil { AccessibilityNotification.Announcement(String(localized: "A Fenir is in your network.")).post() }
+            }
+            .animation(Motion.isCalm ? nil : Motion.normal, value: gate.nearby)
+            // iOS asks for the network at home then, on the page that says what for.
+            .task(id: gate.step == .place) { if gate.step == .place { await gate.lookNearby() } }
+            .sheet(isPresented: $scans) {
+                Scanner { scans = false; gate.take($0) } cancel: { scans = false }
+            }
         }
     }
 
@@ -74,8 +84,13 @@ struct GateView: View {
             title("Where’s your Fenir?")
             if let told = gate.told { words(Text(verbatim: told)).padding(.bottom, 8) }
             words(Text("It runs on a computer at home. Type its address, or paste the link of an invitation."))
+            around
             entry(.address, $gate.place, .place, prompt: "fenir.local", kind: .URL, content: .URL, go: gate.find)
             button(.goOn, .looking, go: gate.find)
+            quietly("Scan its code") {
+                field = nil
+                Task { if await Scanner.isAllowed() { scans = true } else { gate.cantScan() } }
+            }
             quietly("I don’t have one yet") { gate.go(to: .none) }
         case .none:
             title("Fenir needs a home")
@@ -126,6 +141,36 @@ struct GateView: View {
             secret("New password", $gate.newPassword, .newPassword, .newPassword, go: gate.join)
             Text(length).font(.fenir(.text, 14)).foregroundStyle(Color.quiet).padding(.top, 6)
             if by == nil { button("Save and sign in", .checking, go: gate.join) } else { button(.join, .checking, go: gate.join) }
+        }
+    }
+
+    /// Those that say in the network at home that they are there.
+    @ViewBuilder private var around: some View {
+        if !gate.nearby.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("In your network").font(.fenir(.medium, 15)).foregroundStyle(Color.quiet).accessibilityAddTraits(.isHeader)
+                ForEach(gate.nearby) { one in
+                    Button { field = nil; gate.choose(one) } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: one.name).font(.fenir(.strong, 17)).foregroundStyle(Color.ink).lineLimit(2)
+                                if gate.knows(one) { Text("You were signed in there before").font(.fenir(.text, 15)).foregroundStyle(Color.quiet) } else if one.isFresh { Text("New, not set up yet").font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
+                            }
+                            .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.forward").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                        .background(Color.raised, in: .rect(cornerRadius: 14))
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.edge.opacity(0.5), lineWidth: 1) }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(Press()).disabled(gate.busy != nil).accessibilityIdentifier("gate-nearby")
+                }
+            }
+            .padding(.top, 20)
+            .transition(.opacity.combined(with: .offset(y: 10)))
         }
     }
 
