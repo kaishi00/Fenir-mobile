@@ -152,7 +152,7 @@ import Observation
     func take(_ scanned: String) {
         guard step == .place, busy == nil else { return }
         // Any code with an address in it would do for that, and nothing is asked because of one that is for something else.
-        guard let address = try? Address(scanned), address.code != nil || address.places.contains(where: { $0.link != nil }) else { return problem = String(localized: "That code isn’t from Fenir.") }
+        guard let address = try? Address(scanned), address.places.contains(where: { $0.link != nil }) || address.hasFenirsCode else { return problem = String(localized: "That code isn’t from Fenir.") }
         place = scanned
         find()
     }

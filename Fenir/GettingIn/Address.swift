@@ -24,6 +24,10 @@ struct Address: Equatable, Sendable {
         return host.hasSuffix(".ts.net") || parts.count == 4 && !parts.contains(nil) && parts[0] == 100 && (64...127).contains(parts[1] ?? 0)
     }
 
+    /// Whether the code looks as Fenir makes them: 32 random bytes for an invitation, or 12 letters and digits to type,
+    /// see `newSecret` and `typedCode` in its packages/server.
+    var hasFenirsCode: Bool { code?.wholeMatch(of: /[A-Za-z0-9_-]{43}|([A-Z0-9]-?){12}/) != nil }
+
     /// Where a server listens if nobody said otherwise.
     static let usualPort = 8420
 

@@ -305,11 +305,13 @@ struct HomeAddressTests {
         let home = TwoPeople()
         home.isNew = true
         let gate = Gate(device: "iPhone", way: { _ in home }, numbers: numbers) { _, _, _, _ in }
-        for other in ["WIFI:T:WPA;S:home;;", "https://example.com", "https://example.com/menu#drinks", "homeserver"] {
+        for other in ["WIFI:T:WPA;S:home;;", "https://example.com", "https://example.com/menu#drinks", "https://example.com/join#welcome", "https://example.com/start#WELCOME", "homeserver"] {
             gate.take(other)
             #expect(gate.problem != nil && gate.step == .place && gate.place.isEmpty && gate.busy == nil, "\(other)")
         }
-        gate.take("http://192.168.1.20:8420/start#K7Q2.\(key).45871")
+        #expect(home.asked.isEmpty)
+        for its in ["https://fenir.example.com/join#\(String(repeating: "aB3_-", count: 9).prefix(43))", "https://fenir.example.com/join#ABCD-EFGH-2345", "http://192.168.1.20:8420/start#ABCDEFGH2345"] { #expect(try Address(its).hasFenirsCode, "\(its)") }
+        gate.take("http://192.168.1.20:8420/start#ABCDEFGH2345.\(key).45871")
         await until("it asks who they are") { gate.step == .yourself }
         gate.take("https://fenir.example.com")
         #expect(gate.step == .yourself, "a late one changes nothing")
