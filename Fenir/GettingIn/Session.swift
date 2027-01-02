@@ -23,6 +23,8 @@ import Network
     /// Other words for who is signing in already. Their screen stays as it is.
     var toldMore: (String) -> Void = { _ in }
     private let network = NWPathMonitor()
+    /// The phone is on another network.
+    var moved: () -> Void = {}
 
     /// Tests bring their own keychain and folder.
     init(folder: URL = .applicationSupportDirectory, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) },
@@ -50,7 +52,11 @@ import Network
             forget()
         }
         network.pathUpdateHandler = { path in
-            if path.status == .satisfied { Task { @MainActor [weak self] in self?.feed?.live.nudge() } }
+            guard path.status == .satisfied else { return }
+            Task { @MainActor [weak self] in
+                self?.moved()
+                self?.feed?.live.nudge()
+            }
         }
         network.start(queue: .global(qos: .utility))
     }

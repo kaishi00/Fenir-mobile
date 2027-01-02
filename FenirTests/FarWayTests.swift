@@ -1,0 +1,297 @@
+import Foundation
+import Testing
+@testable import Fenir
+
+extension Streams {
+    func mark() async -> Mark? { nil }
+    func drop(ifNothingSince _: Mark) async {}
+}
+
+/// A server at the other end, which answers in parts of any size, or stops in the middle.
+private final class FakeStreams: Streams, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _asked: [String] = [], _drops = 0
+    var asked: [String] { lock.withLock { _asked } }
+    var drops: Int { lock.withLock { _drops } }
+    private let answer: String, size: Int, hangs: Bool
+    init(_ answer: String, size: Int = 7, hangs: Bool = false) { (self.answer, self.size, self.hangs) = (answer, size, hangs) }
+
+    func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
+        guard mayGo() else { throw CancellationError() }
+        lock.withLock { _asked.append(String(decoding: request, as: UTF8.self)) }
+        let rest = Rest(Data(answer.utf8))
+        return { [size, hangs] in
+            let part = rest.next(size)
+            // Like one that doesn't hear that nobody wants it any more.
+            if part.isEmpty, hangs { await withCheckedContinuation { on in DispatchQueue.global().asyncAfter(deadline: .now() + 2) { on.resume() } } }
+            return part
+        }
+    }
+    func moved() async {}
+    func drop() async { lock.withLock { _drops += 1 } }
+
+    private final class Rest: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left: Data
+        init(_ all: Data) { left = all }
+        func next(_ size: Int) -> Data { lock.withLock { let some = Data(left.prefix(size)); left = Data(left.dropFirst(size)); return some } }
+    }
+}
+
+struct FarWayTests {
+    private let chunked = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nid: 1\r\n6;x=y\r\n\ndata:\r\n0\r\n\r\n"
+
+    @Test(arguments: [1, 2, 7, 1000]) func anAnswerIsReadInWhateverPartsItComes(_ size: Int) async throws {
+        let way = FarWay(FakeStreams(chunked, size: size))
+        let heard = try await way.ask("GET", "/v1/x", headers: [:], body: nil, within: 5)
+        #expect(heard.status == 200 && heard.body == Data("id: 1\ndata:".utf8) && heard.headers["content-type"] == "text/event-stream")
+        var got = Data(), began: [String] = []
+        for try await piece in way.listen("/v1/updates", headers: [:]) {
+            switch piece {
+            case .began(let status, let type): began.append("\(status) \(type)")
+            case .bytes(let data): got += data
+            }
+        }
+        #expect(began == ["200 text/event-stream"] && got == Data("id: 1\ndata:".utf8))
+    }
+
+    @Test func aRequestSaysAllThatItShould() async throws {
+        let streams = FakeStreams("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+        #expect(try await FarWay(streams).ask("POST", "/v1/x", headers: ["authorization": "Bearer s", "accept-language": "de\r\nx: y"], body: Data("{}".utf8), within: 5).status == 204)
+        #expect(streams.asked == ["POST /v1/x HTTP/1.1\r\nhost: fenir\r\nconnection: close\r\ncontent-length: 2\r\naccept-language: dex: y\r\nauthorization: Bearer s\r\n\r\n{}"])
+    }
+
+    /// Half of an answer is none, and half of a file never looks like the file.
+    @Test func whatBreaksOffIsntTakenForWhole() async throws {
+        let way = FarWay(FakeStreams("HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\nonly some"))
+        await #expect(throws: Http.Broken.self) { _ = try await way.ask("GET", "/", headers: [:], body: nil, within: 5) }
+        let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        await #expect(throws: Http.Broken.self) { _ = try await way.load("/file", headers: [:], to: file) }
+        #expect(!FileManager.default.fileExists(atPath: file.path) && !FileManager.default.fileExists(atPath: file.path + ".part"))
+        #expect(try await FarWay(FakeStreams("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfile")).load("/file", headers: [:], to: file) == 200)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "file")
+        try FileManager.default.removeItem(at: file)
+        #expect(try await FarWay(FakeStreams("HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\n{}")).load("/file", headers: [:], to: file) == 404)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func whatNeverLeftIsKnown() async throws {
+        final class None: Streams { func ask(_: Data, mayGo _: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data { throw CocoaError(.fileNoSuchFile) }; func moved() async {}; func drop() async {} }
+        await #expect(throws: FarWay.NotSent.self) { _ = try await FarWay(None()).ask("POST", "/v1/approvals/a", headers: [:], body: nil, within: 5) }
+    }
+
+    /// Fenir started anew: the phone finds out with the first request that gets no answer.
+    @Test func aRequestWithoutAnAnswerHasTheConnectionLookedAt() async throws {
+        final class Counted: Streams, @unchecked Sendable {
+            private let inner: FakeStreams, lock = NSLock()
+            private var _since: [Mark] = []
+            var since: [Mark] { lock.withLock { _since } }
+            init(_ inner: FakeStreams) { self.inner = inner }
+            func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data { try await inner.ask(request, mayGo: mayGo) }
+            func moved() async {}
+            func drop() async {}
+            func mark() async -> Mark? { Mark(connection: 3, arrived: 7) }
+            func drop(ifNothingSince mark: Mark) async { lock.withLock { _since.append(mark) } }
+        }
+        let dead = Counted(FakeStreams("", hangs: true)), well = Counted(FakeStreams(chunked))
+        await #expect(throws: FarWay.Silent.self) { _ = try await FarWay(dead).ask("GET", "/", headers: [:], body: nil, within: 0.05) }
+        #expect(dead.since == [Mark(connection: 3, arrived: 7)])
+        _ = try await FarWay(well).ask("GET", "/", headers: [:], body: nil, within: 5)
+        #expect(well.since.isEmpty)
+    }
+
+    /// The connection is there just when nobody waits for it any more. Then it is sent or said not to be, never both.
+    @Test func whatIsSaidNotToBeSentNeverIs() async throws {
+        final class Slow: Streams, @unchecked Sendable {
+            private let lock = NSLock(), opens: @Sendable () async -> Void, breaks: Bool
+            private var _sent = false, _isOver = false
+            var sent: Bool { lock.withLock { _sent } }
+            var isOver: Bool { lock.withLock { _isOver } }
+            init(breaks: Bool = false, opens: @escaping @Sendable () async -> Void) { (self.opens, self.breaks) = (opens, breaks) }
+            // Like a connection that doesn't hear that nobody wants it any more.
+            func ask(_: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
+                await Task.detached { [opens] in await opens() }.value
+                let goes = mayGo()
+                lock.withLock { (_sent, _isOver) = (goes, true) }
+                if breaks { throw CocoaError(.fileReadUnknown) }
+                return { Data() }
+            }
+            func moved() async {}
+            func drop() async {}
+        }
+        func isSaidNotSent(_ streams: Slow, silence: Duration = .milliseconds(20)) async -> Bool {
+            do { for try await _ in FarWay(streams, silence: silence).listen("/x", headers: [:]) {} } catch { return error is FarWay.NotSent }
+            return false
+        }
+        // It only opens once that was said.
+        let said = First<Bool>(), late = Slow { _ = try? await said.value() }
+        #expect(await isSaidNotSent(late))
+        said.end(.success(true))
+        await until("it would have gone") { late.isOver }
+        #expect(!late.sent)
+        let begun = Slow(breaks: true) {}
+        #expect(await !isSaidNotSent(begun, silence: .seconds(60)) && begun.sent)
+        for _ in 0..<60 {
+            let close = Slow { try? await Task.sleep(for: .milliseconds(20)) }
+            let said = await isSaidNotSent(close)
+            await until("it is over") { close.isOver }
+            #expect(said != close.sent)
+        }
+    }
+
+    /// A phone that slept doesn't know that its connection is dead, and what reads from it may never say so.
+    @Test func aSilentConnectionIsGivenUp() async throws {
+        let streams = FakeStreams("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n", hangs: true), way = FarWay(streams, silence: .milliseconds(60))
+        let start = ContinuousClock.now
+        await #expect(throws: FarWay.Silent.self) { for try await _ in way.listen("/v1/updates", headers: [:]) {} }
+        #expect(ContinuousClock.now - start < .seconds(1))
+        await until("the connection is dropped") { streams.drops == 1 }
+        await #expect(throws: FarWay.Silent.self) { _ = try await way.ask("GET", "/", headers: [:], body: nil, within: 0.05) }
+    }
+}
+
+/// A house whose Fenir can be asked without encryption who it is. Anything else that reaches it that way is written down.
+private final class Plain: Way, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _asked: [String] = [], house: [[String: Any]]
+    var asked: [String] { lock.withLock { _asked } }
+    init(_ house: [String: Any]...) { self.house = house }
+    func ask(_ method: String, _ path: String, headers _: [String: String], body _: Data?, within _: TimeInterval) async throws -> Heard {
+        try lock.withLock {
+            _asked.append("\(method) \(path)")
+            let now = house.count > 1 ? house.removeFirst() : house[0]
+            return Heard(status: 200, body: try JSONSerialization.data(withJSONObject: now))
+        }
+    }
+    func listen(_: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> { AsyncThrowingStream { $0.finish() } }
+}
+
+struct HomeAddressTests {
+    private let key = String(repeating: "ab", count: 32)
+    private let numbers: @Sendable (String) async -> [String] = { _ in ["192.168.1.20"] }
+
+    @Test func aTypedHomeAddressLeadsToTheEncryptedWay() async throws {
+        let plain = Plain(["setUp": true, "key": NSNull(), "port": NSNull()], ["setUp": true, "key": key, "port": 45871])
+        let typed = try #require(URL(string: "http://fenir.local:8420"))
+        let found = try #require(try await Address.find([typed], way: { _ in plain }, numbers: numbers, patience: .milliseconds(400)))
+        let link = try #require(found.place.link)
+        #expect(link.key == key && link.at == ["192.168.1.20:45871"] && link.address == "http://fenir.local:8420" && found.isSetUp)
+        #expect(found.place.forBrowsers?.absoluteString == "http://fenir.local:8420")
+        #expect(Set(plain.asked) == ["GET /v1/house"])
+    }
+
+    @Test func oneThatIsntOpenYetIsSaid() async throws {
+        let plain = Plain(["setUp": true, "key": NSNull(), "port": NSNull()])
+        await #expect(throws: Address.NotOpen.self) { _ = try await Address.find([URL(string: "http://192.168.1.20:8420")!], way: { _ in plain }, numbers: numbers, patience: .milliseconds(40)) }
+        let wrong = Plain(["setUp": true, "key": "not a key", "port": 1])
+        await #expect(throws: Address.NotOpen.self) { _ = try await Address.find([URL(string: "http://192.168.1.20:8420")!], way: { _ in wrong }, numbers: numbers, patience: .milliseconds(40)) }
+    }
+
+    /// It says where its encrypted way is, and nothing answers there.
+    @Test func oneWhoseEncryptedWayIsHeldBackIsSaid() async throws {
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), closed = TwoPeople()
+        closed.offline = true
+        await #expect(throws: Address.NotOpen.self) { _ = try await Address.find([URL(string: "http://192.168.1.20:8420")!], way: { $0.link == nil ? plain as any Way : closed }, numbers: numbers, patience: .milliseconds(40)) }
+    }
+
+    /// Only the phone itself may be asked without encryption. A name can lead anywhere, however it begins.
+    @Test func aNameThatLooksLikeThePhoneIsnt() async throws {
+        for here in ["localhost", "127.0.0.1", "127.3.2.1", "[::1]"] { #expect(Address.isHere(here), "\(here)") }
+        for other in ["127.home.local", "127.0.0.1.local", "127.0.0", "127", "localhost.local", "192.168.1.20"] { #expect(!Address.isHere(other), "\(other)") }
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), home = TwoPeople()
+        let found = try await Address.find([URL(string: "http://127.home.local:8420")!], way: { $0.link == nil ? plain as any Way : home }, numbers: numbers, patience: .milliseconds(40))
+        #expect(found?.place.link?.key == key)
+    }
+
+    @Test func whatAnInstallerShowsIsRead() throws {
+        let link = try Address("http://192.168.1.20:8420/start#K7Q2-M4.\(key).45871")
+        #expect(link.isStart && link.code == "K7Q2-M4")
+        let place = try #require(link.places.first?.link)
+        #expect(link.places.count == 1 && place.key == key && place.at == ["192.168.1.20:45871"] && place.code == nil)
+        let short = try Address("http://192.168.1.20:8420/start#K7Q2-M4")
+        #expect(short.isStart && short.code == "K7Q2-M4" && short.places.map(\.absoluteString) == ["http://192.168.1.20:8420"])
+        let app = try Address("fenir://open#k=\(key)&a=192.168.1.20%3A45871&u=http%3A%2F%2F192.168.1.20%3A8420&c=abc")
+        #expect(app.code == "abc" && !app.isStart && app.places.first?.link?.at == ["192.168.1.20:45871"])
+        #expect(throws: Address.Trouble.unencrypted) { try Address("fenir://open#u=http%3A%2F%2Ffenir.example.com&c=abc") }
+    }
+
+    @Test func itsKeyCountsAlsoWithAName() async throws {
+        for typed in ["http://fenir.local:8420/start#K7Q2.\(key).45871", "fenir.local/start#K7Q2.\(key).45871"] {
+            let link = try Address(typed)
+            #expect(link.key == key && link.places.map(\.absoluteString) == ["http://fenir.local:8420"])
+            let other = Plain(["setUp": false, "key": String(repeating: "cd", count: 32), "port": 45871]), home = TwoPeople()
+            await #expect(throws: Address.NotOpen.self) { _ = try await Address.find(link.places, way: { $0.link == nil ? other as any Way : home }, numbers: numbers, key: link.key, patience: .milliseconds(40)) }
+        }
+        #expect(try Address("192.168.1.20:8420/start#K7Q2.\(key).45871").places.first?.link?.address == "http://192.168.1.20:8420")
+        #expect(throws: Address.Trouble.unreadable) { try Address("http://fenir.local:8420/start#K7Q2.short.45871") }
+    }
+
+    /// Someone else answers at the address that this phone had: nobody is asked for a password.
+    @MainActor @Test func anotherFenirAtTheSameAddressIsSaid() async throws {
+        let was = try #require(AppLink(key: String(repeating: "cd", count: 32), at: ["192.168.1.9:1"], address: "http://fenir.local:8420").place)
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), home = TwoPeople(), gone = TwoPeople(), isNew = key
+        gone.offline = true
+        var saved: String?
+        let gate = Gate(before: was.absoluteString, device: "iPhone", way: { $0.link == nil ? plain as any Way : $0.link?.key == isNew ? home : gone }, numbers: numbers, patience: .milliseconds(40), remember: { saved = $0 }) { _, _, _, _ in }
+        #expect(gate.place == "http://fenir.local:8420")
+        gate.find()
+        await until("it is said") { gate.problem != nil }
+        #expect(gate.step == .place && saved == nil)
+        gate.find()
+        await until("they want the new one") { gate.step == .signIn }
+        #expect(saved.flatMap { URL(string: $0) }?.link?.key == key)
+    }
+
+    /// The one that this phone knew is off, and something answers at its address for browsers, without saying who it is.
+    @MainActor @Test func oneThatCantBeToldFromAnotherIsSaid() async throws {
+        let was = try #require(AppLink(key: key, at: ["192.168.1.9:1"], address: "https://fenir.example.com").place)
+        let other = TwoPeople(), gone = TwoPeople()
+        gone.offline = true
+        var saved: String?
+        let gate = Gate(before: was.absoluteString, device: "iPhone", way: { $0.link == nil ? other : gone }, numbers: numbers, patience: .milliseconds(40), remember: { saved = $0 }) { _, _, _, _ in }
+        gate.find()
+        await until("it is said") { gate.problem != nil }
+        #expect(gate.step == .place && saved == nil)
+        gone.offline = false
+        gate.find()
+        await until("they want it anyway") { gate.step == .signIn }
+        #expect(saved == "https://fenir.example.com")
+    }
+
+    /// The path of a request goes on the server's URL, and its key stays.
+    @Test func aRequestToItKeepsWhereItGoes() throws {
+        let place = try #require(AppLink(key: key, at: ["[fd00::1]:9"], address: "http://fenir.local:8420").place), asked = place.appending(path: "v1/approvals/a")
+        #expect(place.link?.inviting("abc")?.link?.code == "abc")
+        #expect(asked.link?.place == place && asked.path() == "/v1/approvals/a")
+    }
+
+    /// The password goes the encrypted way, and nowhere else.
+    @MainActor @Test func noPasswordGoesThroughTheHomeUnencrypted() async throws {
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), home = TwoPeople()
+        var server: URL?
+        let gate = Gate(device: "iPhone", way: { $0.link == nil ? plain as any Way : home }, numbers: numbers) { _, at, _, _ in server = at }
+        gate.place = "http://fenir.local:8420"
+        gate.find()
+        await until("it is found") { gate.step == .signIn }
+        (gate.name, gate.password) = ("Ana", "right for Ana")
+        gate.signIn()
+        await until("they are in") { server != nil }
+        #expect(server?.link?.key == key)
+        #expect(plain.asked == ["GET /v1/house"])
+    }
+
+    /// Scanned right after installing: nothing is left to type but who they are.
+    @MainActor @Test func aNewFenirIsSetUpFromItsCode() async throws {
+        let home = TwoPeople()
+        home.isNew = true
+        var person: String?
+        let gate = Gate(device: "iPhone", way: { _ in home }, numbers: numbers) { me, _, _, _ in person = me.person }
+        gate.place = "http://192.168.1.20:8420/start#K7Q2.\(key).45871"
+        gate.find()
+        await until("it asks who they are") { gate.step == .yourself }
+        #expect(gate.place == "http://192.168.1.20:8420", "the code isn't left to see")
+        (gate.name, gate.newPassword) = ("Ana", "a good long one")
+        gate.setUp()
+        await until("they are in") { person == "ana" }
+    }
+}

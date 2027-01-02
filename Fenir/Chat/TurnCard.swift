@@ -23,6 +23,8 @@ struct TurnCard: View {
                     .accessibilityLabel(Text("What to do with this message"))
                 }
             }
+            .frame(minHeight: 44)
+            .padding(.vertical, -8) // what can be pressed is higher than what is seen
             if let problem = turn.problem { Text(verbatim: problem).font(.fenir(.text, 15)).foregroundStyle(Color.broken).multilineTextAlignment(.trailing).padding(.bottom, 8) }
             if turn.isHeld, turn.doing == nil { CardButton(title: Text(.send), bot: bot, atHome: false, main: true) { act(.send) } }
         }

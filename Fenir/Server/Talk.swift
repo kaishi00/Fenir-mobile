@@ -120,6 +120,8 @@ import Foundation
     func turn(_ message: String, _ act: InQueue.Act) async -> String? {
         func waiting() -> Wire.Waiting? { live.known.state.chats[chat]?.waiting?.first { $0.id == message } }
         guard live.turning[message] == nil, let it = waiting() else { return nil }
+        // Without an answer there is nothing to interrupt, also if it ended just now.
+        let act = act == .go(.interrupt) && Self.writing(in: chat, live.known) == nil ? .go(.steer) : act
         live.turning[message] = act
         problems[message] = nil
         again()
@@ -131,8 +133,7 @@ import Foundation
         do {
             switch act {
             case .go(.interrupt):
-                let answer = Self.writing(in: chat, live.known)
-                try await live.change(waiting: message, in: chat, to: answer == nil ? .steer : .interrupt, answer: answer)
+                try await live.change(waiting: message, in: chat, to: .interrupt, answer: Self.writing(in: chat, live.known))
             case .go(let way): try await live.change(waiting: message, in: chat, to: way)
             case .send: try await live.change(waiting: message, in: chat, to: .queue)
             case .edit:

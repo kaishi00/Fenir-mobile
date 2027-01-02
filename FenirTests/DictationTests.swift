@@ -142,6 +142,20 @@ import UIKit
         model.open("Scout")
         #expect(model.draft == "")
     }
+
+    /// A message that was taken back can take a while, and the person went on meanwhile.
+    @Test func wordsThatComeBackLateDontPullAnyoneAway() {
+        model.open("Nova")
+        model.write("Also")
+        model.open("Scout")
+        let asked = model.writeRequests
+        model.giveBack("Move it", in: "Nova")
+        #expect(model.current == "Scout" && model.draft == "" && model.writeRequests == asked)
+        model.open("Nova")
+        #expect(model.draft == "Also Move it")
+        model.giveBack("now", in: "Nova")
+        #expect(model.draft == "Also Move it now" && model.writeRequests == asked + 1)
+    }
 }
 
 @MainActor final class FakeStage: Stage {
