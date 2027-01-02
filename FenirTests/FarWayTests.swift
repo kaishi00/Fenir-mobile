@@ -440,6 +440,14 @@ struct EitherWayTests {
         #expect(try await heard(way) == "far")
     }
 
+    /// Where requests go from then on is only taken from the one that has the key.
+    @Test func theOwnersAddressNeverSaysWhereToGo() async throws {
+        let far = Gated(), way: any Way = EitherWay(FarWay(far), patience: .milliseconds(10)) { Near() }
+        await #expect(throws: FarWay.NotSent.self) { _ = try await way.surest.ask("GET", "/v1/away", headers: [:], body: nil, within: 1) }
+        far.isOpen = true
+        #expect(try await way.surest.ask("GET", "/v1/away", headers: [:], body: nil, within: 5).body == Data("far".utf8))
+    }
+
     @Test func withoutAnAddressItIsOnlyTheKeyedWay() async throws {
         await #expect(throws: FarWay.NotSent.self) { _ = try await heard(EitherWay(FarWay(Gated())) { nil }) }
     }

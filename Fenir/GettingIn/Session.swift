@@ -112,8 +112,12 @@ import Network
     /// The owner can change how Fenir is reached at any time, and the phone may leave the house right after.
     func learn() {
         guard feed != nil, let server, server.link != nil, let secret else { return }
-        let asker = Asker(way: way(server), secret: secret)
-        Task { if let said = try? await asker.ask(Wire.Away.self, "GET", "/v1/away") { learned(said, server) } }
+        let asker = Asker(way: way(server).surest, secret: secret)
+        Task {
+            // Someone else may be signed in by then, and what was said to the one before isn't for them.
+            guard let said = try? await asker.ask(Wire.Away.self, "GET", "/v1/away"), self.secret == secret, self.server == server else { return }
+            learned(said, server)
+        }
     }
 
     /// The person leaves. Here all is gone at once, whether or not the server can be told.

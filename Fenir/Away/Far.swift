@@ -28,7 +28,8 @@ actor Far: Streams {
     init(link: AppLink, secret: Data, said: Learned? = nil) {
         self.link = link
         at = link.at
-        relay = said?.relay ?? link.relay
+        // Its last word counts, also that it uses none any more.
+        relay = said.map(\.relay) ?? link.relay
         more = said?.at ?? []
         self.secret = secret
     }

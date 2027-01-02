@@ -31,6 +31,9 @@ final class EitherWay: Way {
 
     init(_ far: FarWay, patience: Duration = .seconds(3), other: @escaping @Sendable () -> (any Way)?) { (self.far, self.patience, self.other) = (far, patience, other) }
 
+    /// Only who has the key answers there. At an address that could be somebody else by now.
+    var surest: any Way { far }
+
     func moved() async {
         lock.withLock { failed = nil }
         await far.moved()

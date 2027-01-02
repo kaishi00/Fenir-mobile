@@ -173,6 +173,40 @@ final class TwoPeople: Way, @unchecked Sendable {
         #expect(session.feed?.household.conversations.first?.bot.role == "Helps ana")
     }
 
+    /// Holds what Ana is told of how Fenir is reached until it is let go.
+    private final class Holding: Way, @unchecked Sendable {
+        private let lock = NSLock(), home: TwoPeople
+        private var _holds = true, _said: [String] = []
+        init(_ home: TwoPeople) { self.home = home }
+        var said: [String] { lock.withLock { _said } }
+        func letGo() { lock.withLock { _holds = false } }
+        func ask(_ method: String, _ path: String, headers: [String: String], body: Data?, within seconds: TimeInterval) async throws -> Heard {
+            guard path == "/v1/away" else { return try await home.ask(method, path, headers: headers, body: body, within: seconds) }
+            let who = String((headers["authorization"] ?? "").dropFirst("Bearer ".count))
+            while who == "ana", lock.withLock({ _holds }) { try await Task.sleep(for: .milliseconds(2)) }
+            lock.withLock { _said.append(who) }
+            return Heard(status: 200, body: Data(#"{"address":"https://\#(who).example.com"}"#.utf8))
+        }
+        func listen(_ path: String, headers: [String: String]) -> AsyncThrowingStream<Piece, any Error> { home.listen(path, headers: headers) }
+    }
+
+    /// What Ana was told, and came late, doesn't say where Ben's requests go.
+    @Test func whatOnePersonWasToldDoesntCountForTheNext() async throws {
+        let holding = Holding(fenir), ring = ring, server = try #require(AppLink(key: String(repeating: "ab", count: 32), at: ["192.168.1.20:8420"]).place)
+        let session = Session(folder: folder, way: { _ in holding }, binding: { ring.binding }, bind: { ring.binding = PhoneBinding(server: $0, secret: $1) }, unbind: { ring.binding = nil })
+        var learned: [String] = []
+        session.learned = { said, _ in learned.append(said.address ?? "") }
+        func me(_ name: String) throws -> Wire.Me { try JSONDecoder().decode(Wire.Me.self, from: Data(#"{"person":"\#(name)","name":"\#(name)","role":"owner","session":"s"}"#.utf8)) }
+        try await session.signedIn(me("ana"), server: server, secret: "ana") { true }
+        session.signOut(server: server)
+        try await session.signedIn(me("ben"), server: server, secret: "ben") { true }
+        await until("Ben is told") { learned == ["https://ben.example.com"] }
+        holding.letGo()
+        await until("Ana's answer came") { holding.said.contains("ana") }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(learned == ["https://ben.example.com"])
+    }
+
     @Test func anInvitationLeadsIn() async {
         let session = session(), gate = gate(session)
         gate.place = "https://fenir.local/join#good"
