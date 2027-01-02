@@ -11,6 +11,11 @@ actor Far: Streams {
     private let link: AppLink
     /// Where it was last.
     private var at: [String]
+    /// Where else it may be, as it said itself.
+    private var more: [String] = []
+    private var relay: String?
+    /// The relay that `own` was made with is another one.
+    private var isOld = false
     private var own: Endpoint?
     private var now: Connection?
     private var opening: Task<Connection, Error>?
@@ -20,9 +25,11 @@ actor Far: Streams {
     private var number = 0
     private var over = false
 
-    init(link: AppLink, secret: Data) {
+    init(link: AppLink, secret: Data, said: Learned? = nil) {
         self.link = link
         at = link.at
+        relay = said?.relay ?? link.relay
+        more = said?.at ?? []
         self.secret = secret
     }
 
@@ -52,14 +59,19 @@ actor Far: Streams {
 
     private func open() async throws -> Connection {
         guard let key = link.key, !over else { throw Unreachable() }
+        if isOld {
+            let old = own
+            (own, isOld) = (nil, false)
+            try? await old?.close()
+        }
         if own == nil {
-            let relay = try link.relay.map { try RelayMode.customFromUrls(urls: [$0]) } ?? RelayMode.disabled()
+            let relay = try relay.map { try RelayMode.customFromUrls(urls: [$0]) } ?? RelayMode.disabled()
             let new = try await Endpoint.bind(options: EndpointOptions(preset: presetMinimal(), secretKey: secret, relayMode: relay))
             guard !over else { try? await new.close(); throw Unreachable() }
             own = new
         }
         guard let own else { throw Unreachable() }
-        let relay = link.relay, last = at
+        let relay = relay, last = at + more.filter { !at.contains($0) }
         let connect: @Sendable ([String]) async throws -> Connection = { try await own.connect(addr: EndpointAddr(id: EndpointId.fromString(s: key), relayUrl: relay, addresses: $0), alpn: Data("fenir/1".utf8)) }
         // Its computer can have another address by now, which the name that someone typed still leads to, or which it says
         // itself in the network at home. Only a connection to the right one counts, and not where it might be.
@@ -70,7 +82,7 @@ actor Far: Streams {
             Task {
                 end(await .of {
                     try await Task.sleep(for: .seconds(1))
-                    guard let found = await look(), found != last else { throw Unreachable() }
+                    guard let found = await look(), !Set(found).isSubset(of: last) else { throw Unreachable() }
                     return (try await connect(found), found)
                 })
             }
@@ -78,8 +90,17 @@ actor Far: Streams {
         let tries = [Task { end(await .of { (try await connect(last), last) }) }, again { [link] in await link.again() }, again { await Browse.at(key: key) }]
         defer { for one in tries { one.cancel() } }
         let found = try await first.value()
-        at = found.1
+        if found.1 != last { at = found.1 }
         return found.0
+    }
+
+    func isFor(_ key: String?) -> Bool { link.key == key }
+    func connect() async throws { _ = try await connection() }
+
+    /// Counts from the next connection on. The one that there is stays.
+    func learn(_ said: Learned) {
+        more = said.at
+        if relay != said.relay { (relay, isOld) = (said.relay, own != nil) }
     }
 
     func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {

@@ -37,6 +37,18 @@ final class AddressWay: Way {
     private let session: URLSession
     private let listener = Listener()
 
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var last: AddressWay?
+    /// The same one again, whose connections are still open.
+    static func at(_ address: URL) -> AddressWay {
+        lock.withLock {
+            if let last, last.address == address { return last }
+            let new = AddressWay(address)
+            last = new
+            return new
+        }
+    }
+
     init(_ address: URL) {
         self.address = address
         // Nothing of an answer stays on the phone but what the app itself saves.

@@ -29,6 +29,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 self?.show()
             }
             session.moved = Reach.moved
+            session.learned = { Reach.learn($0, of: $1) }
             session.toldMore = { [weak self] in self?.gate?.tell($0) }
             session.open()
             show()
@@ -74,6 +75,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneWillEnterForeground(_: UIScene) {
         Reach.moved()
         session.feed?.live.nudge()
+        session.learn()
     }
 
     func sceneDidBecomeActive(_: UIScene) { session.feed?.isInFront = true }

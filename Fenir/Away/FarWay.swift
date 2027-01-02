@@ -5,6 +5,8 @@ protocol Streams: AnyObject, Sendable {
     /// Sends a request. What it gives reads the answer, part by part, and nothing once that has ended.
     /// `mayGo` is asked right before anything of it is sent, and nothing is if it says no.
     func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data
+    /// Makes a connection if there is none.
+    func connect() async throws
     /// The phone is on another network, or was asleep.
     func moved() async
     /// Nothing comes any more. The next request makes a new connection.
@@ -35,6 +37,17 @@ final class FarWay: Way {
     init(_ streams: any Streams, silence: Duration = .seconds(45), gone: Duration = .seconds(10)) { (self.streams, self.silence, self.gone) = (streams, silence, gone) }
 
     func moved() async { await streams.moved() }
+
+    /// Whether there is a connection by then. One that takes longer is still being made.
+    func isOpen(within time: Duration) async -> Bool {
+        if await streams.mark() != nil { return true }
+        let first = First<Bool>()
+        Task { [streams] in first.end(.success((try? await streams.connect()) != nil)) }
+        if time == .zero { return false }
+        let end = Task { try await Task.sleep(for: time); first.end(.success(false)) }
+        defer { end.cancel() }
+        return await withTaskCancellationHandler { (try? await first.value()) ?? false } onCancel: { first.end(.success(false)) }
+    }
 
     func ask(_ method: String, _ path: String, headers: [String: String], body: Data?, within seconds: TimeInterval) async throws -> Heard {
         let before = await streams.mark()

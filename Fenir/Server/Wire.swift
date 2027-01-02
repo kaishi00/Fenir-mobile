@@ -506,6 +506,8 @@ extension Wire {
         var key: String?
         var port: Int?
     }
+    /// How it is reached from elsewhere, as its owner chose.
+    struct Away: Decodable, Sendable { var key: String?; var relay: String?; var address: String?; var at: [String]? }
     struct SignedIn: Decodable { var person: String; var session: String; var secret: String }
     struct Me: Codable, Equatable, Sendable { var person: String; var name: String; var role: String; var session: String }
     /// Where someone is signed in. `seen`: when it was used last.

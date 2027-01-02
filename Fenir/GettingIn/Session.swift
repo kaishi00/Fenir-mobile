@@ -25,6 +25,9 @@ import Network
     private let network = NWPathMonitor()
     /// The phone is on another network.
     var moved: () -> Void = {}
+    /// The server said how it is reached from elsewhere.
+    var learned: (Wire.Away, URL) -> Void = { _, _ in }
+    private var server: URL?
 
     /// Tests bring their own keychain and folder.
     init(folder: URL = .applicationSupportDirectory, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) },
@@ -56,6 +59,7 @@ import Network
             Task { @MainActor [weak self] in
                 self?.moved()
                 self?.feed?.live.nudge()
+                self?.learn()
             }
         }
         network.start(queue: .global(qos: .utility))
@@ -101,6 +105,15 @@ import Network
         feed.household.signOut = { [weak self] in self?.signOut(server: server) }
         self.feed = feed
         live.begin()
+        self.server = server
+        learn()
+    }
+
+    /// The owner can change how Fenir is reached at any time, and the phone may leave the house right after.
+    func learn() {
+        guard feed != nil, let server, server.link != nil, let secret else { return }
+        let asker = Asker(way: way(server), secret: secret)
+        Task { if let said = try? await asker.ask(Wire.Away.self, "GET", "/v1/away") { learned(said, server) } }
     }
 
     /// The person leaves. Here all is gone at once, whether or not the server can be told.

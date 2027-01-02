@@ -3,6 +3,7 @@ import Testing
 @testable import Fenir
 
 extension Streams {
+    func connect() async throws {}
     func mark() async -> Mark? { nil }
     func drop(ifNothingSince _: Mark) async {}
 }
@@ -264,7 +265,7 @@ struct HomeAddressTests {
         #expect(saved == "https://fenir.example.com")
     }
 
-    @Test func whatIsAnnouncedAtHomeIsRead() throws {
+    @Test(.shows("away.found")) func whatIsAnnouncedAtHomeIsRead() throws {
         let other = String(repeating: "cd", count: 32)
         let mine = try #require(Nearby(service: "Fenir abababab", ["key": key, "name": "home\nserver\u{0}", "fresh": "1"]))
         #expect(mine.name == "homeserver" && mine.isFresh && mine.key == key)
@@ -277,7 +278,7 @@ struct HomeAddressTests {
     }
 
     /// Nobody types an address for one that says it is there, nor the next time.
-    @MainActor @Test func oneNearbyIsATapAway() async throws {
+    @MainActor @Test(.shows("away.found")) func oneNearbyIsATapAway() async throws {
         let home = TwoPeople(), one = try #require(Nearby(service: "Fenir abababab", ["key": key, "name": "Ana's computer"])), gone = try #require(Nearby(service: "gone", ["key": String(repeating: "cd", count: 32), "name": "old"]))
         // The other one goes off after it was listed.
         let off = Flag()
@@ -334,7 +335,7 @@ struct HomeAddressTests {
         await until("it is back") { gate.nearby == all }
     }
 
-    @MainActor @Test func aScannedCodeGoesOnByItself() async throws {
+    @MainActor @Test(.shows("away.scan")) func aScannedCodeGoesOnByItself() async throws {
         let home = TwoPeople()
         home.isNew = true
         let gate = Gate(device: "iPhone", way: { _ in home }, numbers: numbers) { _, _, _, _ in }
@@ -390,5 +391,68 @@ struct HomeAddressTests {
         (gate.name, gate.newPassword) = ("Ana", "a good long one")
         gate.setUp()
         await until("they are in") { person == "ana" }
+    }
+}
+
+struct EitherWayTests {
+    /// One that is connected once it is let, and never before.
+    private final class Gated: Streams, @unchecked Sendable {
+        private let lock = NSLock(), inner = FakeStreams("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nfar")
+        private var _isOpen = false, _dials = 0
+        var isOpen: Bool { get { lock.withLock { _isOpen } } set { lock.withLock { _isOpen = newValue } } }
+        var dials: Int { lock.withLock { _dials } }
+        func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
+            guard isOpen else { throw CocoaError(.fileNoSuchFile) }
+            return try await inner.ask(request, mayGo: mayGo)
+        }
+        func connect() async throws {
+            lock.withLock { _dials += 1 }
+            if !isOpen { try await Task.sleep(for: .seconds(60)) }
+        }
+        func moved() async {}
+        func drop() async {}
+        func mark() async -> Mark? { isOpen ? Mark(connection: 1, arrived: 1) : nil }
+    }
+    private struct Near: Way {
+        var fails: URLError.Code?
+        func ask(_: String, _: String, headers _: [String: String], body _: Data?, within _: TimeInterval) async throws -> Heard {
+            if let fails { throw URLError(fails) }
+            return Heard(status: 200, body: Data("address".utf8))
+        }
+        func listen(_: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> { AsyncThrowingStream { $0.yield(.bytes(Data("address".utf8))); $0.finish() } }
+    }
+    private func heard(_ way: EitherWay) async throws -> String { String(decoding: try await way.ask("GET", "/", headers: [:], body: nil, within: 5).body, as: UTF8.self) }
+
+    @Test func theOwnersAddressStandsInUntilTheKeyedWayIsThere() async throws {
+        let far = Gated(), way = EitherWay(FarWay(far), patience: .milliseconds(30)) { Near() }
+        #expect(try await heard(way) == "address")
+        let start = ContinuousClock.now
+        #expect(try await heard(way) == "address", "nobody waits for it again")
+        #expect(ContinuousClock.now - start < .milliseconds(25) && far.dials >= 1)
+        var got = Data()
+        for try await piece in way.listen("/", headers: [:]) { if case .bytes(let some) = piece { got += some } }
+        #expect(got == Data("address".utf8))
+        far.isOpen = true
+        #expect(try await heard(way) == "far")
+    }
+
+    @Test func withoutAnAddressItIsOnlyTheKeyedWay() async throws {
+        await #expect(throws: FarWay.NotSent.self) { _ = try await heard(EitherWay(FarWay(Gated())) { nil }) }
+    }
+
+    /// What may have arrived is never sent again the other way.
+    @Test func onlyWhatWasntSentGoesTheOtherWay() async throws {
+        await #expect(throws: FarWay.NotSent.self) { _ = try await heard(EitherWay(FarWay(Gated()), patience: .milliseconds(10)) { Near(fails: .cannotFindHost) }) }
+        await #expect(throws: URLError.self) { _ = try await heard(EitherWay(FarWay(Gated()), patience: .milliseconds(10)) { Near(fails: .timedOut) }) }
+    }
+
+    @Test func onlyWhatCanBeUsedIsLearned() throws {
+        let key = String(repeating: "ab", count: 32), server = try #require(AppLink(key: key, at: ["192.168.1.20:8420"]).place)
+        let said = try #require(Learned(Wire.Away(key: key, relay: "https://relay.example.com", address: "https://fenir.example.ts.net", at: ["192.168.1.20:8420", "nowhere"]), for: server))
+        #expect(said.relay == "https://relay.example.com" && said.at == ["192.168.1.20:8420"] && said.address?.host() == "fenir.example.ts.net")
+        let plain = try #require(Learned(Wire.Away(key: nil, relay: "http://relay.example.com", address: "http://fenir.example.com", at: nil), for: server))
+        #expect(plain.relay == nil && plain.address == nil && plain.at.isEmpty)
+        #expect(Learned(Wire.Away(key: String(repeating: "cd", count: 32), relay: nil, address: "https://other.example.com", at: nil), for: server) == nil)
+        #expect(try Learned(Wire.Away(key: key, relay: nil, address: nil, at: nil), for: #require(URL(string: "https://fenir.example.com"))) == nil)
     }
 }
