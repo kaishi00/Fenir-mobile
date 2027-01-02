@@ -1,6 +1,5 @@
 import ImageIO
 import SwiftUI
-import ImageIO
 import UIKit
 
 /// Fenir's colors, dark and light, named once.

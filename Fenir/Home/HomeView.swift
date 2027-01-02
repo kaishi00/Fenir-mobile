@@ -192,7 +192,7 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 9) {
             Button { open(conversation) } label: {
                 HStack(spacing: 10) {
-                    Avatar(bot: bot, size: 58, activity: conversation.activity)
+                    Avatar(bot: bot, size: 58, activity: conversation.activity, moves: true)
                         .background { Cut().fill(bot.color.words).padding(-3) }
                     Text(verbatim: conversation.beside?.title ?? bot.name).font(.fenir(.strong, 16))
                     // With large text the title says enough.

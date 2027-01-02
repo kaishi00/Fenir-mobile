@@ -17,6 +17,8 @@ struct OwnBot: Equatable, Sendable {
     var chatModel: ModelChoice?
     /// It keeps what it notices, and not only what it is asked to.
     var notices: Bool
+    /// Its face is a picture that the person gave it.
+    var hasPicture = false
 }
 
 /// What changes of one. Only that is sent.
@@ -79,6 +81,9 @@ extension Wire.Offered {
 /// Reads and changes what belongs to a person's bots. `bot`: its chat. Errors are sentences to show.
 @MainActor protocol Caring: AnyObject {
     func change(_ change: BotChange, of bot: String) async throws
+    func give(_ picture: OwnPicture, to bot: String) async throws
+    /// It has a drawn face again. With the same ID it is done once, however often that is asked.
+    func takePicture(from bot: String, id: String) async throws
     /// Its chat goes by the bot's model again.
     func useBotsModel(in chat: String) async throws
     /// The bots as the person wants them, by their chats.

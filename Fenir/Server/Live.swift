@@ -436,17 +436,44 @@ import Foundation
         }
     }
 
-    /// A bot's own picture, standing still. One ID is always the same picture, so the saved one counts.
-    func picture(_ id: String, of bot: String) async -> Data? {
-        if let saved = await saves.picture(id) { return saved }
+    /// A bot's own picture, standing still or as it moves. One ID is always the same picture, so the saved one counts.
+    func picture(_ id: String, of bot: String, moving: Bool = false) async -> Data? {
+        let name = Self.saved(id, moving: moving)
+        if let saved = await saves.picture(name) { return saved }
         guard let bot = Self.part(bot), let id = Self.part(id) else { return nil }
-        guard let heard = try? await asker.way.ask("GET", "/v1/bots/\(bot)/picture/\(id)", headers: asker.headers, body: nil, within: 60), heard.status == 200, !over else { return nil }
-        saves.write(picture: id, heard.body)
+        let which = moving ? "?moving=true" : ""
+        guard let heard = try? await asker.way.ask("GET", "/v1/bots/\(bot)/picture/\(id)\(which)", headers: asker.headers, body: nil, within: 60), heard.status == 200, !over else { return nil }
+        // While it came, the bot can have got another one.
+        if known.state.bots[bot].map({ $0.picture?.id == id }) ?? true { saves.write(picture: name, heard.body) }
         return heard.body
+    }
+    private static func saved(_ id: String, moving: Bool) -> String { moving ? "\(id) moving" : id }
+
+    /// Gives a bot the person's own picture. Asked again with the same one, it is still given once.
+    func give(_ picture: OwnPicture, to bot: String) async throws {
+        guard let bot = Self.part(bot), let id = Self.part(picture.id), let color = picture.color.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { throw NoAnswer() }
+        var answer: Wire.OneBot?
+        // Larger than most of what goes out, so it has longer on a slow connection.
+        try await calling { answer = try await $0.ask(Wire.OneBot.self, "PUT", "/v1/bots/\(bot)/picture?id=\(id)&still=\(picture.still.count)&color=\(color)", data: picture.still + (picture.moving ?? Data()), type: "application/octet-stream", within: 300) }
+        guard let answer, !over else { throw CancellationError() }
+        // It is here already, and doesn't have to come back.
+        if let now = answer.bot.picture, now.id == picture.id {
+            saves.write(picture: id, picture.still)
+            if let moving = picture.moving { saves.write(picture: Self.saved(id, moving: true), moving) }
+        }
+        change { $0.state.apply(.bot(answer.bot)) }
+        dropPictures()
+    }
+    /// It has a drawn face again. `id`: of this choice, the same for each try.
+    func takePicture(from bot: String, id: String) async throws {
+        guard let bot = Self.part(bot), let id = Self.part(id) else { throw NoAnswer() }
+        let answer = try await ask(Wire.OneBot.self, "DELETE", "/v1/bots/\(bot)/picture?id=\(id)")
+        change { $0.state.apply(.bot(answer.bot)) }
+        dropPictures()
     }
 
     /// Pictures of bots that are gone, or have another one now.
-    private func dropPictures() { saves.keepPictures(Set(known.state.bots.values.compactMap(\.picture?.id))) }
+    func dropPictures() { saves.keepPictures(Set(known.state.bots.values.compactMap(\.picture?.id).flatMap { [Self.saved($0, moving: false), Self.saved($0, moving: true)] })) }
 
     // MARK: Sending
 

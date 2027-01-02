@@ -9,6 +9,11 @@ import UIKit
     /// Each bot's own picture, by the picture's ID, and those that are on their way.
     private var pictures: [String: UIImage] = [:]
     private var fetching: Set<String> = []
+    /// The same for those that move.
+    private var moving: [String: Data] = [:]
+    private var fetchingMoving: Set<String> = []
+    /// Those that the bots had when that was last looked at.
+    private var had: Set<String>?
     private let voice: Voice
     private let schedules: Schedules
     /// The app is in front of the person. What comes in behind it stays unread.
@@ -96,6 +101,7 @@ import UIKit
     }
 
     private func lists() {
+        dropPictures()
         let bots = Wire.Bot.inOrder(live.known.state.bots.values, wanted: order)
         let before = Dictionary(uniqueKeysWithValues: household.conversations.map { ($0.id, $0) })
         var all: [Conversation] = [], facts: [Bot.ID: BotFacts] = [:]
@@ -221,11 +227,13 @@ import UIKit
         let color = BotColor.of(bot), face: Bot.Face
         if let id = bot.picture?.id, let picture = pictures[id] {
             face = .picture(picture)
+            // How it stands still is enough until the rest is here.
+            if bot.picture?.moves == true, moving[id] == nil { fetchMoving(id, of: bot.id) }
         } else {
             if let id = bot.picture?.id { fetch(id, of: bot.id) }
             if let shape = bot.face?.shape, let drawing = Drawing.named(shape) { face = .drawn(drawing) } else { face = .letter(String(bot.name.prefix(1)), color) }
         }
-        return Bot(id: bot.id, name: bot.name, role: Self.job(bot.instructions), face: face, color: color)
+        return Bot(id: bot.id, name: bot.name, role: Self.job(bot.instructions), face: face, color: color, moving: bot.picture.flatMap { own in moving[own.id].map { Bot.Moving(id: own.id, data: $0) } })
     }
 
     /// The first sentence of what it is for.
@@ -238,18 +246,43 @@ import UIKit
 
     private func fetch(_ id: String, of bot: String) {
         guard fetching.insert(id).inserted else { return }
-        Task { [weak self, live] in
+        Task { [weak self] in
             // Larger than any place it is shown in.
-            let data = await live.picture(id, of: bot), picture = if let data { await UIImage.small(data, longest: 320) } else { UIImage?.none }
-            guard let self else { return }
-            guard let picture else {
-                // It is tried again when something of the bots changes.
-                self.fetching.remove(id)
-                return
-            }
+            let picture = await self?.untilItComes(id, of: bot, moving: false) { await UIImage.small($0, longest: 320) }
+            self?.fetching.remove(id)
+            guard let self, let picture else { return }
             self.pictures[id] = picture
             self.lists()
         }
+    }
+    private func fetchMoving(_ id: String, of bot: String) {
+        guard fetchingMoving.insert(id).inserted else { return }
+        Task { [weak self] in
+            let data = await self?.untilItComes(id, of: bot, moving: true) { $0 }
+            self?.fetchingMoving.remove(id)
+            guard let self, let data else { return }
+            self.moving[id] = data
+            self.lists()
+        }
+    }
+    /// Asks again, later each time, as long as the bot has this picture. Nil once it has another one.
+    private func untilItComes<T: Sendable>(_ id: String, of bot: String, moving: Bool, as made: @Sendable (Data) async -> T?) async -> T? {
+        var pause = Duration.seconds(1)
+        while !live.over, live.known.state.bots[bot]?.picture?.id == id {
+            if let data = await live.picture(id, of: bot, moving: moving), let all = await made(data) { return live.known.state.bots[bot]?.picture?.id == id ? all : nil }
+            try? await Task.sleep(for: pause)
+            pause = min(pause * 2, .seconds(300))
+        }
+        return nil
+    }
+    /// Those that no bot has any more.
+    private func dropPictures() {
+        let has = Set(live.known.state.bots.values.compactMap(\.picture?.id))
+        guard live.known.listed, has != had else { return }
+        had = has
+        live.dropPictures() // also when it was another device that changed one
+        if !pictures.keys.allSatisfy(has.contains) { pictures = pictures.filter { has.contains($0.key) } }
+        if !moving.keys.allSatisfy(has.contains) { moving = moving.filter { has.contains($0.key) } }
     }
 }
 

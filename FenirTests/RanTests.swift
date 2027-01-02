@@ -239,4 +239,5 @@ private final class Runs: Way, @unchecked Sendable {
     func buzz(strong _: Bool) {}
     func conversationsChanged() {}
     func pick(_: PickFrom, for _: String) {}
+    func pickPicture(_: PickFrom, _: @escaping (@escaping () async -> Picked?) -> Void) {}
 }

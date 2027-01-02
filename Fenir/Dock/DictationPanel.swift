@@ -70,7 +70,7 @@ struct DictationPanel: View {
         GeometryReader { space in
             let end = CGPoint(x: 14 + 42, y: 6)
             let start = startOfFace(panel: space.size)
-            Avatar(bot: bot, size: 84, activity: dictation.listens ? .writes : .rests, awake: true)
+            Avatar(bot: bot, size: 84, activity: dictation.listens ? .writes : .rests, awake: true, moves: true)
                 .background { Cut().fill(Color.page).padding(-4) }
                 .scaleEffect(0.5 + 0.5 * open)
                 .position(x: start.x + (end.x - start.x) * open, y: start.y + (end.y - start.y) * open)

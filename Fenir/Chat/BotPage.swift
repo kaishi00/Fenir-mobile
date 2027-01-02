@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What is behind the rows of a bot's page.
-enum BotPlace: Hashable { case texts, model, taskModel, memories, tasks, sessions }
+enum BotPlace: Hashable { case picture, texts, model, taskModel, memories, tasks, sessions }
 
 /// What belongs to a bot, behind its name and face in the chat's header. It comes up from below.
 struct BotPage: View {
@@ -29,6 +29,7 @@ struct BotPage: View {
                 switch place {
                 case .tasks: BesidesPage(model: model, bot: conversation.id, list: .tasks, open: open)
                 case .sessions: BesidesPage(model: model, bot: conversation.id, list: .sessions, open: open)
+                case .picture: PicturePage(model: model, bot: conversation.id)
                 case .texts: TextsPage(model: model, bot: conversation.id)
                 case .model: ModelPage(model: model, bot: conversation.id, forTasks: false)
                 case .taskModel: ModelPage(model: model, bot: conversation.id, forTasks: true)
@@ -59,7 +60,7 @@ struct BotPageContent: View {
         let bot = conversation.bot
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
-                Avatar(bot: bot, size: 72, activity: conversation.activity, awake: true)
+                Avatar(bot: bot, size: 72, activity: conversation.activity, awake: true, moves: true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bot.name).font(.fenir(.display, 28)).tracking(-0.5).foregroundStyle(Color.ink)
                     Text(bot.role).font(.fenir(.text, 16)).foregroundStyle(Color.quiet)
@@ -86,7 +87,8 @@ struct BotPageContent: View {
             .padding(.bottom, 16)
             if isExample, let facts { rows(bot, facts) } else {
                 let tasks = besides.filter(\.isTask), going = tasks.count(where: \.goesOn)
-                ListRow(title: "Job and personality", sign: "text.quote") { go(.texts) }
+                ListRow(title: .picture, sign: "photo", value: own?.hasPicture == true ? Text("Your own") : nil) { go(.picture) }
+                ListRow(title: "Job and personality", sign: "text.quote", line: true) { go(.texts) }
                 ListRow(title: .model, sign: "cpu", value: name(own?.model) ?? Text("Choose one"), line: true) { go(.model) }
                 ListRow(title: "Model for tasks", sign: "hammer", value: name(own?.taskModel) ?? Text("The chat’s"), line: true) { go(.taskModel) }
                 Color.clear.frame(height: 20)

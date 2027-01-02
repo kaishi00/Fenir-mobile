@@ -93,8 +93,8 @@ import UIKit
         model.lifted(finger)
         model.talk(to: "Nova")
         #expect(model.dictation == nil)
-        try await Task.sleep(for: .milliseconds(150))
-        model.talk(to: "Nova")
+        // A moment later a tap is one again. On a busy computer that moment takes longer.
+        await until("a tap counts") { model.talk(to: "Nova"); return model.dictation != nil }
         #expect(model.dictation != nil)
     }
 
@@ -172,6 +172,7 @@ import UIKit
     private(set) var told: [String] = []
     func tell(_ text: String, settings: Bool) { told.append(text) }
     func pick(_ from: PickFrom, for conversation: String) {}
+    func pickPicture(_ from: PickFrom, _ picked: @escaping (@escaping () async -> Picked?) -> Void) {}
     func look(at file: URL, _ attached: Attached) {}
 }
 

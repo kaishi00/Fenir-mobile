@@ -72,6 +72,9 @@ import UIKit
         for look in [UIUserInterfaceStyle.dark, .light] {
             let name = look == .dark ? "dark" : "light"
             try await picture(window(UIHostingController(rootView: NavigationStack { TextsPage(model: model, bot: "c") }), look), "job and personality \(name)")
+            try await picture(window(UIHostingController(rootView: NavigationStack { PicturePage(model: model, bot: "c") }), look), "picture \(name)")
+            let film = PickedPicture(kind: .film, file: URL(filePath: "/none.mov"), first: try #require(UIImage(systemName: "photo.artframe")), size: CGSize(width: 1600, height: 900), seconds: 42)
+            try await picture(window(UIHostingController(rootView: NavigationStack { ScrollView { PictureChooser(source: film, give: { _ in }, done: {}, back: {}) }.background(Color.raised) }), look), "part of a film \(name)")
             try await picture(window(UIHostingController(rootView: NavigationStack { ModelPage(model: model, bot: "c", forTasks: false) }), look), "model \(name)")
             try await picture(window(UIHostingController(rootView: NavigationStack { MemoriesPage(model: model, bot: "c") }), look), "what it remembers \(name)")
         }

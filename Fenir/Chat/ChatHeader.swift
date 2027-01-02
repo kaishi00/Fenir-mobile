@@ -84,7 +84,7 @@ struct ChatHeader: View {
             .foregroundStyle(bot.color.words)
             .padding(.leading, 8)
             .padding(.top, safeTop - 4)
-            Avatar(bot: bot, size: 70, activity: conversation.activity, awake: true)
+            Avatar(bot: bot, size: 70, activity: conversation.activity, awake: true, moves: true)
                 .background { Cut().fill(Color.page).padding(state.tucked ? 0 : -4) }
                 .scaleEffect(state.tucked ? 0.6 : state.arrived ? 1 : 0.6, anchor: .top)
                 .offset(x: 54, y: safeTop - 2 + (state.tucked ? -1 : state.arrived ? 0 : -22))

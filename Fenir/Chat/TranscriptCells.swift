@@ -193,7 +193,7 @@ final class AnswerCell: UICollectionViewCell {
         work.isOver = false
         dropFace()
         if answer.state != .done {
-            let picture = UIHostingConfiguration { Avatar(bot: bot, size: Self.big, activity: answer.state == .thinking ? .thinks : .writes) }
+            let picture = UIHostingConfiguration { Avatar(bot: bot, size: Self.big, activity: answer.state == .thinking ? .thinks : .writes, moves: true) }
                 .margins(.all, 0).makeContentView()
             picture.frame = face.bounds
             face.addSubview(picture)

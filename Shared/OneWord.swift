@@ -35,6 +35,8 @@ extension LocalizedStringResource {
     static let connected = LocalizedStringResource("Connected // the phone has a connection to Fenir", defaultValue: "Connected")
     static let join = LocalizedStringResource("Join // a button to join the household", defaultValue: "Join")
     static let new = LocalizedStringResource("New // chats with answers that weren't read", defaultValue: "New")
+    static let zoom = LocalizedStringResource("Zoom // how large a part of a picture shows", defaultValue: "Zoom")
+    static let length = LocalizedStringResource("Length // how long a part of a video is", defaultValue: "Length")
     static let picture = LocalizedStringResource("Picture // of a bot", defaultValue: "Picture")
     static let color = LocalizedStringResource("Color // of a bot", defaultValue: "Color")
     static let model = LocalizedStringResource("Model // the AI model of a bot", defaultValue: "Model")

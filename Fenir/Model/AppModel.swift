@@ -124,6 +124,8 @@ struct BotFacts: Equatable, Sendable {
     func tell(_ text: String, settings: Bool)
     /// Opens the system's page for it.
     func pick(_ from: PickFrom, for conversation: String)
+    /// The same for one picture or film. Hears nothing if none is picked.
+    func pickPicture(_ from: PickFrom, _ picked: @escaping (_ get: @escaping () async -> Picked?) -> Void)
     /// A file that is on this phone now.
     func look(at file: URL, _ attached: Attached)
 }
