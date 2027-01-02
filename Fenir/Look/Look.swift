@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftUI
+import ImageIO
 import UIKit
 
 /// Fenir's colors, dark and light, named once.
@@ -58,6 +60,12 @@ extension BotColor {
 }
 
 extension UIImage {
+    /// Made small and decoded behind what the person does, so that nothing waits when it is drawn. Nil for what can't be read.
+    nonisolated static func small(_ data: Data, longest: Int) async -> UIImage? {
+        let how: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest]
+        return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, how as CFDictionary) }.map { UIImage(cgImage: $0) }
+    }
+
     /// The color a picture gives its bot's place.
     var strongestColor: BotColor? {
         guard let cgImage else { return nil }

@@ -149,7 +149,7 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
 
     /// Something else on the phone has the microphone, or goes first.
     private static func isTaken(_ error: any Error) -> Bool {
-        let taken: [AVAudioSession.ErrorCode] = [.isBusy, .cannotInterruptOthers, .insufficientPriority, .siriIsRecording, .cannotStartRecording, .resourceNotAvailable]
+        let taken: [AVAudioSession.ErrorCode] = [.isBusy, .cannotInterruptOthers, .insufficientPriority, .siriIsRecording]
         return taken.contains { $0.rawValue == (error as NSError).code }
     }
 

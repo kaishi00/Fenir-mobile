@@ -239,9 +239,8 @@ import UIKit
     private func fetch(_ id: String, of bot: String) {
         guard fetching.insert(id).inserted else { return }
         Task { [weak self, live] in
-            let data = await live.picture(id, of: bot)
-            // Larger than any place it is shown in, and decoded before it is drawn.
-            let whole = data.flatMap { UIImage(data: $0) }, picture = await whole?.byPreparingThumbnail(ofSize: CGSize(width: 320, height: 320)) ?? whole
+            // Larger than any place it is shown in.
+            let data = await live.picture(id, of: bot), picture = if let data { await UIImage.small(data, longest: 320) } else { UIImage?.none }
             guard let self else { return }
             guard let picture else {
                 // It is tried again when something of the bots changes.
