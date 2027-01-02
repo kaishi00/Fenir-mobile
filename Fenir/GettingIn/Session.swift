@@ -27,6 +27,8 @@ import Network
     var moved: () -> Void = {}
     /// The server said how it is reached from elsewhere.
     var learned: (Wire.Away, URL) -> Void = { _, _ in }
+    /// What it said last.
+    var lastSaid: (URL) -> Learned? = { _ in nil }
     private var server: URL?
 
     /// Tests bring their own keychain and folder.
@@ -100,7 +102,7 @@ import Network
     private func begin(_ me: Wire.Me, server: URL, secret: String, saves: Saves, known: Known? = nil) {
         self.secret = secret
         let live = Live(me: me, asker: Asker(way: way(server), secret: secret), saves: saves, known: known)
-        let feed = Feed(live: live, address: server)
+        let feed = Feed(live: live, address: server) { [lastSaid] in lastSaid(server) }
         live.signedOut = { [weak self] in self?.ended() }
         feed.household.signOut = { [weak self] in self?.signOut(server: server) }
         self.feed = feed

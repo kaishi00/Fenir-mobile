@@ -53,7 +53,7 @@ enum Reach {
     // MARK: What it said of itself. It says nothing of who is signed in, and goes by the server's key.
 
     private static func kept(_ link: AppLink) -> String { "reached \(link.key ?? "")" }
-    private static func learned(_ link: AppLink) -> Learned? { UserDefaults.standard.data(forKey: kept(link)).flatMap { try? JSONDecoder().decode(Learned.self, from: $0) } }
+    static func learned(_ link: AppLink) -> Learned? { UserDefaults.standard.data(forKey: kept(link)).flatMap { try? JSONDecoder().decode(Learned.self, from: $0) } }
 
     static func learn(_ said: Wire.Away, of server: URL) {
         guard let link = server.link, let new = Learned(said, for: server), new != learned(link) else { return }

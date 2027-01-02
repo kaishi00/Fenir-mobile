@@ -14,7 +14,8 @@ import UIKit
     /// The app is in front of the person. What comes in behind it stays unread.
     var isInFront = true { didSet { if isInFront { readOpen() } } }
 
-    init(live: Live, address: URL) {
+    /// `learned`: how Fenir said last that it is reached.
+    init(live: Live, address: URL, learned: @escaping () -> Learned? = { nil }) {
         self.live = live
         let role = live.me.role == "owner" ? String(localized: "Household owner") : live.me.role == "guest" ? String(localized: "Guest of the household") : String(localized: "Member of the household")
         household = Household(person: Person(name: live.me.name, role: role))
@@ -27,7 +28,7 @@ import UIKit
         household.unsent = { [weak live] in live?.waitsHere ?? 0 }
         household.besidesSource = self
         household.caring = self
-        household.account = AccountSource(live: live, home: address)
+        household.account = AccountSource(live: live, home: address, learned: learned)
         household.providers = Providers(live: live)
         household.schedules = schedules
         live.changed = { [weak self] in self?.changed($0) }

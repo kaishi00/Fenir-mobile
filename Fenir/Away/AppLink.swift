@@ -20,9 +20,13 @@ struct AppLink: Equatable, Codable, Sendable {
     /// its URL, and this one goes over `FarWay`. Nothing without the server's key.
     var place: URL? { link(nil) }
     /// For someone who is invited with the app. What the computer calls itself stays at home.
-    func inviting(_ code: String) -> URL? {
+    func inviting(_ code: String, learned: Learned? = nil) -> URL? {
         var one = self
         one.name = nil
+        if let learned {
+            one.relay = learned.relay
+            one.at += learned.at.filter { !at.contains($0) }
+        }
         return one.link(code)
     }
 

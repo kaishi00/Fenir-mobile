@@ -33,6 +33,20 @@ import Testing
         let read = try Address(link.absoluteString)
         #expect(read.code == "abc-1" && read.places.first?.host() == feed.household.address)
     }
+
+    /// This phone found its Fenir at home, and who is invited may be anywhere.
+    @Test(.shows("account.sign-in")) func anInvitationLeadsThereFromElsewhere() async throws {
+        let feed = await BesidesTests.feed(busy), key = String(repeating: "ab", count: 32), home = try #require(AppLink(key: key, at: ["192.168.1.20:8420"], name: "homeserver").place)
+        defer { feed.live.end(forget: true) }
+        func link(_ relay: String?, _ address: String?) throws -> URL {
+            let learned = Learned(Wire.Away(key: key, relay: relay, address: address, at: ["192.168.1.20:8420", "192.168.1.21:8420"]), for: home)
+            return try #require(AccountSource(live: feed.live, home: home) { learned }.link("abc-1"))
+        }
+        let anywhere = try link("https://relay.example.com", "https://fenir.example.com")
+        #expect(anywhere.absoluteString == "https://fenir.example.com/join#abc-1", "it opens in a browser too")
+        let app = try #require(try link("https://relay.example.com", nil).link)
+        #expect(app.key == key && app.code == "abc-1" && app.relay == "https://relay.example.com" && app.at == ["192.168.1.20:8420", "192.168.1.21:8420"] && app.name == nil)
+    }
 }
 
 /// What is known of tokens, what is estimated and what nobody knows are never added to each other.

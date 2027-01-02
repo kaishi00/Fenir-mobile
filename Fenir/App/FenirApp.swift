@@ -30,6 +30,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }
             session.moved = Reach.moved
             session.learned = { Reach.learn($0, of: $1) }
+            session.lastSaid = { $0.link.flatMap(Reach.learned) }
             session.toldMore = { [weak self] in self?.gate?.tell($0) }
             session.open()
             show()
