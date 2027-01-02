@@ -43,4 +43,18 @@ struct OwnPictureTests {
         let small = WebP.Square(side: 2, rgba: [200, 0, 0, 255, 100, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 0]).smaller(1)
         #expect(small.rgba == [150, 0, 0, 127])
     }
+
+    /// Never beyond the picture, so that no edge of it gets into a face.
+    @Test func thePartStaysInThePicture() {
+        var part = PicturePart(wide: 400, high: 300)
+        #expect(part.left == 50 && part.top == 0 && part.side == 300)
+        part.move(right: 5, down: 5)
+        #expect(part.left == 100 && part.top == 0)
+        part.move(closer: 2)
+        #expect(part.side == 150 && part.left == 175 && part.top == 75) // around the same middle
+        part.move(right: -9, down: 9, closer: 100)
+        #expect(part.zoom == PicturePart.closest && part.left >= 0 && part.top + part.side <= 300)
+        part.move(closer: 0)
+        #expect(part.side == 300 && part.left >= 0 && part.left <= 100 && part.top == 0)
+    }
 }

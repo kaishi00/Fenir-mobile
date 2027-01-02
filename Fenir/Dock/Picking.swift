@@ -10,14 +10,15 @@ import UniformTypeIdentifiers
 
     private init(_ picked: @escaping (Int, @escaping () async -> (files: [Picked], failed: Int)) -> Void) { self.picked = picked }
 
-    static func show(_ from: PickFrom, over page: UIViewController, picked: @escaping (Int, @escaping () async -> (files: [Picked], failed: Int)) -> Void) {
+    /// `onePicture`: one, or one film.
+    static func show(_ from: PickFrom, over page: UIViewController, onePicture: Bool = false, picked: @escaping (Int, @escaping () async -> (files: [Picked], failed: Int)) -> Void) {
         let picking = Picking(picked)
         let picker: UIViewController
         switch from {
         case .photos:
             var how = PHPickerConfiguration()
-            how.selectionLimit = 0
-            how.selection = .ordered
+            how.selectionLimit = onePicture ? 1 : 0
+            if onePicture { how.filter = .any(of: [.images, .videos]) } else { how.selection = .ordered }
             how.preferredAssetRepresentationMode = .current // as it is, not made anew for an older device
             let photos = PHPickerViewController(configuration: how)
             photos.delegate = picking
@@ -28,8 +29,8 @@ import UniformTypeIdentifiers
             camera.delegate = picking
             picker = camera
         case .files:
-            let files = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-            files.allowsMultipleSelection = true
+            let files = UIDocumentPickerViewController(forOpeningContentTypes: onePicture ? [.image, .movie] : [.item], asCopy: true)
+            files.allowsMultipleSelection = !onePicture
             files.delegate = picking
             picker = files
         }

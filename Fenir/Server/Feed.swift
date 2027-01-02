@@ -9,6 +9,9 @@ import UIKit
     /// Each bot's own picture, by the picture's ID, and those that are on their way.
     private var pictures: [String: UIImage] = [:]
     private var fetching: Set<String> = []
+    /// The same for those that move.
+    private var moving: [String: Data] = [:]
+    private var fetchingMoving: Set<String> = []
     private let voice: Voice
     private let schedules: Schedules
     /// The app is in front of the person. What comes in behind it stays unread.
@@ -221,11 +224,13 @@ import UIKit
         let color = BotColor.of(bot), face: Bot.Face
         if let id = bot.picture?.id, let picture = pictures[id] {
             face = .picture(picture)
+            // How it stands still is enough until the rest is here.
+            if bot.picture?.moves == true, moving[id] == nil { fetchMoving(id, of: bot.id) }
         } else {
             if let id = bot.picture?.id { fetch(id, of: bot.id) }
             if let shape = bot.face?.shape, let drawing = Drawing.named(shape) { face = .drawn(drawing) } else { face = .letter(String(bot.name.prefix(1)), color) }
         }
-        return Bot(id: bot.id, name: bot.name, role: Self.job(bot.instructions), face: face, color: color)
+        return Bot(id: bot.id, name: bot.name, role: Self.job(bot.instructions), face: face, color: color, moving: bot.picture.flatMap { own in moving[own.id].map { Bot.Moving(id: own.id, data: $0) } })
     }
 
     /// The first sentence of what it is for.
@@ -248,6 +253,19 @@ import UIKit
                 return
             }
             self.pictures[id] = picture
+            self.lists()
+        }
+    }
+    private func fetchMoving(_ id: String, of bot: String) {
+        guard fetchingMoving.insert(id).inserted else { return }
+        Task { [weak self, live] in
+            let data = await live.picture(id, of: bot, moving: true)
+            guard let self else { return }
+            guard let data else {
+                self.fetchingMoving.remove(id)
+                return
+            }
+            self.moving[id] = data
             self.lists()
         }
     }

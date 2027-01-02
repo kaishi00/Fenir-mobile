@@ -9,6 +9,8 @@ struct Avatar: View {
     var activity: Activity = .rests
     /// At rest it is only awake where its own chat is open.
     var awake = false
+    /// It is what one looks at, so a picture that moves does. Everywhere else it stands still.
+    var moves = false
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -48,8 +50,12 @@ struct Avatar: View {
         }
     }
 
+    @ViewBuilder private func own(_ picture: UIImage) -> some View {
+        if moves, !calm, let moving = bot.moving { MovingPicture(data: moving.data, still: picture).id(moving.id) } else { Image(uiImage: picture).resizable() }
+    }
+
     @ViewBuilder private func moving(_ picture: UIImage) -> some View {
-        let image = Image(uiImage: picture).resizable().scaledToFill()
+        let image = own(picture).scaledToFill()
             .scaleEffect(sleeps ? 1 : 1.06)
             .saturation(sleeps ? 0.5 : 1)
             .brightness(sleeps ? -0.14 : 0)

@@ -586,6 +586,9 @@ extension RootController: Stage {
     func pick(_ from: PickFrom, for conversation: String) {
         Picking.show(from, over: front) { [weak self] count, get in self?.model.attach(count: count, to: conversation, get) }
     }
+    func pickPicture(_ from: PickFrom, _ picked: @escaping (@escaping () async -> Picked?) -> Void) {
+        Picking.show(from, over: front, onePicture: true) { _, get in picked { await get().files.first } }
+    }
 
     func look(at file: URL, _ attached: Attached) { FileLook.show(file, attached, over: front) }
 }

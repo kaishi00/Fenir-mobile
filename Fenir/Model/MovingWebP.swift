@@ -63,6 +63,8 @@ struct OwnPicture: Equatable, Sendable {
     /// "#rrggbb"
     var color: String
 
+    init(id: String, still: Data, moving: Data?, color: String) { (self.id, self.still, self.moving, self.color) = (id, still, moving, color) }
+
     /// How wide and high it is made. The largest face is 84 points.
     static let side = 256
     /// How many a second are enough for a face, and how many there can be. All are in memory while it is made, 256 KB

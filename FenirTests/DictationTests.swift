@@ -172,6 +172,7 @@ import UIKit
     private(set) var told: [String] = []
     func tell(_ text: String, settings: Bool) { told.append(text) }
     func pick(_ from: PickFrom, for conversation: String) {}
+    func pickPicture(_ from: PickFrom, _ picked: @escaping (@escaping () async -> Picked?) -> Void) {}
     func look(at file: URL, _ attached: Attached) {}
 }
 

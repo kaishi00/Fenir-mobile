@@ -94,6 +94,20 @@ final class PretendFenir: Way, @unchecked Sendable {
                 if method == "DELETE" { _files[id] = nil }
                 if method == "PUT", let body, let from = path.split(separator: "=").last.flatMap({ Int($0) }), let has = _files[id]?.bytes.count, from <= has { _files[id]?.bytes.append(body.dropFirst(has - from)) }
                 return file(id)
+            case ("PUT", _) where path.hasPrefix("/v1/bots/b/picture?"):
+                let asked = Dictionary(uniqueKeysWithValues: (URLComponents(string: path)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+                guard let id = asked["id"], let still = asked["still"].flatMap({ Int($0) }), let body, still <= body.count else { return [:] }
+                if _pictures["/v1/bots/b/picture/\(id)"] == nil {
+                    n += 1
+                    _pictures["/v1/bots/b/picture/\(id)"] = Data(body.prefix(still))
+                    if still < body.count { _pictures["/v1/bots/b/picture/\(id)?moving=true"] = Data(body.dropFirst(still)) }
+                    _look = ["n": n, "picture": ["id": id, "moves": still < body.count, "color": asked["color"] ?? ""] as [String: Any]]
+                }
+                return ["bot": Self.bot.merging(_look) { $1 }]
+            case ("DELETE", _) where path.hasPrefix("/v1/bots/b/picture?"):
+                n += 1
+                _look = ["n": n, "face": ["shape": "wolf"]]
+                return ["bot": Self.bot.merging(_look) { $1 }]
             default: return [:]
             }
         }
@@ -305,6 +319,46 @@ private extension PretendFenir {
     }
 
     /// IDs have dashes, and the server knows them only as they are.
+    /// A lost answer changes nothing: the same one goes out again, and is there once. What was just given doesn't come back over the line.
+    @Test(.shows("bot.picture")) func aBotGetsAPicture() async throws {
+        let live = open(), picture = OwnPicture(id: UUID().uuidString, still: Data("RIFF still".utf8), moving: Data("RIFF moving".utf8), color: "#a9b6ff")
+        live.begin()
+        await until("its bot is there") { live.known.state.bots["b"] != nil }
+        fenir.fate = { method, _ in method == "PUT" ? .loses : .answers }
+        await #expect(throws: (any Error).self) { try await live.give(picture, to: "b") }
+        fenir.fate = { _, _ in .answers }
+        try await live.give(picture, to: "b")
+        #expect(live.known.state.bots["b"]?.picture == Wire.Picture(id: picture.id, moves: true, color: "#a9b6ff"))
+        #expect(fenir.pictures.count == 2 && fenir.pictures["/v1/bots/b/picture/\(picture.id)?moving=true"] == picture.moving)
+        #expect(await live.picture(picture.id, of: "b") == picture.still)
+        #expect(await live.picture(picture.id, of: "b", moving: true) == picture.moving)
+        #expect(!fenir.asked.contains { $0.hasPrefix("GET") && $0.contains("/picture/") })
+        try await live.takePicture(from: "b", id: UUID().uuidString)
+        #expect(live.known.state.bots["b"]?.picture == nil && live.known.state.bots["b"]?.face?.shape == "wolf")
+        live.end(forget: true)
+    }
+
+    /// Whoever signs in next on this phone finds nothing of the pictures that somebody had here.
+    @Test(.shows("bot.picture")) func aPictureNeverShowsForSomebodyElse() async throws {
+        let live = open(), picture = OwnPicture(id: UUID().uuidString, still: Data("RIFF still".utf8), moving: Data("RIFF moving".utf8), color: "#a9b6ff")
+        live.begin()
+        await until("its bot is there") { live.known.state.bots["b"] != nil }
+        try await live.give(picture, to: "b")
+        #expect(await live.picture(picture.id, of: "b", moving: true) == picture.moving)
+        // The server has none for anyone from here on, so what comes is what this phone kept.
+        fenir.pictures = [:]
+        func finds(_ live: Live) async -> Bool {
+            let still = await live.picture(picture.id, of: "b"), moving = await live.picture(picture.id, of: "b", moving: true)
+            return still != nil || moving != nil
+        }
+        #expect(await finds(live))
+        let ben = open(Wire.Me(person: "ben", name: "Ben", role: "member", session: "s"))
+        #expect(await !finds(ben))
+        ben.end(forget: true)
+        live.end(forget: true)
+        #expect(await !finds(open()))
+    }
+
     @Test func aBotsOwnPictureIsFetchedOnce() async {
         let live = open(), id = UUID().uuidString, picture = Data("RIFF".utf8)
         fenir.pictures = ["/v1/bots/b-1/picture/\(id)": picture]

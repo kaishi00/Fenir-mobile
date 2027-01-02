@@ -8,6 +8,15 @@ struct Bot: Identifiable, Equatable, Sendable {
     var role: String
     var face: Face
     var color: BotColor
+    /// Its own picture as it moves, once that is here. `face` is how it begins.
+    var moving: Moving?
+
+    /// One ID is always the same picture.
+    struct Moving: Equatable, Sendable {
+        var id: String
+        var data: Data
+        static func == (a: Moving, b: Moving) -> Bool { a.id == b.id }
+    }
 
     enum Face: Equatable, Sendable {
         case drawn(Drawing)

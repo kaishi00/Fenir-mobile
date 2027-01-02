@@ -2,7 +2,7 @@ import Foundation
 
 extension OwnBot {
     init(_ bot: Wire.Bot, chat: Wire.Chat?) {
-        self.init(id: bot.id, name: bot.name, job: bot.instructions ?? "", personality: bot.personality ?? "", model: bot.model, taskModel: bot.taskModel, chatModel: chat?.model, notices: bot.notices ?? true)
+        self.init(id: bot.id, name: bot.name, job: bot.instructions ?? "", personality: bot.personality ?? "", model: bot.model, taskModel: bot.taskModel, chatModel: chat?.model, notices: bot.notices ?? true, hasPicture: bot.picture != nil)
     }
 }
 
@@ -22,6 +22,8 @@ extension Feed: Caring {
 
     func change(_ change: BotChange, of bot: String) async throws { try await live.change(bot: id(of: bot), change) }
     func useBotsModel(in chat: String) async throws { try await live.useBotsModel(in: chat) }
+    func give(_ picture: OwnPicture, to bot: String) async throws { try await live.give(picture, to: id(of: bot)) }
+    func takePicture(from bot: String, id: String) async throws { try await live.takePicture(from: self.id(of: bot), id: id) }
 
     func loadModels() async throws {
         let models = try await live.ask(Wire.Models.self, "GET", "/v1/models")

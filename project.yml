@@ -17,6 +17,9 @@ packages:
   iroh: # reaches the server without an address
     url: https://github.com/n0-computer/iroh-ffi
     exactVersion: 2.0.0
+  libwebp: # writes the pictures that people give their bots. iOS only reads them.
+    url: https://github.com/SDWebImage/libwebp-Xcode
+    exactVersion: 1.6.0
 targets:
   Fenir:
     type: application
@@ -26,6 +29,8 @@ targets:
       - target: NotificationService
       - package: iroh
         product: IrohLib
+      - package: libwebp
+        product: libwebp
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: Support/Fenir.entitlements
