@@ -46,6 +46,7 @@ extension LocalizedStringResource {
     static let taskRunning = LocalizedStringResource("Running // a task's state", defaultValue: "Running")
     static let taskCompleted = LocalizedStringResource("Completed // a task's state", defaultValue: "Completed")
     static let taskFailed = LocalizedStringResource("Failed // a task's state", defaultValue: "Failed")
+    static let taskBlocked = LocalizedStringResource("Blocked // a task's state", defaultValue: "Blocked")
     static let taskStopped = LocalizedStringResource("Stopped // a task's state", defaultValue: "Stopped")
     static let stop = LocalizedStringResource("Stop // a button that ends a task", defaultValue: "Stop")
     static let rename = LocalizedStringResource("Rename // a button to change a chat's title", defaultValue: "Rename")

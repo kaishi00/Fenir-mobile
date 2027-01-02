@@ -27,13 +27,24 @@ import UIKit
     private func said(_ id: String, _ text: String) -> Message { Message(id: id, at: .now, kind: .mine(Mine(text))) }
     private func answer(_ id: String, _ text: String, _ tasks: [TaskLine] = [], _ state: Answer.State = .done) -> Message { Message(id: id, at: .now, kind: .answer(Answer(text: text, state: state, tasks: tasks))) }
 
+    /// Each card has all the room that it needs, and nothing of it is cut off or stands over its neighbors.
+    private func fits(_ list: UICollectionView) throws {
+        for at in list.indexPathsForVisibleItems {
+            let cell = try #require(list.cellForItem(at: at))
+            guard cell.contentConfiguration != nil else { continue }
+            let needs = cell.contentView.systemLayoutSizeFitting(CGSize(width: cell.bounds.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+            #expect(abs(needs.height - cell.bounds.height) < 1.5, "row \(at.item)")
+        }
+    }
+
     @Test(.shows("task.run", "task.together"), arguments: [UIUserInterfaceStyle.dark, .light]) func eachIsOneLine(look: UIUserInterfaceStyle) async throws {
         let name = look == .dark ? "dark" : "light"
         let few = [line("Shared conflict fixture", .done), line("Whitespace change", .running), line("A change of letters in names that are long enough for a second line", .needsYou, "Should README.md and readme.md count as one file?")]
         var failed = line("Look up the boiler", .failed, "The maker’s page didn’t answer.")
         failed.files = [Attached(id: "f", name: "what was found.md", size: 2100)]
-        let (_, _, window, _) = try chat([said("1", "Try all three."), answer("2", "I’ll tell you when all of them have ended.", few), Message(id: "3", at: .now, kind: .task(failed)), answer("4", "Two are done. The boiler’s page is down, so I’ll need its model from you.")], look)
+        let (_, _, window, list) = try chat([said("1", "Try all three."), answer("2", "I’ll tell you when all of them have ended.", few), Message(id: "3", at: .now, kind: .task(failed)), answer("4", "Two are done. The boiler’s page is down, so I’ll need its model from you.")], look)
         try await picture(window, "tasks in a chat \(name)")
+        try fits(list)
     }
 
     /// Many are one line. What opens makes room below it, and the line that was pressed stays where it is.
@@ -45,6 +56,8 @@ import UIKit
         let folded = try height()
         chat.unfold("2")
         try await picture(window, "many tasks, all shown")
+        try fits(list)
+        #expect(list.contentOffset.y >= -list.contentInset.top - 1, "nothing is left under the message box")
         #expect(try height() > folded + 300)
         chat.unfold("2")
         try await picture(window, "many tasks, folded again")
@@ -62,6 +75,12 @@ import UIKit
         talk.show([said("1", "Try it."), answer("2", "I will.", [line("Try it", .needsYou, "Which one of the two should it be, the old one or the one that came yesterday?")])] + more)
         window.layoutIfNeeded()
         #expect(abs(try #require(list.layoutAttributesForItem(at: at)).frame.minY - list.contentOffset.y - before) < 1)
+        // Also if something new stands below, before an answer that is still written.
+        talk.show([said("1", "Try it."), answer("2", "I will.")] + more + [answer("41", "And", [], .writing)])
+        let then = try #require(list.layoutAttributesForItem(at: at)).frame.minY - list.contentOffset.y
+        talk.show([said("1", "Try it."), answer("2", "I will.")] + more + [Message(id: "t", at: .now, kind: .task(line("Another", .done))), answer("41", "And", [], .writing)])
+        window.layoutIfNeeded()
+        #expect(abs(try #require(list.layoutAttributesForItem(at: at)).frame.minY - list.contentOffset.y - then) < 1)
     }
 
     /// An answer that is still written keeps its words while its task begins above them.

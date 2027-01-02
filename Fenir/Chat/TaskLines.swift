@@ -32,6 +32,8 @@ struct TaskLines: View {
                 if !made.isEmpty { FileCards(files: made, isMine: false, acts: acts).padding(.vertical, 8) }
             }
         }
+        // A name that needs two lines has them, or what stands beside it would be cut off.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 15)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)

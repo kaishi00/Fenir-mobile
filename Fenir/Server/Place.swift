@@ -2,7 +2,8 @@ import Foundation
 
 /// Where what Fenir says stands in a chat. Messages come in the order in which they began, and an answer goes on after it
 /// began: what a task reports meanwhile would stand below it, and the answer would grow above that, in the middle of the
-/// page. The web app places them by the same rules.
+/// page. What only the server knows comes with each message (`during`, `then`). Where that stands on a screen is up to each
+/// app, and the web app goes by the same rules.
 struct Placed: Equatable {
     /// One below the other.
     var rows: [Wire.Message] = []
@@ -42,11 +43,14 @@ struct Placed: Equatable {
         }
     }
 
-    /// The answer that was being written when it came. An older Fenir doesn't say. Then it goes by how long its steps took.
+    /// The answer that was being written when it came. An older Fenir doesn't say. Then it is one that is still written, or it
+    /// goes by how long its steps took.
     private static func writtenThen(_ before: ArraySlice<Wire.Message>, _ message: Wire.Message) -> Wire.Message? {
         if let during = message.during { return before.last { $0.from == .model && $0.id == during } }
-        guard let last = before.last(where: { $0.from == .model }), let work = last.work, message.created <= last.created + work.ms else { return nil }
-        return last
+        guard let last = before.last(where: { $0.from == .model }) else { return nil }
+        if last.state == .writing { return last }
+        let (ended, isTooLong) = last.created.addingReportingOverflow(last.work?.ms ?? 0)
+        return last.work != nil && !isTooLong && message.created <= ended ? last : nil
     }
 }
 
@@ -58,7 +62,7 @@ private extension Wire.Message {
 
 extension TaskStatus {
     /// By the server's names. Nil for one that only a newer server has.
-    init?(state: String?, why: String?) {
+    init?(state: String?, why: String?, can: Bool? = nil) {
         switch (state.flatMap(Wire.Job.State.init), why) {
         case (.queued, _): self = .queued
         case (.running, _): self = .running
@@ -66,9 +70,11 @@ extension TaskStatus {
         case (.waiting, "others"): self = .waitsForOthers
         case (.waiting, "limit"): self = .outOfTokens
         case (.waiting, "approval"): self = .needsApproval
+        case (.waiting, nil): self = .waiting
         case (.waiting, _): self = .needsYou
         case (.done, _): self = .done
         case (.partly, _): self = .partly
+        case (.failed, "before"): self = can == true ? .ready : .blocked
         case (.failed, _): self = .failed
         case (.stopped, _): self = .stopped
         case (nil, _): return nil
@@ -79,40 +85,58 @@ extension TaskStatus {
 extension TaskLine {
     /// How one is now that an answer started. `came`: what came of those of this answer.
     init(_ did: Wire.Did.Task, came: [Wire.Message], in known: Known) {
-        let card = came.last { $0.card?.task == did.task }, now = known.state.chats[did.task], job = now?.task
-        let state = job?.state.rawValue ?? did.state
-        // It can have gone on since it said that.
-        let said = card?.card?.state == state ? card : nil
-        self.init(task: did.task, title: did.title, status: TaskStatus(state: state, why: job == nil ? did.why ?? said?.card?.why : job?.why))
-        if now?.doing == .asks { status = .needsApproval }
-        if let said { tell(said) }
+        let card = came.last { $0.card?.task == did.task }, now = Now(did.task, in: known)
+        // Without the list of tasks, whichever of the two is over knows more, and otherwise what was said later.
+        let isOver = !["queued", "running", "waiting"].contains(did.state)
+        let last = now ?? (isOver ? Now(state: did.state, why: did.why ?? card?.card?.why, can: did.can) : card?.card.map { Now(state: $0.state, why: $0.why) } ?? Now(state: did.state, why: did.why, can: did.can))
+        self.init(task: did.task, title: did.title, last, card, in: known)
     }
 
     /// One that no answer here started, or that the person has to know of now.
     init(_ message: Wire.Message, _ card: Wire.Card, in known: Known) {
         // Nobody else says what came of a scheduled one, and in the task itself there is nowhere else to read it.
-        if card.task == message.chat || card.task.flatMap({ known.state.chats[$0]?.task?.schedule }) != nil {
+        if card.result == true || card.task == message.chat || card.task.flatMap({ known.state.chats[$0]?.task?.schedule }) != nil {
             self.init(result: message, card)
             return
         }
-        self.init(task: card.task, title: card.title ?? "", status: TaskStatus(state: card.state, why: card.why))
-        // What it asked is settled once it goes on.
-        if status?.needsPerson == true, let now = card.task.flatMap({ known.state.chats[$0] }), let job = now.task, job.state.rawValue != card.state {
-            status = now.doing == .asks ? .needsApproval : TaskStatus(state: job.state.rawValue, why: job.why)
-        } else { tell(message) }
+        self.init(task: card.task, title: card.title ?? "", card.task.flatMap { Now($0, in: known) } ?? Now(state: card.state, why: card.why), message, in: known)
+    }
+
+    /// How a task is, in the server's words.
+    private struct Now {
+        var state: String?, why: String?, can: Bool?, asks = false, last: String?
+
+        init(state: String?, why: String?, can: Bool? = nil) { (self.state, self.why, self.can) = (state, why, can) }
+        /// Nil for one that isn't in the list of tasks here.
+        init?(_ task: String, in known: Known) {
+            guard let chat = known.state.chats[task], let job = chat.task else { return nil }
+            self.init(state: job.state.rawValue, why: job.why, can: job.can)
+            (asks, last) = (chat.doing == .asks, job.last)
+        }
+    }
+
+    /// `said`: what came of it last. It can have gone on since then, and then that is over.
+    private init(task: String?, title: String, _ now: Now, _ said: Wire.Message?, in known: Known) {
+        self.init(task: task.flatMap { known.state.gone.contains($0) ? nil : $0 }, title: title, status: now.asks ? .needsApproval : TaskStatus(state: now.state, why: now.why, can: now.can))
+        let isStill = said?.card?.state == now.state && said?.card?.why == now.why
+        if let card = said?.card { files = Self.files(card) }
+        let words = Written.plain((isStill ? said?.text : nil) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch status {
+        case .needsYou: text = words.isEmpty ? Written.plain(now.last ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : words
+        case .needsApproval, .outOfTokens: text = words
+        case .failed, .blocked: text = words.isEmpty ? Beside.ended(now.state, now.why) ?? "" : words
+        // What one that did only a part has to report stays in it too.
+        case .partly: text = Beside.ended(now.state, now.why) ?? ""
+        default: break
+        }
     }
 
     /// What came of a scheduled task, which is told where the person wants it.
     init(result message: Wire.Message, _ card: Wire.Card) {
         self.init(task: card.task, title: card.title ?? "", status: TaskStatus(state: card.state, why: card.why))
-        if card.why == "unsaid" { text = String(localized: "It ended without saying whether all of it is done.") }
+        text = Beside.ended(card.state, card.why) ?? ""
         report = Written.plain(message.text)
         files = Self.files(card)
-    }
-
-    private mutating func tell(_ message: Wire.Message) {
-        if status != .done { text = Written.plain(message.text).trimmingCharacters(in: .whitespacesAndNewlines) }
-        files = message.card.map(Self.files) ?? []
     }
 
     private static func files(_ card: Wire.Card) -> [Attached] { (card.files ?? []).map(Talk.attached) }

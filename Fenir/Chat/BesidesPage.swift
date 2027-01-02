@@ -184,13 +184,14 @@ struct BesidePage: View {
                     switch it.waitsFor {
                     case .others: ListRow(title: "Go on without the others", sign: "forward.end", leads: false) { act(.goWithout) }
                     case .answer: ListRow(title: "End it with what it has", sign: "forward.end", leads: false) { act(.goWithout) }
+                    case .toBegin: ListRow(title: "Begin now", sign: "play", leads: false) { act(.goWithout) }
                     case .tokens:
                         ListRow(title: "Allow more tokens", sign: "plus", leads: false) { act(.allowMore) }
                         ListRow(title: "Take the limit away", sign: "infinity", line: true, leads: false) { act(.noLimit) }
                     case nil: EmptyView()
                     }
                     if it.goesOn { ListRow(title: "Stop the task", sign: "stop.fill", line: it.waitsFor != nil, leads: false) { act(.stop) } }
-                    ListRow(title: .rename, sign: "pencil", line: it.goesOn, leads: false) {
+                    ListRow(title: .rename, sign: "pencil", line: it.goesOn || it.waitsFor != nil, leads: false) {
                         title = it.title
                         isRenaming = true
                     }

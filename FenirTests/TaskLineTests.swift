@@ -45,6 +45,8 @@ import Testing
         let long: [String: Any] = ["work": ["tools": [], "ms": 50]]
         #expect(look(try answer("b", 1, [], "done", long), try came("x", 40)) == ["came-x-40", "b"])
         #expect(look(try answer("a", 1, ["t1"], "done", long), try came("t1", 40)) == ["a(came-t1-40)"])
+        #expect(look(try answer("a", 1, [], "done", ["state": "writing"]), try came("x", 40)) == ["came-x-40", "a"])
+        #expect(look(try answer("a", 1, [], "done", ["work": ["tools": [], "ms": Int.max]]), try came("x", 40)) == ["a", "came-x-40"], "a time that can't be is none")
         // That answer isn't here, as at the beginning of what is loaded.
         #expect(look(try came("t1", 3, [:], ["during": "gone"]), try person(4)) == ["came-t1-3", "p"])
     }
@@ -83,6 +85,29 @@ import Testing
         let later = Talk.messages(of: "c", in: try known([started, try person(2), asks], chats: on))
         #expect(later.count == 3 && lines(later[2]) == [TaskLine(task: "t1", title: "T1", status: .running)])
         #expect(lines(Talk.messages(of: "c", in: try known([try answer("a", 1, ["t1"], "failed"), failed]))[0]) == [TaskLine(task: "t1", title: "T1", status: .failed, text: "No way in.")])
+        // One that never began can be begun once it has what it needed, and then no reason stands there.
+        let never = try answer("a", 1, ["t1"], "failed"), before = try came("t1", 3, ["state": "failed", "why": "before"], ["text": "It needed T2."])
+        #expect(lines(Talk.messages(of: "c", in: try known([never, before]))[0]) == [TaskLine(task: "t1", title: "T1", status: .blocked, text: "It needed T2.")])
+        let ready = try known([never, before], chats: ["t1": ["task": job("failed", ["why": "before", "can": true])]])
+        #expect(lines(Talk.messages(of: "c", in: ready)[0]) == [TaskLine(task: "t1", title: "T1", status: .ready)])
+        let beside = Beside(try #require(ready.state.chats["t1"]), of: "c")
+        #expect(beside.state == .ready && beside.waitsFor == .toBegin && beside.why == nil && !beside.goesOn)
+        // Without the list of tasks, what came later counts.
+        func only(_ did: String, _ card: [String: Any], _ text: String = "No way in.") throws -> TaskLine { lines(Talk.messages(of: "c", in: try known([try answer("a", 1, ["t1"], did), try came("t1", 3, card, ["text": text])]))[0])[0] }
+        #expect(try only("queued", ["state": "failed"]) == TaskLine(task: "t1", title: "T1", status: .failed, text: "No way in."))
+        #expect(try only("running", ["state": "waiting", "why": "person"], "Which?") == TaskLine(task: "t1", title: "T1", status: .needsYou, text: "Which?"))
+        #expect(try only("done", ["state": "waiting", "why": "person"]) == TaskLine(task: "t1", title: "T1", status: .done))
+        #expect(try only("failed", ["state": "failed", "why": "nothing"], "").text == "It ended without anything to show for it.")
+        #expect(try only("partly", ["state": "partly", "why": "unsaid"]).text == "It ended without saying whether all of it is done.")
+        // Its question is there before the message with it, and a question is over once it waits for something else.
+        func now(_ task: [String: Any], _ messages: Wire.Message...) throws -> TaskLine { try #require(lines(Talk.messages(of: "c", in: try known(messages, chats: ["t1": ["task": task]])).last).first) }
+        #expect(try now(job("waiting", ["why": "person", "last": "Which?"]), started) == TaskLine(task: "t1", title: "T1", status: .needsYou, text: "Which?"))
+        #expect(try now(job("waiting", ["why": "model"]), asks) == TaskLine(task: "t1", title: "T1", status: .waitsForModel))
+        #expect(try now(job("running"), failed) == TaskLine(task: "t1", title: "T1", status: .running), "it was begun again")
+        // One that was deleted opens nothing.
+        var without = try known([started])
+        without.state.apply(.gone(chat: "t1"))
+        #expect(lines(Talk.messages(of: "c", in: without)[0])[0].task == nil)
         // It asks for a yes while it runs.
         #expect(lines(Talk.messages(of: "c", in: try known([started], chats: ["t1": ["doing": "asks", "task": job("running")]]))[0])[0].status == .needsApproval)
     }
@@ -91,6 +116,8 @@ import Testing
     @Test(.shows("schedule.run")) func whatAScheduledTaskFoundIsThereAsAWhole() throws {
         let all = Talk.messages(of: "c", in: try known([try came("t1", 2)], chats: ["t1": ["task": job("done", ["schedule": "s"])]]))
         #expect(lines(all.last) == [TaskLine(task: "t1", title: "T1", status: .done, report: "Report")])
+        // The server says it itself, also of one that this phone doesn't know.
+        #expect(lines(Talk.messages(of: "c", in: try known([try came("t1", 2, ["result": true])])).last)[0].report == "Report")
         let result = Talk.messages(of: "c", in: try known([try came("t1", 2, ["kind": "result", "state": "partly", "why": "unsaid"])]))
         #expect(lines(result.last) == [TaskLine(task: "t1", title: "T1", status: .partly, text: "It ended without saying whether all of it is done.", report: "Report")])
     }
@@ -100,7 +127,10 @@ import Testing
         #expect([says("queued"), says("running"), says("done"), says("partly"), says("failed"), says("stopped")] == ["Queued", "Running", "Completed", "Partly completed", "Failed", "Stopped"])
         #expect([says("waiting", "person"), says("waiting", "approval"), says("waiting", "limit"), says("waiting", "model"), says("waiting", "others")] == ["Needs you", "Needs approval", "Out of tokens", "Waiting for the model", "Waiting for other tasks"])
         #expect(says("something-new") == nil)
+        // One that never began didn't fail.
+        #expect(says("failed", "before") == "Blocked" && TaskStatus(state: "failed", why: "before", can: true)?.words == "Ready to start")
         func line(_ status: TaskStatus) -> TaskLine { TaskLine(title: "T", status: status) }
         #expect(TaskLine.counts([line(.done), line(.running), line(.done), line(.queued)]) == "2 completed, 1 running, 1 waiting")
+        #expect(TaskLine.counts([line(.failed), line(.blocked), line(.blocked)]) == "1 failed, 2 blocked")
     }
 }

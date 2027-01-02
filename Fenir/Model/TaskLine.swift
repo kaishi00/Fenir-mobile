@@ -25,6 +25,8 @@ struct TaskLine: Equatable, Sendable {
         if n(.done) > 0 { parts.append(String(localized: "\(n(.done)) completed")) }
         if n(.partly) > 0 { parts.append(String(localized: "\(n(.partly)) partly completed")) }
         if n(.failed) > 0 { parts.append(String(localized: "\(n(.failed)) failed")) }
+        if n(.blocked) > 0 { parts.append(String(localized: "\(n(.blocked)) blocked")) }
+        if n(.ready) > 0 { parts.append(String(localized: "\(n(.ready)) ready to start")) }
         if n(.stopped) > 0 { parts.append(String(localized: "\(n(.stopped)) stopped")) }
         if n(.running) > 0 { parts.append(String(localized: "\(n(.running)) running")) }
         let waits = n(.queued, .waiting, .waitsForModel, .waitsForOthers)
@@ -36,6 +38,8 @@ struct TaskLine: Equatable, Sendable {
 /// How a task is, in a word or two that stand beside its name.
 enum TaskStatus: Equatable, Sendable {
     case queued, running, waiting, waitsForModel, waitsForOthers, outOfTokens, needsApproval, needsYou, done, partly, failed, stopped
+    /// It never began, since something that it needed wasn't done. `ready`: now that is.
+    case blocked, ready
 
     var needsPerson: Bool { [.outOfTokens, .needsApproval, .needsYou].contains(self) }
 
@@ -53,6 +57,8 @@ enum TaskStatus: Equatable, Sendable {
         case .partly: String(localized: "Partly completed")
         case .failed: String(localized: .taskFailed)
         case .stopped: String(localized: .taskStopped)
+        case .blocked: String(localized: .taskBlocked)
+        case .ready: String(localized: "Ready to start")
         }
     }
 }

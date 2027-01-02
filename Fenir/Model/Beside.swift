@@ -2,7 +2,7 @@ import Foundation
 
 /// A bot's other chats: its tasks, and the sessions that the person began beside the Bot Chat.
 struct Beside: Equatable, Identifiable, Sendable {
-    enum State: Equatable, Sendable { case queued, running, waiting, needsYou, done, partly, failed, stopped }
+    enum State: Equatable, Sendable { case queued, running, waiting, needsYou, done, partly, failed, stopped, blocked, ready }
 
     let id: String
     /// The chat of the bot it belongs to.
@@ -10,6 +10,8 @@ struct Beside: Equatable, Identifiable, Sendable {
     var title: String
     /// Of a task. Nil for a session.
     var state: State?
+    /// The same as its line in a chat says it.
+    var status: TaskStatus?
     /// What the person ought to know of that, as a sentence.
     var why: String?
     var goal: String?
@@ -25,10 +27,11 @@ struct Beside: Equatable, Identifiable, Sendable {
     var isTask: Bool { state != nil }
     /// What it waits for that the person can have it do without.
     var waitsFor: WaitsFor?
-    enum WaitsFor: Equatable, Sendable { case others, answer, tokens }
+    enum WaitsFor: Equatable, Sendable { case others, answer, tokens, toBegin }
 
     var inShort: String {
-        switch state {
+        if let status { return status.words }
+        return switch state {
         case .queued: TaskStatus.queued.words
         case .running: TaskStatus.running.words
         case .waiting: TaskStatus.waiting.words
@@ -37,6 +40,8 @@ struct Beside: Equatable, Identifiable, Sendable {
         case .partly: TaskStatus.partly.words
         case .failed: TaskStatus.failed.words
         case .stopped: TaskStatus.stopped.words
+        case .blocked: TaskStatus.blocked.words
+        case .ready: TaskStatus.ready.words
         case nil: active.formatted(.relative(presentation: .named))
         }
     }

@@ -356,9 +356,12 @@ final class ChatController: UIViewController {
         case .replaced:
             newer.configuration?.baseBackgroundColor = conversation.bot.color.ui
             newer.configuration?.baseForegroundColor = conversation.bot.color.uiWords
-            let offset = end - list.contentOffset.y
+            // What stands at the top stays there, if it is still there. Something new can be above it or below it.
+            let offset = end - list.contentOffset.y, line = list.contentOffset.y + list.contentInset.top
+            let read = follows ? nil : layout.tops.indices.first { layout.tops[$0] + layout.heights[$0] > line }.map { (id: rows[$0].id, from: layout.tops[$0] - list.contentOffset.y) }
             rebuild()
             list.contentOffset.y = end - offset
+            if let read, let at = rows.firstIndex(where: { $0.id == read.id }) { list.contentOffset.y = max(-list.contentInset.top, min(end, layout.tops[at] - read.from)) }
             if !Motion.isCalm { UIView.transition(with: list, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) {} }
         }
     }
@@ -517,7 +520,7 @@ final class ChatController: UIViewController {
             self.layout.invalidateLayout()
             self.list.layoutIfNeeded()
             self.setInsets()
-            self.list.contentOffset.y = min(offset.y, self.end)
+            self.list.contentOffset.y = max(-self.list.contentInset.top, min(offset.y, self.end))
         }
         follows = isAtEnd
         showJumps()
