@@ -137,6 +137,8 @@ import Observation
         /// known. What should be otherwise is changed then, like in any other one.
         fileprivate var lost: [String: JSON]?
         var mayBeThere: Bool { lost != nil }
+        /// The time zone it was sent with, if it goes by one of its own.
+        var zone: String? { if case .text(let zone)? = lost?["zone"] { zone } else { nil } }
     }
     /// What was sent without an answer yet, a reminder (false) or a scheduled task (true). It is kept here, as the form can be left
     /// before one comes: who opens it again goes on with the same one, and doesn't set it a second time.
@@ -148,14 +150,20 @@ import Observation
         let isSecond = setting.lost != nil, chat = bot, isTask = plan.job != nil
         if !isSecond {
             guard let bot = live.known.state.bots.values.first(where: { $0.chat == bot }) else { throw NoAnswer() }
-            if plan.repeat != nil, all == nil { show(try await live.ask(Wire.Schedules.self, "GET", "/v1/schedules")) } // theirs may be there already
-            if plan.repeat != nil, all?.zone.own == nil { try await use(zone: TimeZone.current.identifier) }
             setting.lost = plan.body.merging(["id": .text(setting.id), "bot": .text(bot.id), "zone": plan.repeat == nil ? .text(TimeZone.current.identifier) : .null]) { $1 }
         }
+        // Before anything is waited for, as the form can be left and opened again at any time.
         if !isSecond { unsure[isTask] = (setting, plan, chat) }
         func isKnown() {
             setting.lost = nil
             if unsure[isTask]?.setting.id == setting.id { unsure[isTask] = nil }
+        }
+        do {
+            if plan.repeat != nil, all == nil { show(try await live.ask(Wire.Schedules.self, "GET", "/v1/schedules")) } // theirs may be there already
+            if plan.repeat != nil, all?.zone.own == nil { try await use(zone: TimeZone.current.identifier) }
+        } catch {
+            if !isSecond { isKnown() } // it wasn't sent
+            throw error
         }
         do {
             let it = try await one("POST", "", setting.lost ?? [:])

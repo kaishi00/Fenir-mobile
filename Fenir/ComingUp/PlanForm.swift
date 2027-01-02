@@ -57,7 +57,7 @@ struct PlanForm: View {
         return Wire.Planned(words: Self.clean(words), at: PlanTime.written(at), zone: before?.zone, repeat: often, missed: missed, job: job)
     }
     /// What happens once is meant for where the person is now. What repeats goes by their own time zone.
-    private var zone: String { before?.zone ?? (often == nil ? nil : schedules.all?.zone.own) ?? TimeZone.current.identifier }
+    private var zone: String { before?.zone ?? setting.zone ?? (often == nil ? nil : schedules.all?.zone.own) ?? TimeZone.current.identifier }
     private var lacks: Bool { Self.clean(words).isEmpty || bot.isEmpty || isTask && (Self.clean(title).isEmpty || acts && Self.clean(act).isEmpty) }
     private var isChanged: Bool { before.map { $0.planned.body != plan.body } ?? !(words + title + act).isEmpty }
     private var name: String { model.conversation(bot)?.bot.name ?? "Fenir" }

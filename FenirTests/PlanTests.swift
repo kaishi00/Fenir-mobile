@@ -13,12 +13,14 @@ final class Plans: Way, @unchecked Sendable {
     var lost: Int { get { lock.withLock { _lost } } set { lock.withLock { _lost = newValue } } }
     var own: Any { get { lock.withLock { _own } } set { lock.withLock { _own = newValue } } }
     var ids: [String] { lock.withLock { Array(_all.keys) } }
-    private var _off: Set<String> = [], _no = 503, _putOff: Int?
+    private var _off: Set<String> = [], _slow: Set<String> = [], _no = 503, _putOff: Int?
     var putOff: Int? { lock.withLock { _putOff } }
     /// What the server can't give now.
     var off: Set<String> { get { lock.withLock { _off } } set { lock.withLock { _off = newValue } } }
     /// And how it says so.
     var no: Int { get { lock.withLock { _no } } set { lock.withLock { _no = newValue } } }
+    /// What gets no answer until it is taken out of here.
+    var slow: Set<String> { get { lock.withLock { _slow } } set { lock.withLock { _slow = newValue } } }
     func elsewhere(_ id: String, _ what: [String: Any]) { lock.withLock { _all[id] = _all[id]!.merging(what) { $1 }.merging(["version": _all[id]!["version"] as! Int + 1]) { $1 } } }
     var here: Any { get { lock.withLock { _here } } set { lock.withLock { _here = newValue } } }
     func all(_ id: String) -> [String: Any]? { lock.withLock { _all[id] } }
@@ -51,6 +53,7 @@ final class Plans: Way, @unchecked Sendable {
     func ask(_ method: String, _ path: String, headers _: [String: String], body: Data?, within _: TimeInterval) async throws -> Heard {
         if isBroken { throw URLError(.notConnectedToInternet) }
         let sent = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        while slow.contains(path) { try await Task.sleep(for: .milliseconds(5)) }
         if off.contains(path) { return try says(["error": "Not now."], no) }
         let heard = try answer(method, path, sent)
         guard method != "GET" else { return heard }
@@ -300,6 +303,22 @@ final class Plans: Way, @unchecked Sendable {
         var again = left.setting
         try await schedules.set(left.plan, with: left.bot, &again)
         #expect(plans.ids.count == 5 && schedules.unsure.isEmpty && !again.mayBeThere)
+
+        // Also while something else is asked for first.
+        plans.own = NSNull()
+        schedules.refresh()
+        await until("no time zone is theirs") { schedules.all?.zone.own == nil }
+        plans.slow = ["/v1/zone"]
+        let daily = plan("Water the herbs", every: .init(unit: "day", every: 1))
+        let sent = Task { var setting = Schedules.Setting(); try await schedules.set(daily, with: "c", &setting) }
+        await until("it is on its way") { schedules.unsure[false] != nil }
+        let early = try #require(schedules.unsure[false])
+        #expect(early.plan == daily && early.setting.mayBeThere)
+        var same = early.setting
+        plans.slow = []
+        try await sent.value
+        try await schedules.set(early.plan, with: early.bot, &same)
+        #expect(plans.ids.count == 6 && schedules.unsure.isEmpty)
         plans.off = ["/v1/schedules"]
         plans.no = 409
         var refused = Schedules.Setting()
