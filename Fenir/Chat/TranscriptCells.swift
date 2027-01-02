@@ -145,6 +145,8 @@ final class AnswerCell: UICollectionViewCell {
     private let sign = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)))
     private let press = UIButton()
     var openCommands: () -> Void = {}
+    /// What can be pressed in its words.
+    private var actions: [UIAccessibilityCustomAction] = []
     static func above(_ short: NSAttributedString?) -> CGFloat { short.map { ceil($0.size().height) + under } ?? 0 }
     private let work = WorkState()
     /// Where the face is, moved a little with each picture. Its entrance and exit are inside it.
@@ -212,15 +214,11 @@ final class AnswerCell: UICollectionViewCell {
     private func describe(_ answer: Answer, _ body: AnswerBody) {
         accessibilityLabel = answer.state == .thinking ? String(localized: "\(bot?.name ?? "") is thinking") : "\(bot?.name ?? ""): \(body.plain)"
         // All of it is one thing to hear, so what can be pressed in it is offered with it.
-        guard answer.state == .done else { return accessibilityCustomActions = nil }
-        let commands = UIAccessibilityCustomAction(name: String(localized: "Show its commands")) { [weak self] _ in
-            self?.openCommands()
-            return true
-        }
-        accessibilityCustomActions = (answer.leadsToCommands ? [commands] : []) + body.parts.flatMap { part -> [UIAccessibilityCustomAction] in
+        guard answer.state == .done else { return actions = [] }
+        actions = body.parts.flatMap { part -> [UIAccessibilityCustomAction] in
             if case .code(_, let code, _) = part.part {
                 return [UIAccessibilityCustomAction(name: String(localized: "Copy the code")) { _ in
-                    UIPasteboard.general.string = code
+                    Copied.put(code)
                     return true
                 }]
             }
@@ -238,7 +236,17 @@ final class AnswerCell: UICollectionViewCell {
         }
     }
 
-    private func lead(_ answer: Answer) { (sign.isHidden, press.isHidden) = (!answer.leadsToCommands, !answer.leadsToCommands) }
+    /// What was done for it leads to its commands, or doesn't. The first one can come by itself while the answer is written.
+    func lead(_ answer: Answer) {
+        let leads = answer.leadsToCommands
+        (sign.isHidden, press.isHidden) = (!leads, !leads)
+        setNeedsLayout()
+        let commands = UIAccessibilityCustomAction(name: String(localized: "Show its commands")) { [weak self] _ in
+            self?.openCommands()
+            return true
+        }
+        accessibilityCustomActions = (leads ? [commands] : []) + actions
+    }
 
     /// The line is small, so the gap above it can be pressed too.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { super.point(inside: point, with: event) || !press.isHidden && press.frame.contains(contentView.convert(point, from: self)) }

@@ -134,7 +134,9 @@ import Foundation
         Task {
             // That it stopped comes with the updates, and until then it is stopping here.
             do { try await live.stop(command: id, in: chat, wait: !it.isStopping) } catch {
-                if stopping[id] == it.isStopping { stopping[id] = nil }
+                // It got there all the same, or the person asked for something else since.
+                guard stopping[id] == it.isStopping, command(id, of: message)?.isStopping == it.isStopping else { return }
+                stopping[id] = nil
                 problems[id] = (error as? Refused)?.why ?? String(localized: "Fenir can’t be reached, so the command may go on. Try again when it’s back.")
             }
             again()

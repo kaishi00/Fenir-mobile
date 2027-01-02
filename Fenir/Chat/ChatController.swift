@@ -514,6 +514,7 @@ final class ChatController: UIViewController {
     /// The commands under an answer: they come, change and go while it is read, and some go on after it.
     private func showCommands(of id: String) {
         guard let it = current(id), let answer = row(of: id) else { return }
+        (cell(answer) as? AnswerCell)?.lead(it)
         let start = list.contentOffset.y, before = layout.height, kind = RanBelow(it).map(TranscriptRow.Kind.commands), there = rows.firstIndex { $0.message == id && $0.isCommands }
         let isAbove = layout.tops[there ?? answer] + layout.heights[there ?? answer] < start + list.contentInset.top
         switch (there, kind) {
@@ -755,7 +756,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         default: return nil
         }
         var actions: [UIAction] = []
-        if !words.isEmpty { actions.append(UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words }) }
+        if !words.isEmpty { actions.append(UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in Copied.put(words) }) }
         if waits {
             actions.append(UIAction(title: String(localized: "Go on without the words"), image: UIImage(systemName: "forward.end")) { [weak self] _ in self?.conversation.goOnWithoutWords(row.message) })
         }

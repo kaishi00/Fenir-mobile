@@ -43,8 +43,8 @@ import UIKit
     private var runs: Ran { Ran(id: "runs", text: "make -j8 a target with a name that is too long for one line", state: .running, isBoxed: false) }
 
     @Test(.shows("commands.see"), arguments: [UIUserInterfaceStyle.dark, .light]) func whatGoesOnIsUnderTheAnswer(look: UIUserInterfaceStyle) async throws {
-        var lost = ended, away = runs
-        (lost.state, away.machine, away.isStopping, away.problem) = (.unknown, "workshop", true, "Fenir can’t be reached, so the command may go on. Try again when it’s back.")
+        var lost = Ran(id: "lost", text: "./publish.sh", state: .unknown, isBoxed: false), away = Ran(id: "away", text: "uname -a", state: .running)
+        (lost.why, away.machine, away.isStopping, away.problem) = ("The computer went off while it ran.", "workshop", true, "Fenir can’t be reached, so the command may go on. Try again when it’s back.")
         let (_, _, window, list) = try chat([said("1", "Run the tests."), answer("2", "One of them fails.", [ended]), said("3", "And build it."), answer("4", "It is being built.", [ended, lost, runs, away])], look)
         try await picture(window, "commands in a chat \(look == .dark ? "dark" : "light")")
         for at in list.indexPathsForVisibleItems {
@@ -87,6 +87,18 @@ import UIKit
         #expect(cards() == bare)
         window.layoutIfNeeded()
         try await picture(window, "a command that ended")
+    }
+
+    /// Whoever signs in next can't paste what was copied before. What another app put there stays.
+    @Test func whatWasCopiedGoesWithThePerson() {
+        Copied.put("Ana’s output")
+        #expect(UIPasteboard.general.string == "Ana’s output")
+        Copied.forget()
+        #expect(!UIPasteboard.general.hasStrings)
+        UIPasteboard.general.string = "from elsewhere"
+        Copied.forget()
+        #expect(UIPasteboard.general.string == "from elsewhere")
+        UIPasteboard.general.items = []
     }
 
     @Test(.shows("commands.run", "work.output"), arguments: [UIUserInterfaceStyle.dark, .light]) func oneIsThereWithAllThereIsToKnow(look: UIUserInterfaceStyle) async throws {

@@ -188,7 +188,7 @@ struct CodeBlock: View {
                 Text(verbatim: kind).font(.fenir(.medium, 13.5)).foregroundStyle(Color.quiet)
                 Spacer()
                 Button {
-                    UIPasteboard.general.string = text
+                    Copied.put(text)
                     copied = true
                     Task {
                         try? await Task.sleep(for: .seconds(1.6))

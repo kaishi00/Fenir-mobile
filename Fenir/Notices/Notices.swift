@@ -59,6 +59,7 @@ final class Notices: NSObject {
         state = .off
         answering.forget()
         tapped.forget()
+        Copied.forget()
         for name in ["notices.preview", "notices.unlock-first", "notices.off"] { saved.removeObject(forKey: name) }
         buttons()
         let center = UNUserNotificationCenter.current()

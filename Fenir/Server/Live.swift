@@ -790,10 +790,10 @@ import Foundation
         guard let id = Self.part(file.id) else { throw NoAnswer() }
         return try await load("/v1/files/\(id)/content", to: saves.placeToOpen(id, name: file.name))
     }
-    /// All that a command printed, the same way.
+    /// All that a command printed, the same way. Each time in a place of its own, since it can be asked for again before it came.
     func output(of command: String, in chat: String) async throws -> URL {
         guard let id = Self.part(command) else { throw NoAnswer() }
-        return try await load("/v1/chats/\(chat)/commands/\(id)/output", to: saves.placeToOpen(id, name: "output.txt"))
+        return try await load("/v1/chats/\(chat)/commands/\(id)/output", to: saves.placeToOpen("\(id)-\(UUID().uuidString)", name: "output.txt"))
     }
     private func load(_ path: String, to: URL) async throws -> URL {
         do {
@@ -805,7 +805,8 @@ import Foundation
             return to
         } catch {
             try? FileManager.default.removeItem(at: to)
-            throw error
+            // Whoever signed in since hears nothing of it.
+            throw over ? CancellationError() : error
         }
     }
     private static func part(_ id: String) -> String? { id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !id.isEmpty ? id : nil }

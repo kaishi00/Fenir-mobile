@@ -92,6 +92,8 @@ struct Ran: Equatable, Identifiable, Sendable {
         return switch rest {
         case .saved: String(localized: "… \(size) more, which is in the whole output …")
         case .lost: String(localized: "… \(size) more, which wasn’t kept …")
+        // An older server doesn't say what became of it.
+        case nil where isOver: String(localized: "… \(size) more, which isn’t here …")
         case nil: String(localized: "… \(size) more, which is still on its way …")
         }
     }
@@ -115,14 +117,12 @@ extension Answer {
     /// Those that stand under it. What goes on is there and can be stopped, and what didn't simply end. The others are behind
     /// the line above it. While the bot works the last one stays, so that quick ones don't come and go.
     var commandsBelow: [Ran] {
-        if state != .done {
-            let now = commands.filter { !$0.isOver }
-            return now.isEmpty ? commands.suffix(1) : now
-        }
-        guard leadsToCommands else { return commands }
+        let isWorking = state != .done
+        guard isWorking || leadsToCommands else { return commands }
+        let last = isWorking && !commands.contains { !$0.isOver } ? commands.last?.id : nil
         return commands.filter { command in
             switch command.state {
-            case .ended, .stopped: false
+            case .ended, .stopped: command.id == last
             default: true
             }
         }
@@ -131,7 +131,7 @@ extension Answer {
 
 /// Commands as they stand under an answer.
 struct RanBelow: Equatable, Sendable {
-    /// That many show at once. What goes on always does.
+    /// That many of those that are over show at once. What goes on always does.
     static let most = 3
     var shown: [Ran]
     /// How many more there are, one press away.
@@ -140,7 +140,7 @@ struct RanBelow: Equatable, Sendable {
     init?(_ answer: Answer) {
         let all = answer.commandsBelow
         guard !all.isEmpty else { return nil }
-        let last = Set(all.suffix(Self.most).map(\.id))
+        let last = Set(all.filter(\.isOver).suffix(Self.most).map(\.id))
         shown = all.filter { !$0.isOver || last.contains($0.id) }
         more = all.count - shown.count
     }

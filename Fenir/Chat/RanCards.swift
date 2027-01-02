@@ -131,7 +131,8 @@ private struct RanDetail: View {
     let conversation: Conversation
     let message: String
     let it: Ran?
-    @State private var isGetting = false
+    @State private var getting: Task<Void, Never>?
+    private var isGetting: Bool { getting != nil }
 
     var body: some View {
         ScrollView {
@@ -158,15 +159,16 @@ private struct RanDetail: View {
         }
         .background(Color.raised)
         .navigationTitle(Text("One command"))
+        // Whoever went on meanwhile doesn't get it in front of something else.
+        .onDisappear { getting?.cancel() }
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private func open(_ it: Ran) {
         guard !isGetting else { return }
-        isGetting = true
-        Task {
+        getting = Task {
             await model.look(atOutputOf: it.id, of: conversation)
-            isGetting = false
+            getting = nil
         }
     }
 }
@@ -187,7 +189,7 @@ private struct Block: View {
                 Text(title).font(.fenir(.strong, 15)).foregroundStyle(Color.quiet).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
-                    UIPasteboard.general.string = text
+                    Copied.put(text)
                     copied = true
                     Task {
                         try? await Task.sleep(for: .seconds(1.6))
@@ -240,7 +242,8 @@ struct ClearFiles: View {
                 }
             }
         }
-        .task { has = (try? await conversation.hasRun()) ?? false }
+        // One can run while this is open, and the connection can come back.
+        .task(id: [conversation.commands.values.reduce(0) { $0 + $1.count }, conversation.isOffline ? 1 : 0]) { if !has { has = (try? await conversation.hasRun()) ?? false } }
         .confirmationDialog("Clear the files of its commands?", isPresented: $asks, titleVisibility: .visible) {
             Button("Clear the files", role: .destructive, action: clear)
         } message: {
@@ -259,7 +262,7 @@ struct ClearFiles: View {
                 isClear = true
                 UIAccessibility.post(notification: .announcement, argument: String(localized: "They are cleared."))
             } catch let no as Refused { problem = no.why } catch {
-                problem = String(localized: "Fenir can’t be reached. Whether they are cleared isn’t known. You can clear them again.")
+                problem = String(localized: "Fenir can’t be reached. Whether they are cleared isn’t known. If you clear them again, what came since goes too.")
             }
             isClearing = false
         }

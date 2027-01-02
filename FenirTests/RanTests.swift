@@ -9,6 +9,9 @@ private final class Runs: Way, @unchecked Sendable {
     var did: [String] { lock.withLock { _did } }
     var refuses: Bool { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
     var isGone: Bool { get { lock.withLock { _isGone } } set { lock.withLock { _isGone = newValue } } }
+    /// How long an output stays on its way.
+    private var _holds = false
+    var holds: Bool { get { lock.withLock { _holds } } set { lock.withLock { _holds = newValue } } }
     private let stopping: Bool
     init(stopping: Bool = false) { self.stopping = stopping }
 
@@ -42,6 +45,7 @@ private final class Runs: Way, @unchecked Sendable {
     func load(_ path: String, headers _: [String: String], to: URL) async throws -> Int {
         lock.withLock { _did.append("LOAD \(path)") }
         guard path == "/v1/chats/c/commands/long/output" else { return 404 }
+        while holds { try? await Task.sleep(for: .milliseconds(5)) }
         try Data("all of it".utf8).write(to: to)
         return 200
     }
@@ -82,7 +86,8 @@ private final class Runs: Way, @unchecked Sendable {
     @Test(.shows("work.output")) func whatIsMissingOfAnOutputIsSaidWhereItIsMissing() throws {
         let part: [String: Any] = ["head": "begün", "tail": "end", "bytes": 5009]
         #expect(try ran(["output": ["head": "begün", "tail": "end", "bytes": 9]]).printed == "begünend", "bytes are counted, not letters")
-        #expect(try ran(["output": part]).printed?.contains("still on its way") == true)
+        #expect(try ran(["output": part, "state": "running"]).printed?.contains("still on its way") == true)
+        #expect(try ran(["output": part]).printed?.contains("which isn’t here") == true, "an older server doesn't say")
         #expect(try ran(["output": part, "rest": "lost"]).printed?.contains("wasn’t kept") == true)
         let saved = try #require(try ran(["output": part, "rest": "saved"]).printed)
         #expect(saved.hasPrefix("begün\n… ") && saved.hasSuffix(" …\nend") && saved.contains("in the whole output"))
@@ -97,10 +102,13 @@ private final class Runs: Way, @unchecked Sendable {
         // While the bot works the last one stays, until the next one runs.
         #expect(RanBelow(answer([ended, failed], .thinking))?.shown.map(\.id) == ["b"])
         #expect(RanBelow(answer([ended, runs], .writing))?.shown.map(\.id) == ["c"])
+        // One that didn't simply end stays either way.
+        #expect(RanBelow(answer([lost, runs], .writing))?.shown.map(\.id) == ["d", "c"] && RanBelow(answer([lost, ended], .thinking))?.shown.map(\.id) == ["d", "a"])
         // Without that line, all of them are under it. What goes on is never folded away.
         let many = try [Ran(command("0", ["state": "running"]))] + (1...6).map { Ran(try command("\($0)")) }
         let below = try #require(RanBelow(answer(many, steps: 0)))
         #expect(below.shown.map(\.id) == ["0", "4", "5", "6"] && below.more == 3)
+        #expect(RanBelow(answer(Array(many.reversed()), steps: 0))?.shown.map(\.id) == ["3", "2", "1", "0"])
     }
 
     @Test(.shows("commands.see")) func oneThatEndsAfterItsAnswerChangesOnlyItsOwnRow() throws {
@@ -111,9 +119,8 @@ private final class Runs: Way, @unchecked Sendable {
         #expect(Conversation.changes(from: [message([])], to: [message([ended])]) == [.replaced], "its line leads somewhere now")
     }
 
-    private func feed(_ way: Runs) async throws -> (Feed, Conversation) {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let live = Live(me: Wire.Me(person: "ana", name: "Ana", role: "owner", session: "s"), asker: Asker(way: way, secret: "x"), saves: Saves(person: "ana", in: folder))
+    private func feed(_ way: Runs, person: String = "ana", in folder: URL = .temporaryDirectory.appending(path: UUID().uuidString)) async throws -> (Feed, Conversation) {
+        let live = Live(me: Wire.Me(person: person, name: person, role: "owner", session: "s"), asker: Asker(way: way, secret: "x"), saves: Saves(person: person, in: folder))
         let feed = Feed(live: live, address: URL(string: "http://fenir.local")!)
         live.begin()
         await until("the bot is there") { feed.household.conversations.contains { $0.id == "c" } }
@@ -167,4 +174,41 @@ private final class Runs: Way, @unchecked Sendable {
         way.isGone = true
         await #expect(throws: NoAnswer.self) { try await talk.clearFiles() }
     }
+
+    /// Ana asks for an output and signs out while it is on its way. Ben signs in, and it comes: nobody gets it.
+    @Test(.shows("work.output")) func anOutputThatComesAfterSigningOutIsNobodys() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), way = Runs(), (feed, talk) = try await self.feed(way, in: folder)
+        way.holds = true
+        let model = AppModel(household: feed.household), stage = Shown()
+        model.stage = stage
+        model.went(to: "c")
+        let whole = Task { try await talk.output(of: "long") }, look = Task { await model.look(atOutputOf: "long", of: talk) }
+        await until("both are on their way") { way.did.count { $0.hasPrefix("LOAD") } == 2 }
+        feed.live.end(forget: true)
+        let (next, _) = try await self.feed(Runs(), person: "ben", in: folder)
+        defer { next.live.end(forget: true) }
+        way.holds = false
+        await #expect(throws: CancellationError.self) { try await whole.value }
+        await look.value
+        #expect(stage.did.isEmpty, "nothing opens and nothing is said")
+        let left = (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.lastPathComponent == "output.txt" }
+        #expect(left.isEmpty)
+    }
+}
+
+/// Notes what would be shown over the page.
+@MainActor private final class Shown: Stage {
+    var did: [String] = []
+    func look(at file: URL, _: Attached) { did.append(file.path) }
+    func tell(_ text: String, settings _: Bool) { did.append(text) }
+    func open(_: String?) {}
+    func show(_: String) {}
+    func openSettings() {}
+    func openSettings(at _: SettingsPlace) {}
+    func openPlan(at _: PlanPlace) {}
+    func closeSettings() {}
+    func dockChanged() {}
+    func buzz(strong _: Bool) {}
+    func conversationsChanged() {}
+    func pick(_: PickFrom, for _: String) {}
 }
