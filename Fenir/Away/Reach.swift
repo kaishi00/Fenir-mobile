@@ -2,7 +2,7 @@ import Foundation
 
 /// How the app gets to a server: at an address, or over a connection to the one that has a key.
 enum Reach {
-    private final class Open { weak var far: Far?; init(_ far: Far) { self.far = far } }
+    private final class Open { weak var way: FarWay?; init(_ way: FarWay) { self.way = way } }
     private static let lock = NSLock()
     private nonisolated(unsafe) static var open: [String: Open] = [:]
     private static let name = "phone"
@@ -18,24 +18,20 @@ enum Reach {
 
     @Sendable static func way(to server: URL) -> any Way {
         guard let link = server.link, link.key != nil else { return AddressWay(server) }
-        return FarWay(far(to: link))
-    }
-
-    /// Everything that asks the same server shares one connection.
-    private static func far(to link: AppLink) -> Far {
-        lock.withLock {
+        // Everything that asks the same server shares one connection, and what is known of it.
+        return lock.withLock {
             let name = link.place?.absoluteString ?? ""
-            if let far = open[name]?.far { return far }
-            open = open.filter { $0.value.far != nil }
-            let far = Far(link: link, secret: own())
-            open[name] = Open(far)
-            return far
+            if let way = open[name]?.way { return way }
+            open = open.filter { $0.value.way != nil }
+            let way = FarWay(Far(link: link, secret: own()))
+            open[name] = Open(way)
+            return way
         }
     }
 
     /// The phone is on another network, or was asleep.
     static func moved() {
-        let all = lock.withLock { open.values.compactMap(\.far) }
-        Task { for far in all { await far.moved() } }
+        let all = lock.withLock { open.values.compactMap(\.way) }
+        Task { for way in all { await way.moved() } }
     }
 }

@@ -12,7 +12,8 @@ struct HomeServer: Sendable {
     static let overTheNetwork: Ask = { request in
         // `binding.server` with a path goes here as it is, also when that isn't an ordinary address.
         if let url = request.url, url.link != nil, let server = url.link?.place {
-            let heard = try await Reach.way(to: server).ask(request.httpMethod ?? "GET", url.path(), headers: request.allHTTPHeaderFields ?? [:], body: request.httpBody, within: request.timeoutInterval)
+            let heard: Heard
+            do { heard = try await Reach.way(to: server).ask(request.httpMethod ?? "GET", url.path(), headers: request.allHTTPHeaderFields ?? [:], body: request.httpBody, within: request.timeoutInterval) } catch is FarWay.NotSent { throw URLError(.cannotConnectToHost) }
             guard let response = HTTPURLResponse(url: url, statusCode: heard.status, httpVersion: nil, headerFields: heard.headers) else { throw URLError(.badServerResponse) }
             return (heard.body, response)
         }

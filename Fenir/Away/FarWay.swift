@@ -13,6 +13,8 @@ protocol Streams: AnyObject, Sendable {
 /// The way to a server that is known by its key, and not by an address that anyone could answer at.
 final class FarWay: Way {
     struct Silent: Error {}
+    /// There was no connection, so the server surely didn't get it.
+    struct NotSent: Error {}
 
     private let streams: any Streams
     private let lock = NSLock()
@@ -40,8 +42,7 @@ final class FarWay: Way {
 
     func load(_ path: String, headers: [String: String], to file: URL) async throws -> Int {
         // However large it is, it goes on for as long as something comes.
-        let half = file.appendingPathExtension("part")
-        try? FileManager.default.removeItem(at: half)
+        let half = URL.temporaryDirectory.appending(path: UUID().uuidString)
         guard FileManager.default.createFile(atPath: half.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
         defer { try? FileManager.default.removeItem(at: half) }
         let into = try FileHandle(forWritingTo: half)
@@ -76,7 +77,8 @@ final class FarWay: Way {
 
     private func read(_ method: String, _ path: String, _ headers: [String: String], _ body: Data?, silence: Duration? = nil, _ take: (Http.Reader.Part) throws -> Void) async throws {
         let silence = silence ?? self.silence
-        let next = try await within(silence) { [streams] in try await streams.ask(Http.request(method, path, headers: headers, body: body)) }
+        let next: @Sendable () async throws -> Data
+        do { next = try await within(silence) { [streams] in try await streams.ask(Http.request(method, path, headers: headers, body: body)) } } catch { throw error is CancellationError ? error : NotSent() }
         var reader = Http.Reader()
         while !reader.isOver {
             try Task.checkCancellation()
@@ -114,16 +116,18 @@ final class First<T: Sendable>: @unchecked Sendable {
 
     init(of count: Int = 1) { left = count }
 
-    func end(_ with: Result<T, any Error>) {
-        let waiting: CheckedContinuation<T, any Error>? = lock.withLock {
-            guard result == nil else { return nil }
+    /// Whether it still counted.
+    @discardableResult func end(_ with: Result<T, any Error>) -> Bool {
+        let (counts, waiting): (Bool, CheckedContinuation<T, any Error>?) = lock.withLock {
+            guard result == nil else { return (false, nil) }
             left -= 1
-            if case .failure = with, left > 0 { return nil }
+            if case .failure = with, left > 0 { return (true, nil) }
             result = with
             defer { waits = nil }
-            return waits
+            return (true, waits)
         }
         waiting?.resume(with: with)
+        return counts
     }
     func value() async throws -> T {
         try await withCheckedThrowingContinuation { on in

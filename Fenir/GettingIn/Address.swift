@@ -12,6 +12,8 @@ struct Address: Equatable, Sendable {
     var places: [URL]
     /// The code of an invitation. It stands behind the #, which no server ever gets.
     var code: String?
+    /// Who the server has to be, if whoever gave the address said that too.
+    var key: String?
     /// The code sets up a new Fenir, and isn't an invitation's.
     var isStart = false
 
@@ -56,7 +58,13 @@ struct Address: Equatable, Sendable {
         // What a new Fenir shows at the end of installing it: its code, who it is, and where its encrypted way is open.
         if all.path == "/start", let parts = said?.split(separator: ".", omittingEmptySubsequences: false).map(String.init) {
             (code, isStart) = (parts[0], true)
-            if parts.count == 3, isNear, let port = UInt16(parts[2]), let link = AppLink(key: parts[1], at: ["\(host):\(port)"], address: places[0].absoluteString).place, link.link != nil { places = [link] }
+            if parts.count == 3, isNear, let near = place("http", all.port ?? (hasScheme ? nil : Self.usualPort)) {
+                guard let port = UInt16(parts[2]), AppLink("fenir://open#k=\(parts[1])") != nil else { throw .unreadable }
+                key = parts[1]
+                // A name is asked first, and then has to be that one.
+                let link = AppLink(key: parts[1], at: ["\(host):\(port)"], address: near.absoluteString).place
+                places = [link.flatMap { $0.link == nil ? nil : $0 } ?? near]
+            }
         }
     }
 
@@ -87,8 +95,9 @@ struct Address: Equatable, Sendable {
 
     /// The first place where a Fenir answers. All are asked at once, and a better one that is slower still counts first.
     /// `numbers`: the IP addresses that a name has. `confirms`: whether an encrypted way has to answer too.
-    static func find(_ places: [URL], way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20), confirms: Bool = true) async throws(NotOpen) -> Found? {
-        let asked = places.map { place in Task { await look(at: place, over: way, numbers, patience, confirms) } }
+    /// `key`: who it has to be.
+    static func find(_ places: [URL], way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, key: String? = nil, patience: Duration = .seconds(20), confirms: Bool = true) async throws(NotOpen) -> Found? {
+        let asked = places.map { place in Task { await look(at: place, over: way, numbers, key, patience, confirms) } }
         defer { for task in asked { task.cancel() } }
         var isThere = false
         for task in asked {
@@ -103,7 +112,7 @@ struct Address: Equatable, Sendable {
 
     /// The first time, iOS asks whether the app may look on the network at home, and says that there is none until the person
     /// has answered. So that isn't taken for a no right away.
-    private static func look(at place: URL, over way: @Sendable (URL) -> any Way, _ numbers: @Sendable (String) async -> [String], _ patience: Duration, _ confirms: Bool) async -> Result<Found?, NotOpen> {
+    private static func look(at place: URL, over way: @Sendable (URL) -> any Way, _ numbers: @Sendable (String) async -> [String], _ only: String?, _ patience: Duration, _ confirms: Bool) async -> Result<Found?, NotOpen> {
         let start = ContinuousClock.now
         while !Task.isCancelled {
             let isLate = ContinuousClock.now - start >= patience
@@ -112,7 +121,7 @@ struct Address: Equatable, Sendable {
                 guard heard.status == 200, let house = try? JSONDecoder().decode(Wire.House.self, from: heard.body) else { return .success(nil) }
                 guard let host = place.host(), place.scheme == "http", !isHere(host) else { return .success(Found(place: place, isSetUp: house.setUp)) }
                 // Without encryption it is only asked who it is. All else goes to the one that has this key.
-                if let key = house.key, let port = house.port {
+                if let key = house.key, let port = house.port, only == nil || key == only {
                     let link = AppLink(key: key, at: await numbers(host).map { "\($0):\(port)" }, address: place.absoluteString)
                     if !link.at.isEmpty, let encrypted = link.place, encrypted.link != nil {
                         if !confirms { return .success(Found(place: encrypted, isSetUp: house.setUp)) }

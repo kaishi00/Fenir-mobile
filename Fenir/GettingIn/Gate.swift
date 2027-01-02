@@ -40,6 +40,7 @@ import Observation
     private let device: String
     private let way: @Sendable (URL) -> any Way
     private let numbers: @Sendable (String) async -> [String]
+    private let patience: Duration
     /// The last one says whether this page is still there.
     private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
     private let remember: (String?) -> Void
@@ -54,17 +55,22 @@ import Observation
         return "\"\(name.map { "\"\\$`".contains($0) ? "\\\($0)" : String($0) }.joined())\""
     }
 
-    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of,
+    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20),
          remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void) {
         self.told = told
         self.device = device
         self.way = way
         self.numbers = numbers
+        self.patience = patience
         self.remember = remember
         self.lookAround = lookAround
         self.done = done
-        place = before ?? ""
+        if let server = before.flatMap({ URL(string: $0) }), server.link != nil { (known, place) = (server, Self.shown(server)) } else { place = before ?? "" }
     }
+
+    /// Who was at the address that stands there. An address alone doesn't say that, and someone else could answer at it.
+    private var known: URL?
+    private static func shown(_ server: URL) -> String { (server.forBrowsers ?? server).absoluteString }
 
     func end() { over = true }
 
@@ -108,9 +114,10 @@ import Observation
             problem = place.trimmingCharacters(in: .whitespaces).isEmpty ? String(localized: "Type its address first.") : String(localized: "That doesn’t look like an address.")
             return
         }
+        let known = known.flatMap { Self.shown($0) == place.trimmingCharacters(in: .whitespacesAndNewlines) ? $0 : nil }
         work(.looking) { [self] in
             let found: Address.Found?
-            do { found = try await Address.find(address.places, way: way, numbers: numbers) } catch {
+            do { found = try await Address.find((known.map { [$0] } ?? []) + address.places.filter { $0 != known }, way: way, numbers: numbers, key: address.key, patience: patience) } catch {
                 problem = String(localized: "Your Fenir is there, but the app can’t connect to it encrypted. Try again in a moment. If that doesn’t help, a firewall on its computer may hold it back.")
                 return
             }
@@ -120,18 +127,27 @@ import Observation
                     : String(localized: "No Fenir answers there. Is its computer on, and is this phone in the same network? It may only answer at another address, such as its name in Tailscale.")
                 return
             }
+            if let was = known?.link, let now = found.place.link, now.key != was.key {
+                self.known = nil
+                problem = String(localized: "Another Fenir answers there than before. If you installed yours anew, look again. If you didn’t, don’t type your password.")
+                return
+            }
             // A password is only ever for the Fenir that it was typed for.
             if server != found.place { (password, newPassword, code) = ("", "", "") }
             server = found.place
-            let shown = found.place.forBrowsers?.absoluteString ?? ""
-            remember(shown)
+            let shown = Self.shown(found.place)
+            self.known = found.place.link == nil ? nil : found.place
+            remember(found.place.absoluteString)
             if let code = address.code {
                 self.code = code
                 codeCame = true
                 // The link has done its work, and holds a code that nobody has to see again.
                 place = shown
                 if !address.isStart { try await look() } else if found.isSetUp { (self.code, step) = ("", .signIn) } else { step = .yourself }
-            } else { step = found.isSetUp ? .signIn : .new }
+            } else {
+                if found.place.link != nil { place = shown }
+                step = found.isSetUp ? .signIn : .new
+            }
         }
     }
 

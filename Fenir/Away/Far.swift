@@ -14,6 +14,8 @@ actor Far: Streams {
     private var own: Endpoint?
     private var now: Connection?
     private var opening: Task<Connection, Error>?
+    /// How often a connection was given up.
+    private var turn = 0
     private var over = false
 
     init(link: AppLink, secret: Data) {
@@ -35,11 +37,12 @@ actor Far: Streams {
     private func connection() async throws -> Connection {
         if let now, now.closeReason() == nil { return now }
         if let opening { return try await opening.value }
-        let task = Task { try await open() }
+        let task = Task { try await open() }, mine = turn
         opening = task
-        defer { opening = nil }
+        defer { if mine == turn { opening = nil } }
         let new = try await task.value
-        guard !over else { try? new.close(errorCode: 0, reason: Data()); throw Unreachable() }
+        // It was given up meanwhile, and there may be another one.
+        guard !over, mine == turn else { try? new.close(errorCode: 0, reason: Data()); throw Unreachable() }
         now = new
         return new
     }
@@ -57,21 +60,30 @@ actor Far: Streams {
         let connect: @Sendable ([String]) async throws -> Connection = { try await own.connect(addr: EndpointAddr(id: EndpointId.fromString(s: key), relayUrl: relay, addresses: $0), alpn: Data("fenir/1".utf8)) }
         // Its computer can have another address by now, which the name that someone typed still leads to.
         let first = First<(Connection, [String])>(of: 2)
-        let tries = [Task { await first.end(.of { (try await connect(last), last) }) }, Task { [link] in
-            await first.end(.of {
+        // One that comes second is closed again.
+        let end: @Sendable (Result<(Connection, [String]), any Error>) -> Void = { if !first.end($0), case .success(let late) = $0 { try? late.0.close(errorCode: 0, reason: Data()) } }
+        let tries = [Task { end(await .of { (try await connect(last), last) }) }, Task { [link] in
+            end(await .of {
                 try await Task.sleep(for: .seconds(1))
                 guard let found = await link.again(), found != last else { throw Unreachable() }
                 return (try await connect(found), found)
             })
         }]
-        defer { tries[1].cancel() }
+        defer { for one in tries { one.cancel() } }
         let found = try await first.value()
         at = found.1
         return found.0
     }
 
     func ask(_ request: Data) async throws -> @Sendable () async throws -> Data {
-        let stream = try await connection().openBi(), from = stream.recv()
+        let now = try await connection()
+        try Task.checkCancellation()
+        let stream = try await now.openBi(), from = stream.recv()
+        // Nobody waits for it any more, so it isn't asked.
+        if Task.isCancelled {
+            try? await stream.send().reset(errorCode: 0)
+            throw CancellationError()
+        }
         // An answer can come before all of the request was read. The rest of that isn't wanted then, and the answer still is.
         Task {
             try? await stream.send().writeAll(buf: request)
@@ -114,6 +126,9 @@ actor Far: Streams {
 
     /// It may be dead without anyone having said so.
     func drop() {
+        turn += 1
+        opening?.cancel()
+        opening = nil
         try? now?.close(errorCode: 0, reason: Data())
         now = nil
     }

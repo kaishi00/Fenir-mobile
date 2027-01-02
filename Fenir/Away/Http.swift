@@ -5,7 +5,6 @@ enum Http {
     struct Broken: Error {}
     struct Answer: Equatable, Sendable {
         var status: Int
-        var headers: [String: String] = [:]
         var body: Data
     }
 
@@ -22,7 +21,7 @@ enum Http {
         guard let parts = try? reader.take(all), reader.canEnd else { return nil }
         for part in parts {
             switch part {
-            case .began(let status, let headers): answer = Answer(status: status, headers: headers, body: Data())
+            case .began(let status, _): answer = Answer(status: status, body: Data())
             case .bytes(let data): answer?.body += data
             }
         }
@@ -32,7 +31,7 @@ enum Http {
     /// Reads an answer while it comes, in whatever parts.
     struct Reader {
         enum Part: Equatable { case began(status: Int, headers: [String: String]), bytes(Data) }
-        private enum Next { case head, size, piece(Int), lineAfter, length(Int), rest, over }
+        private enum Next { case head, size, piece(Int), lineAfter, length(Int), rest, after, over }
         private var next = Next.head
         private var left = Data()
 
@@ -64,7 +63,7 @@ enum Http {
                     guard let line = left.range(of: Data("\r\n".utf8)) else { return parts }
                     guard let size = Int(String(decoding: left[..<line.lowerBound], as: UTF8.self).split(separator: ";").first ?? "", radix: 16), size >= 0 else { throw Broken() }
                     left = Data(left[line.upperBound...])
-                    next = size == 0 ? .over : .piece(size)
+                    next = size == 0 ? .after : .piece(size)
                 case .piece(let size), .length(let size):
                     let some = left.prefix(size), isPiece = if case .piece = next { true } else { false }
                     parts.append(.bytes(Data(some)))
@@ -75,6 +74,10 @@ enum Http {
                     guard left.prefix(2) == Data("\r\n".utf8) else { throw Broken() }
                     left = Data(left.dropFirst(2))
                     next = .size
+                case .after: // more headers, which nobody needs, and an empty line
+                    guard let line = left.range(of: Data("\r\n".utf8)) else { return parts }
+                    if line.lowerBound == left.startIndex { next = .over }
+                    left = Data(left[line.upperBound...])
                 case .rest:
                     parts.append(.bytes(left))
                     left = Data()

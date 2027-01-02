@@ -69,6 +69,11 @@ struct FarWayTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test func whatNeverLeftIsKnown() async throws {
+        final class None: Streams { func ask(_: Data) async throws -> @Sendable () async throws -> Data { throw CocoaError(.fileNoSuchFile) }; func moved() async {}; func drop() async {} }
+        await #expect(throws: FarWay.NotSent.self) { _ = try await FarWay(None()).ask("POST", "/v1/approvals/a", headers: [:], body: nil, within: 5) }
+    }
+
     /// A phone that slept doesn't know that its connection is dead, and what reads from it may never say so.
     @Test func aSilentConnectionIsGivenUp() async throws {
         let streams = FakeStreams("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n", hangs: true), way = FarWay(streams, silence: .milliseconds(60))
@@ -145,9 +150,37 @@ struct HomeAddressTests {
         #expect(throws: Address.Trouble.unencrypted) { try Address("fenir://open#u=http%3A%2F%2Ffenir.example.com&c=abc") }
     }
 
+    @Test func itsKeyCountsAlsoWithAName() async throws {
+        for typed in ["http://fenir.local:8420/start#K7Q2.\(key).45871", "fenir.local/start#K7Q2.\(key).45871"] {
+            let link = try Address(typed)
+            #expect(link.key == key && link.places.map(\.absoluteString) == ["http://fenir.local:8420"])
+            let other = Plain(["setUp": false, "key": String(repeating: "cd", count: 32), "port": 45871]), home = TwoPeople()
+            await #expect(throws: Address.NotOpen.self) { _ = try await Address.find(link.places, way: { $0.link == nil ? other as any Way : home }, numbers: numbers, key: link.key, patience: .milliseconds(40)) }
+        }
+        #expect(try Address("192.168.1.20:8420/start#K7Q2.\(key).45871").places.first?.link?.address == "http://192.168.1.20:8420")
+        #expect(throws: Address.Trouble.unreadable) { try Address("http://fenir.local:8420/start#K7Q2.short.45871") }
+    }
+
+    /// Someone else answers at the address that this phone had: nobody is asked for a password.
+    @MainActor @Test func anotherFenirAtTheSameAddressIsSaid() async throws {
+        let was = try #require(AppLink(key: String(repeating: "cd", count: 32), at: ["192.168.1.9:1"], address: "http://fenir.local:8420").place)
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), home = TwoPeople(), gone = TwoPeople(), isNew = key
+        gone.offline = true
+        var saved: String?
+        let gate = Gate(before: was.absoluteString, device: "iPhone", way: { $0.link == nil ? plain as any Way : $0.link?.key == isNew ? home : gone }, numbers: numbers, patience: .milliseconds(40), remember: { saved = $0 }) { _, _, _, _ in }
+        #expect(gate.place == "http://fenir.local:8420")
+        gate.find()
+        await until("it is said") { gate.problem != nil }
+        #expect(gate.step == .place && saved == nil)
+        gate.find()
+        await until("they want the new one") { gate.step == .signIn }
+        #expect(saved.flatMap { URL(string: $0) }?.link?.key == key)
+    }
+
     /// The path of a request goes on the server's URL, and its key stays.
     @Test func aRequestToItKeepsWhereItGoes() throws {
         let place = try #require(AppLink(key: key, at: ["[fd00::1]:9"], address: "http://fenir.local:8420").place), asked = place.appending(path: "v1/approvals/a")
+        #expect(place.link?.inviting("abc")?.link?.code == "abc")
         #expect(asked.link?.place == place && asked.path() == "/v1/approvals/a")
     }
 

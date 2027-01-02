@@ -16,9 +16,17 @@ struct AppLink: Equatable, Codable, Sendable {
 
     /// Where the server is, as the app keeps it: the same, without the code. Everything else in the app knows a server by
     /// its URL, and this one goes over `FarWay`. Nothing without the server's key.
-    var place: URL? {
+    var place: URL? { link(nil) }
+    /// For someone who is invited with the app.
+    func inviting(_ code: String) -> URL? { link(code) }
+
+    private func link(_ code: String?) -> URL? {
         guard let key else { return nil }
-        let pairs = [("k", key)] + (relay.map { [("r", $0)] } ?? []) + at.map { ("a", $0) } + (address.map { [("u", $0)] } ?? [])
+        var pairs = [("k", key)]
+        if let relay { pairs.append(("r", relay)) }
+        for one in at { pairs.append(("a", one)) }
+        if let address { pairs.append(("u", address)) }
+        if let code { pairs.append(("c", code)) }
         return URL(string: "fenir://open#" + pairs.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }.joined(separator: "&"))
     }
 
