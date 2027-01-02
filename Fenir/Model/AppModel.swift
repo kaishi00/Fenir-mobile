@@ -388,6 +388,7 @@ struct BotFacts: Equatable, Sendable {
                 case .loud(let loud): self.levels = self.levels.suffix(Self.levelCount - 1) + [loud]
                 case .something: if self.dictation?.hasSomething == false { self.dictation?.hearSomething() }
                 case .cut: return self.lost()
+                case .failed(let code): return self.lost(code)
                 }
             }
             if !Task.isCancelled { self?.dictation?.fallSilent(now: .now) }
@@ -406,8 +407,9 @@ struct BotFacts: Equatable, Sendable {
     }
 
     /// The microphone is gone, and nobody did that.
-    private func lost() {
-        interrupted { [weak self] in self?.stage?.tell(String(localized: "The microphone can’t be used right now. Another app may have it."), settings: false) }
+    private func lost(_ code: Int? = nil) {
+        let why = if let code { String(localized: "The microphone didn’t start (error \(String(code))).") } else { String(localized: "The microphone can’t be used right now. Another app may have it.") }
+        interrupted { [weak self] in self?.stage?.tell(why, settings: false) }
     }
 
     /// What was said before the app broke off waits for the person, as if it had just been interrupted.
