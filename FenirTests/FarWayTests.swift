@@ -456,6 +456,8 @@ struct EitherWayTests {
         let start = ContinuousClock.now
         #expect(try await heard(way) == "address", "nobody waits for it again")
         #expect(ContinuousClock.now - start < .seconds(30) && far.dials >= 1)
+        for _ in 1...20 { _ = try await heard(way) }
+        #expect(far.dials <= 2, "the first one, and one that goes on behind all others")
         var got = Data()
         for try await piece in way.listen("/", headers: [:]) { if case .bytes(let some) = piece { got += some } }
         #expect(got == Data("address".utf8))

@@ -36,14 +36,25 @@ final class FarWay: Way {
 
     init(_ streams: any Streams, silence: Duration = .seconds(45), gone: Duration = .seconds(10)) { (self.streams, self.silence, self.gone) = (streams, silence, gone) }
 
+    /// Nobody waits for it, so it isn't asked for again until it is done.
+    private nonisolated(unsafe) var isMaking = false
+
     func moved() async { await streams.moved() }
 
     /// Whether there is a connection by then. One that takes longer is still being made.
     func isOpen(within time: Duration) async -> Bool {
         if await streams.mark() != nil { return true }
+        if time == .zero {
+            // One that is being made is enough, however many ask meanwhile.
+            guard lock.withLock({ defer { isMaking = true }; return !isMaking }) else { return false }
+            Task { [self] in
+                try? await streams.connect()
+                lock.withLock { isMaking = false }
+            }
+            return false
+        }
         let first = First<Bool>()
         Task { [streams] in first.end(.success((try? await streams.connect()) != nil)) }
-        if time == .zero { return false }
         let end = Task { try await Task.sleep(for: time); first.end(.success(false)) }
         defer { end.cancel() }
         return await withTaskCancellationHandler { (try? await first.value()) ?? false } onCancel: { first.end(.success(false)) }
