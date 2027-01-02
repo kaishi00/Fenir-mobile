@@ -26,10 +26,10 @@ import Observation
     private(set) var told: String?
     /// What came out since this page is here, on whatever step the person is by now.
     private(set) var late: String?
-    /// What says at home that it is a Fenir.
-    var nearby: [Nearby] { announced.filter { !silent.contains($0) } }
+    /// What says at home that it is a Fenir, and answers.
+    var nearby: [Nearby] { announced.filter { answering.contains($0) } }
     private var announced: [Nearby] = []
-    private var silent: Set<Nearby> = []
+    private var answering: Set<Nearby> = []
     @ObservationIgnored private var checks: [Nearby: Task<Void, Never>] = [:]
     /// The one from last time first, then those that wait to be set up.
     var around: [Nearby] { nearby.filter(knows) + nearby.filter { !knows($0) && $0.isFresh } + nearby.filter { !knows($0) && !$0.isFresh } }
@@ -136,7 +136,8 @@ import Observation
     func lookNearby() async {
         while !Task.isCancelled {
             for await all in network.look() {
-                // One that crashed stays announced for two minutes. Each shows at once, and goes if it doesn't answer.
+                // One that crashed stays announced for two minutes. So each shows once it answers, which takes a moment,
+                // and nothing below it moves for one that isn't there.
                 announced = all
                 for (one, check) in checks where !all.contains(one) {
                     check.cancel()
@@ -156,13 +157,13 @@ import Observation
     /// What is announced doesn't change when its computer goes off, so each is asked again for as long as it is listed.
     /// One that was only slow, or started again, comes back.
     private func check(_ one: Nearby) -> Task<Void, Never> {
-        silent.remove(one)
+        answering.remove(one)
         return Task {
             while !Task.isCancelled {
                 let isGone = await network.at(one).isEmpty
                 // By then it may be listed anew, and somebody else asks.
                 guard !Task.isCancelled else { return }
-                if isGone { silent.insert(one) } else { silent.remove(one) }
+                if isGone { answering.remove(one) } else { answering.insert(one) }
                 try? await Task.sleep(for: every)
             }
         }
