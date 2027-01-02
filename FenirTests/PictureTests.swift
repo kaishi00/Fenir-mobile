@@ -32,17 +32,18 @@ import UniformTypeIdentifiers
     }
 
     /// As the web app makes them: a WebP, or a PNG where a browser writes no WebP.
-    @Test(arguments: [true, false]) func aBotShowsThePictureThatItWasGiven(webP: Bool) async throws {
+    @Test(.shows("bot.picture"), arguments: [true, false]) func aBotShowsThePictureThatItWasGiven(webP: Bool) async throws {
         let webp = "UklGRuwAAABXRUJQVlA4IOAAAADQEwCdASoAAQABP3G42WW0ryunICgCkC4JaQDYRvTS+QBPYB77ZOQ96URDIiIiIZFFIRERERDIiJ6IiIiIZERETSV9EREQyIiJxLXCIiIiGRFAl6iGREREQyk1QREQyIiIiWyroiIhkRERNJX0RERDIiInEtcItsIiIiJbKuiIiGRERE0lfREREMusQpVUEREMiLKiKIUDEUDEQu8QpVUEREMiLKiIgAD+0Mr/kd5++mOP/SePdCIABzQiEGuFo5WjHDahYnLZo2T9pqeQIDcDqB1VfoK+EAEL9oaloQAAAA=="
         let fenir = PretendFenir(), id = UUID().uuidString, png = try Data(contentsOf: photo(wide: 256, high: 256, type: .png))
         let given = webP ? Data(base64Encoded: webp) : png
-        fenir.look = ["face": ["shape": "wolf"], "picture": ["id": id, "moves": false, "color": "#3366cc"] as [String: Any]]
-        fenir.pictures = ["/v1/bots/b/picture/\(id)": try #require(given)]
+        fenir.look = ["face": ["shape": "wolf"], "picture": ["id": id, "moves": true, "color": "#3366cc"] as [String: Any]]
+        fenir.pictures = ["/v1/bots/b/picture/\(id)": try #require(given), "/v1/bots/b/picture/\(id)?moving=true": Data("moves".utf8)]
         let live = Live(me: Wire.Me(person: "ana", name: "Ana", role: "owner", session: "s"), asker: Asker(way: fenir, secret: "s"), saves: Saves(person: "ana", in: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
         let feed = Feed(live: live, address: try #require(URL(string: "http://fenir.local")))
         live.begin()
         defer { live.end(forget: true) }
         await until("its own picture is there, not the drawing") { if case .picture = feed.household.conversations.first?.bot.face { true } else { false } }
+        await until("and how it moves") { feed.household.conversations.first?.bot.moving?.data == Data("moves".utf8) }
     }
 
     @Test func whatIsNoPictureHasNoCopy() throws {
