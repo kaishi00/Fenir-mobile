@@ -29,7 +29,7 @@ struct TaskLines: View {
             // While they are folded, what they made is still there to open.
             if folds, !isOpen {
                 let made = shown.reduce(into: lines.flatMap(\.files)) { all, line in all.removeAll { line.files.contains($0) } }
-                if !made.isEmpty { FileCards(files: made, isMine: false, acts: acts).padding(.vertical, 8) }
+                if !made.isEmpty { FileCards(files: made, isMine: false, isInCard: true, acts: acts).padding(.vertical, 8) }
             }
         }
         // A name that needs two lines has them, or what stands beside it would be cut off.
@@ -43,7 +43,7 @@ struct TaskLines: View {
     @ViewBuilder private func one(_ line: TaskLine) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             let label = VStack(alignment: .leading, spacing: 3) {
-                row(Text(verbatim: line.title), line.status.map { Text(verbatim: $0.words).foregroundStyle(color($0)) }) {
+                row(Text(verbatim: line.title), line.status.map { Text(verbatim: $0.words).font(.fenir($0.needsPerson ? .strong : .medium, 14)).foregroundStyle(color($0)) }) {
                     if line.task != nil { Image(systemName: "chevron.forward") }
                 }
                 if !line.text.isEmpty {
@@ -60,7 +60,7 @@ struct TaskLines: View {
                     .accessibilityHint("Opens the task")
             } else { label.accessibilityElement(children: .combine) }
             if !line.report.isEmpty { Text(verbatim: line.report).font(.fenir(.text, 17)).foregroundStyle(Color.ink).lineSpacing(3).padding(.bottom, 12) }
-            if !line.files.isEmpty { FileCards(files: line.files, isMine: false, acts: acts).padding(.bottom, 10) }
+            if !line.files.isEmpty { FileCards(files: line.files, isMine: false, isInCard: true, acts: acts).padding(.bottom, 10) }
         }
     }
 

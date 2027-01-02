@@ -64,6 +64,8 @@ struct FileCards: View {
     let isMine: Bool
     /// What stands under them in small, if nothing else of the message says it.
     var below: String?
+    /// They stand in another card, so theirs has to differ from it, and there is less room.
+    var isInCard = false
     var acts = FileActs()
 
     var body: some View {
@@ -78,13 +80,13 @@ struct FileCards: View {
                     ForEach(Array(stride(from: 0, to: pictures.count, by: 3)), id: \.self) { from in
                         HStack(spacing: 4) {
                             ForEach(pictures[from..<min(from + 3, pictures.count)]) { one in
-                                FileButton(file: one, acts: acts) { KeptPicture(id: one.id, get: acts.picture).frame(width: 104, height: 104).clipShape(.rect(cornerRadius: 12)) }
+                                FileButton(file: one, acts: acts) { KeptPicture(id: one.id, get: acts.picture).frame(width: isInCard ? 92 : 104, height: isInCard ? 92 : 104).clipShape(.rect(cornerRadius: 12)) }
                             }
                         }
                     }
                 }
             }
-            ForEach(others) { FileLine(file: $0, acts: acts) }
+            ForEach(others) { FileLine(file: $0, isInCard: isInCard, acts: acts) }
             if let below { Text(verbatim: below).font(.fenir(.medium, 13.5)).foregroundStyle(Color.quiet) }
         }
         .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
@@ -123,6 +125,7 @@ private struct FileButton<Look: View>: View {
 
 private struct FileLine: View {
     let file: Attached
+    let isInCard: Bool
     let acts: FileActs
 
     var body: some View {
@@ -140,8 +143,8 @@ private struct FileLine: View {
         .multilineTextAlignment(.leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(Color.raised, in: .rect(cornerRadius: 16))
-        .frame(maxWidth: 300, alignment: .leading)
+        .background(isInCard ? Color.raisedMore : .raised, in: .rect(cornerRadius: 16))
+        .frame(maxWidth: isInCard ? 280 : 300, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
 
