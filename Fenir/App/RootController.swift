@@ -232,6 +232,8 @@ final class RootController: UIViewController {
     /// The same for a finger.
     private func moved(_ pan: UIPanGestureRecognizer) -> CGFloat { pan.translation(in: view).x * view.way }
     private func speed(_ pan: UIPanGestureRecognizer) -> CGFloat { pan.velocity(in: view).x * view.way }
+    /// The page starts where it is, not with a jump. What a busy phone hands over all at once still counts as moved.
+    private func starts(_ pan: UIPanGestureRecognizer) { pan.setTranslation(CGPoint(x: Swipe.sinceSeen(moved(pan)) * view.way, y: 0), in: view) }
 
     /// Moves pages to their places, from wherever they are, at the speed the finger left them.
     private func move(_ places: [(UIView, CGFloat)], over time: TimeInterval, speed: CGFloat = 0, then: @escaping () -> Void) {
@@ -338,7 +340,6 @@ final class RootController: UIViewController {
     // MARK: Swipes
 
     @objc private func pulledBack(_ pan: UIPanGestureRecognizer) {
-        let moved = self.moved(pan)
         switch pan.state {
         case .began:
             // Caught on its way in, the page stays under the finger where it is.
@@ -365,22 +366,28 @@ final class RootController: UIViewController {
                 under.isHidden = false
                 pull = .back(top: top, under: under, from: shifted(top))
             }
-            pan.setTranslation(.zero, in: view)
+            starts(pan)
+            followBack(moved(pan))
         case .changed:
-            guard case .back(let top, let under, let from) = pull else { return }
-            let x = max(0, from + moved)
-            shift(top, x)
-            shift(under, Swipe.under(share: x / width, width: width))
-            if (x > Self.clock) != clockIsFree {
-                clockIsFree.toggle()
-                setNeedsStatusBarAppearanceUpdate()
-            }
+            followBack(moved(pan))
         case .ended:
+            followBack(moved(pan))
             endBack(finishes: Swipe.finishes(distance: page(pull), speed: speed(pan), width: width), speed: speed(pan))
         case .cancelled, .failed:
             // Taken away by a call or the system: it goes back to where it was.
             endBack(finishes: false, speed: 0)
         default: break
+        }
+    }
+
+    private func followBack(_ moved: CGFloat) {
+        guard case .back(let top, let under, let from) = pull else { return }
+        let x = max(0, from + moved)
+        shift(top, x)
+        shift(under, Swipe.under(share: x / width, width: width))
+        if (x > Self.clock) != clockIsFree {
+            clockIsFree.toggle()
+            setNeedsStatusBarAppearanceUpdate()
         }
     }
 
@@ -403,33 +410,19 @@ final class RootController: UIViewController {
     }
 
     @objc private func pulledAside(_ pan: UIPanGestureRecognizer) {
-        guard let current = model.current, let top = page(current) else { return }
-        let moved = self.moved(pan)
-        let next = model.neighbor(moved < 0 ? 1 : -1)
         switch pan.state {
         case .began:
             settle()
-            pan.setTranslation(.zero, in: view)
+            starts(pan)
             pull = .side(0)
+            followAside(moved(pan))
         case .changed:
-            guard case .side = pull else { return }
-            let x = next == nil ? Swipe.resisted(moved) : moved
-            pull = .side(x)
-            shift(top, x)
-            for (id, chat) in chats where id != current && id != next { chat.view.isHidden = true }
-            if let next, let conversation = model.conversation(next) {
-                let page = self.chat(conversation)
-                if page.view.isHidden {
-                    page.view.isHidden = false
-                    // What came in while nobody looked is there before the page is.
-                    page.willShow(enters: false)
-                }
-                page.setCovered(covered)
-                shift(page.view, x + (moved < 0 ? width : -width))
-            }
+            followAside(moved(pan))
         case .ended, .cancelled, .failed:
-            guard case .side(let x) = pull else { return }
+            if pan.state == .ended { followAside(moved(pan)) }
+            guard case .side(let x) = pull, let top = page(model.current) else { return }
             pull = nil
+            let next = model.neighbor(x < 0 ? 1 : -1)
             let speed = self.speed(pan), side: CGFloat = x < 0 ? -1 : 1
             if pan.state == .ended, let next, Swipe.finishes(distance: abs(x), speed: speed * side, width: width) {
                 go(to: next, speed: speed, pulled: true)
@@ -439,6 +432,25 @@ final class RootController: UIViewController {
                 move(places, over: 0.25, speed: pan.state == .ended ? speed : 0) { [weak self] in self?.hideTheRest() }
             }
         default: break
+        }
+    }
+
+    private func followAside(_ moved: CGFloat) {
+        guard case .side = pull, let current = model.current, let top = page(current) else { return }
+        let next = model.neighbor(moved < 0 ? 1 : -1)
+        let x = next == nil ? Swipe.resisted(moved) : moved
+        pull = .side(x)
+        shift(top, x)
+        for (id, chat) in chats where id != current && id != next { chat.view.isHidden = true }
+        if let next, let conversation = model.conversation(next) {
+            let page = self.chat(conversation)
+            if page.view.isHidden {
+                page.view.isHidden = false
+                // What came in while nobody looked is there before the page is.
+                page.willShow(enters: false)
+            }
+            page.setCovered(covered)
+            shift(page.view, x + (moved < 0 ? width : -width))
         }
     }
 
