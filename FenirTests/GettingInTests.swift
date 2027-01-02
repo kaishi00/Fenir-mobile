@@ -420,7 +420,8 @@ final class TwoPeople: Way, @unchecked Sendable {
     @Test(.shows("household.isolation")) func aRecordingNeverReachesSomeoneElse() async throws {
         let session = try await anaIsOutWhileRecording()
         await signIn("Ben", to: session)
-        #expect(session.feed!.live.leftSpoken().isEmpty && session.feed!.live.recordings.size(of: "hers") == 0 && !saved.contains("Ana’s voice"))
+        #expect(session.feed!.live.leftSpoken().isEmpty && session.feed!.live.recordings.size(of: "hers") == 0)
+        await until("her voice is off the phone") { !saved.contains("Ana’s voice") } // moved out of reach at once, and removed beside that
         // Nor does it come back with her.
         session.signOut(server: URL(string: "http://fenir.local")!)
         await signIn("Ana", to: session)
