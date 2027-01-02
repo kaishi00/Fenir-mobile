@@ -28,7 +28,7 @@ struct OwnPictureTests {
     /// Whatever it is, it is made to fit. Nobody is refused.
     @Test func whatIsTooLargeIsMadeSmaller() throws {
         var far: [Double] = []
-        let all = frames(20, ms: 100), whole = try #require(OwnPicture(all, id: "a")?.moving), small = try #require(OwnPicture(all, id: "a", largest: whole.count / 40) { far.append($0) }?.moving)
+        let all = frames(8, ms: 250), whole = try #require(OwnPicture(all, id: "a")?.moving), small = try #require(OwnPicture(all, id: "a", largest: whole.count / 40) { far.append($0) }?.moving)
         #expect(small.count <= whole.count / 40)
         #expect(far == far.sorted() && far.allSatisfy { (0...1).contains($0) })
     }

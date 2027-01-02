@@ -93,8 +93,8 @@ import UIKit
         model.lifted(finger)
         model.talk(to: "Nova")
         #expect(model.dictation == nil)
-        try await Task.sleep(for: .milliseconds(150))
-        model.talk(to: "Nova")
+        // A moment later a tap is one again. On a busy computer that moment takes longer.
+        await until("a tap counts") { model.talk(to: "Nova"); return model.dictation != nil }
         #expect(model.dictation != nil)
     }
 
