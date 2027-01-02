@@ -411,7 +411,7 @@ struct EitherWayTests {
         }
         func connect() async throws {
             lock.withLock { _dials += 1 }
-            if !isOpen { try await Task.sleep(for: .seconds(60)) }
+            while !isOpen { try await Task.sleep(for: .milliseconds(2)) }
         }
         func moved() async {}
         func drop() async {}
@@ -491,8 +491,11 @@ struct EitherWayTests {
         await until("it is being made") { far.dials == 1 }
         left.cancel()
         await #expect(throws: CancellationError.self) { _ = try await left.value }
-        way.patience = .milliseconds(10)
-        #expect(try await heard(way) == "address" && far.dials == 2)
+        // The next one waits for it as if nobody had been there.
+        let next = Task { try await heard(way) }
+        await until("it is being made again") { far.dials == 2 }
+        far.isOpen = true
+        #expect(try await next.value == "far")
     }
 
     /// What may have arrived is never sent again the other way.
