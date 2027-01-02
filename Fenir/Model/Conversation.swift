@@ -68,7 +68,7 @@ struct Mine: Equatable, Sendable {
         /// It may have arrived. It goes out again until the server says so, and is never there twice.
         case unsure
         /// The server has it, and it isn't in the chat yet.
-        case queued(Turn)
+        case queued(InQueue)
         case refused(String)
     }
     var text: String
@@ -286,7 +286,7 @@ enum Activity: Equatable, Sendable {
     /// Sends what was said as it is.
     func say(_ spoken: Spoken, way: Sending)
     /// With one that waits for the bot. Gives its words if the person wants them back.
-    func turn(_ message: String, _ act: Turn.Act) async -> String?
+    func turn(_ message: String, _ act: InQueue.Act) async -> String?
     /// Has it written out for the message box.
     func writeOut(_ spoken: Spoken)
     /// The bot gets a message whose words don't come without them.
@@ -323,7 +323,7 @@ enum Activity: Equatable, Sendable {
 
 /// The example runs nothing.
 extension Talking {
-    func turn(_ message: String, _ act: Turn.Act) async -> String? { nil }
+    func turn(_ message: String, _ act: InQueue.Act) async -> String? { nil }
     func stop(command: String, of message: String) {}
     func output(of command: String) async throws -> URL { throw NoAnswer() }
     func hasRun() async throws -> Bool { false }
@@ -385,7 +385,7 @@ extension Talking {
 
     func send(_ text: String, spokenSeconds: Int? = nil, way: Sending = .steer) { talk?.send(text, spokenSeconds: spokenSeconds, way: way) }
     func say(_ spoken: Spoken, way: Sending = .steer) { talk?.say(spoken, way: way) }
-    func turn(_ message: String, _ act: Turn.Act) async -> String? { await talk?.turn(message, act) }
+    func turn(_ message: String, _ act: InQueue.Act) async -> String? { await talk?.turn(message, act) }
     func writeOut(_ spoken: Spoken) { talk?.writeOut(spoken) }
     func goOnWithoutWords(_ message: String) { talk?.goOnWithoutWords(message) }
     func stop() { talk?.stop() }

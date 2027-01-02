@@ -32,7 +32,7 @@ enum Sending: String, CaseIterable, Sendable {
 }
 
 /// A message that Fenir has, and that isn't in its chat yet.
-struct Turn: Equatable, Sendable {
+struct InQueue: Equatable, Sendable {
     /// What the person can have done with it.
     enum Act: Equatable, Sendable { case go(Sending), send, edit, remove }
 

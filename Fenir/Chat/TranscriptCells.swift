@@ -484,7 +484,7 @@ enum RowAction {
     case unfold
     case decide(Decision), askAgain, tryAgain, edit
     /// With one that waits for the bot.
-    case turn(Turn.Act)
+    case turn(InQueue.Act)
     /// A task.
     case open(String)
     /// With a reminder or a scheduled task.

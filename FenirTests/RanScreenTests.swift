@@ -57,9 +57,9 @@ import UIKit
 
     /// Messages that wait for the bot, each with why and what can be done with it.
     @Test(.shows("chat.queue"), arguments: [UIUserInterfaceStyle.dark, .light]) func whatWaitsSaysWhy(look: UIUserInterfaceStyle) async throws {
-        func waits(_ id: String, _ text: String, _ turn: Turn) -> Message { Message(id: id, at: .now, kind: .mine(Mine(text, state: .queued(turn)))) }
-        let (_, _, window, list) = try chat([said("1", "Run the tests."), answer("2", "They are running.", [runs], .writing), waits("3", "Then build it.", Turn(ways: [.steer, .interrupt])),
-                                             waits("4", "And tell me how long that took.", Turn(isHeld: true)), waits("5", "Not that one.", Turn(doing: .remove)), waits("6", "Look at this.", Turn(steers: true, problem: "Fenir can’t be reached. Try again when it’s back."))], look)
+        func waits(_ id: String, _ text: String, _ turn: InQueue) -> Message { Message(id: id, at: .now, kind: .mine(Mine(text, state: .queued(turn)))) }
+        let (_, _, window, list) = try chat([said("1", "Run the tests."), answer("2", "They are running.", [runs], .writing), waits("3", "Then build it.", InQueue(ways: [.steer, .interrupt])),
+                                             waits("4", "And tell me how long that took.", InQueue(isHeld: true)), waits("5", "Not that one.", InQueue(doing: .remove)), waits("6", "Look at this.", InQueue(steers: true, problem: "Fenir can’t be reached. Try again when it’s back."))], look)
         try await picture(window, "messages that wait \(look == .dark ? "dark" : "light")")
         for at in list.indexPathsForVisibleItems {
             let cell = try #require(list.cellForItem(at: at))

@@ -12,7 +12,7 @@ import Foundation
     private var problems: [String: String] = [:]
     /// Commands that the person wants stopped, by whether they were stopping already: what is asked then is something else.
     private var stopping: [String: Bool] = [:]
-    private var turning: [String: Turn.Act] = [:]
+    private var turning: [String: InQueue.Act] = [:]
     private var plans = Plans()
     private let schedules: Schedules?
     private let models: () -> Wire.Models?
@@ -118,7 +118,7 @@ import Foundation
         !works(chat, in: known) ? [] : writing(in: chat, known) == nil ? [.steer, .queue] : Sending.allCases
     }
 
-    func turn(_ message: String, _ act: Turn.Act) async -> String? {
+    func turn(_ message: String, _ act: InQueue.Act) async -> String? {
         guard turning[message] == nil, let it = live.known.state.chats[chat]?.waiting?.first(where: { $0.id == message }) else { return nil }
         turning[message] = act
         problems[message] = nil
@@ -276,7 +276,7 @@ import Foundation
     private static func date(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(time) / 1000) }
 
     /// The chat as its transcript shows it: what the server has, then what waits there, then what isn't there yet.
-    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), stopping: [String: Bool] = [:], turning: [String: Turn.Act] = [:], models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
+    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), stopping: [String: Bool] = [:], turning: [String: InQueue.Act] = [:], models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
         let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
         var all: [Message] = []
         let placed = Placed(there)
@@ -317,7 +317,7 @@ import Foundation
             let isHeld = message.held == true, steers = message.how == "steer" && !isHeld
             // What nothing is left of can only go away. Files can't go back into the message box yet.
             let isEmpty = message.text.isEmpty && message.files?.allSatisfy { $0.state == "gone" || $0.state == "failed" } != false
-            let turn = Turn(steers: steers, isHeld: isHeld && !isEmpty, ways: isEmpty ? [] : ways.filter { $0 != (steers ? .steer : .queue) }, canEdit: !message.text.isEmpty && message.files?.isEmpty != false, doing: turning[message.id], problem: problems[message.id])
+            let turn = InQueue(steers: steers, isHeld: isHeld && !isEmpty, ways: isEmpty ? [] : ways.filter { $0 != (steers ? .steer : .queue) }, canEdit: !message.text.isEmpty && message.files?.isEmpty != false, doing: turning[message.id], problem: problems[message.id])
             all.append(Message(id: message.id, at: date(message.created), kind: .mine(mine(message.text, message.files, .queued(turn)))))
         }
         let waits = Set(waiting.map(\.id))

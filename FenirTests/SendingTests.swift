@@ -66,7 +66,7 @@ private final class Waiting: Way, @unchecked Sendable {
         await until("its answer is there") { !talk.messages.isEmpty }
         return (feed, talk)
     }
-    private func turn(_ id: String, _ talk: Conversation) -> Turn? {
+    private func turn(_ id: String, _ talk: Conversation) -> InQueue? {
         guard case .mine(let mine)? = talk.messages.first(where: { $0.id == id })?.kind, case .queued(let turn) = mine.state else { return nil }
         return turn
     }

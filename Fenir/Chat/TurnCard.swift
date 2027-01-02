@@ -2,9 +2,9 @@ import SwiftUI
 
 /// Under a message that waits for the bot: why, and what can be done with it.
 struct TurnCard: View {
-    let turn: Turn
+    let turn: InQueue
     let bot: Bot
-    let act: (Turn.Act) -> Void
+    let act: (InQueue.Act) -> Void
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {

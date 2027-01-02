@@ -19,7 +19,7 @@ struct TranscriptRow {
         case planning(Planning)
         case reminder(Reminder)
         case refused(String)
-        case turn(Turn)
+        case turn(InQueue)
     }
 
     let id: String
