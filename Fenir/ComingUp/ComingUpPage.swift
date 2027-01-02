@@ -74,6 +74,10 @@ struct ComingUpPage: View {
 
     @ViewBuilder private func list(_ all: Wire.Schedules) -> some View {
         let asks = all.schedules.filter(\.asks), rest = all.schedules.filter { !$0.asks }, paused = rest.filter { $0.next == nil }
+        if let problem = schedules.problem, !model.household.isOffline {
+            Trouble(why: problem)
+            Quiet(title: "Try again", press: schedules.refresh)
+        }
         if let own = all.zone.own, let here = all.zone.here { Moved(schedules: schedules, own: own, here: here) }
         if all.schedules.isEmpty {
             Text("Nothing is coming up. Fenir reminds you at the time you set, or has a bot do something then. Ask a bot, or add one here.").aside().padding(.top, 10)

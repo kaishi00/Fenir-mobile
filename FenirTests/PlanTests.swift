@@ -288,6 +288,25 @@ final class Plans: Way, @unchecked Sendable {
         #expect(one.zone == TimeZone.current.identifier, "what comes once is meant for where the person is")
     }
 
+    /// Who leaves the form before it is known goes on with the same one.
+    @Test(.shows("remind.change")) func leavingBeforeTheAnswerNeverSetsItTwice() async throws {
+        let (feed, schedules) = try await begun()
+        defer { feed.live.end(forget: true) }
+        var first = Schedules.Setting()
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(plan("Call Ben"), with: "c", &first) }
+        let left = try #require(schedules.unsure[false])
+        #expect(left.plan == plan("Call Ben") && left.bot == "c" && left.setting.mayBeThere && schedules.unsure[true] == nil)
+        var again = left.setting
+        try await schedules.set(left.plan, with: left.bot, &again)
+        #expect(plans.ids.count == 5 && schedules.unsure.isEmpty && !again.mayBeThere)
+        plans.off = ["/v1/schedules"]
+        plans.no = 409
+        var refused = Schedules.Setting()
+        await #expect(throws: Refused.self) { try await schedules.set(plan("Call Ana"), with: "c", &refused) }
+        #expect(schedules.unsure.isEmpty, "a no is an answer")
+    }
+
     /// One of the two lists shows also while the other can't be had, and asking twice for older ones has each once.
     @Test func oneListDoesntHoldUpTheOther() async throws {
         plans.off = ["/v1/inbox"]

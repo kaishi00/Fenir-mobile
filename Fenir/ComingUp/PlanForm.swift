@@ -29,13 +29,16 @@ struct PlanForm: View {
 
     init(model: AppModel, schedules: Schedules, isTask: Bool = false, of before: Wire.Schedule? = nil) {
         (self.model, self.schedules, self.before, self.isTask) = (model, schedules, before, before.map { $0.job != nil } ?? isTask)
-        let job = before?.job, at = before.flatMap { PlanTime.clock($0.at) } ?? PlanTime.soon()
-        _words = State(initialValue: before?.words ?? "")
+        // One that was left before it was known whether it is there.
+        let left = before == nil ? schedules.unsure[isTask] : nil, was = before?.planned ?? left?.plan
+        let job = was?.job, at = was.flatMap { PlanTime.clock($0.at) } ?? PlanTime.soon()
+        if let left { _setting = State(initialValue: left.setting) }
+        _words = State(initialValue: was?.words ?? "")
         _at = State(initialValue: at)
         _suggested = State(initialValue: at)
-        _often = State(initialValue: before?.repeat)
-        _missed = State(initialValue: before?.missed ?? "once")
-        _bot = State(initialValue: Self.chat(of: before, in: model))
+        _often = State(initialValue: was?.repeat)
+        _missed = State(initialValue: was?.missed ?? "once")
+        _bot = State(initialValue: left?.bot ?? Self.chat(of: before, in: model))
         _title = State(initialValue: job?.title ?? "")
         _to = State(initialValue: job?.to ?? "inbox")
         _tell = State(initialValue: job?.tell ?? "always")
@@ -89,8 +92,18 @@ struct PlanForm: View {
                 if isTask { task }
             }
             .disabled(trying.isBusy || setting.mayBeThere)
-            Trouble(why: trying.problem)
+            if setting.mayBeThere, !trying.isBusy {
+                Trouble(why: Self.unsure)
+                if trying.problem != Self.unsure { Trouble(why: trying.problem) }
+            } else { Trouble(why: trying.problem) }
             Go(title: before == nil ? "Set it" : "Save it", busy: "Saving it", trying: trying, isOff: lacks || !isChanged, press: save)
+            if setting.mayBeThere, !trying.isBusy {
+                Quiet(title: "Leave it, and look under Coming up") {
+                    schedules.forgetUnsure(isTask: isTask)
+                    schedules.refresh()
+                    dismiss()
+                }
+            }
         }
         .interactiveDismissDisabled(isChanged)
         .onAppear { if before == nil { isWriting = true } }
@@ -102,6 +115,8 @@ struct PlanForm: View {
             suggested = at
         }
     }
+
+    private static var unsure: String { String(localized: "No answer came, so it isn’t certain that it was set. Press the button again. It is never set twice, and you can change it afterwards.") }
 
     private var page: LocalizedStringResource {
         if before != nil { return isTask ? "Change a scheduled task" : "Change a reminder" }
@@ -170,7 +185,7 @@ struct PlanForm: View {
     private func save() {
         isWriting = false
         let plan = plan, bot = bot
-        trying.go(unsure: before == nil ? String(localized: "No answer came, so it isn’t certain that it was set. Press the button again. It is never set twice, and you can change it afterwards.") : String(localized: "No answer came, so it isn’t certain that it was saved. Press the button again, or look at it under Coming up.")) {
+        trying.go(unsure: before == nil ? Self.unsure : String(localized: "No answer came, so it isn’t certain that it was saved. Press the button again, or look at it under Coming up.")) {
             var setting = setting
             defer { self.setting = setting } // also when no answer came
             if let before { try await schedules.change(before, to: plan) } else { try await schedules.set(plan, with: bot, &setting) }
