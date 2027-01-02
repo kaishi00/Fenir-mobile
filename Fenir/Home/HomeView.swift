@@ -249,6 +249,7 @@ struct HomeView: View {
             switch message.kind {
             case .answer(let answer) where !answer.text.isEmpty: return Written.plain(answer.text)
             case .answer(let answer): if let end = answer.end { return end.title }
+            case .task(let line): return line.report.isEmpty ? line.text.isEmpty ? [line.title, line.status?.words].compactMap(\.self).joined(separator: " · ") : line.text : line.report
             case .note(let note): return note.text.isEmpty ? note.title : note.text
             default: break
             }

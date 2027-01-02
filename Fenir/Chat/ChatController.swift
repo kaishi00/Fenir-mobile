@@ -209,7 +209,7 @@ final class ChatController: UIViewController {
         var before: Date?
         rows = conversation.messages.flatMap { message in
             defer { before = message.at }
-            return TranscriptRow.rows(for: message, after: before)
+            return TranscriptRow.rows(for: message, after: before, opened: opened)
         }
         layout.set(rows.map(height))
         reload()
@@ -240,7 +240,7 @@ final class ChatController: UIViewController {
         case .mine(let mine):
             height = text.bubble(mine.shown, width: width).height + (mine.below.map { 4 + TranscriptText.size(text.small($0), width: width).height } ?? 0)
         case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + AnswerBody.of(answer.text, in: text, width: width).height
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .planning, .reminder, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .planning, .reminder, .refused:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
             measure.safeAreaRegions = []
             height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -347,6 +347,7 @@ final class ChatController: UIViewController {
         case .worked(let id): work(id)
         case .wrote(let id): write(id)
         case .finished(let id): finish(id)
+        case .tasks(let id): showTasks(of: id)
         case .older:
             // What someone reads stays where it is, also while it still rolls.
             let offset = end - list.contentOffset.y
@@ -384,7 +385,7 @@ final class ChatController: UIViewController {
         roomy = nil
         var before = rows.last?.at, added: [TranscriptRow] = []
         for message in conversation.messages.suffix(messages.count) {
-            added += TranscriptRow.rows(for: message, after: before)
+            added += TranscriptRow.rows(for: message, after: before, opened: opened)
             before = message.at
         }
         insert(added, at: rows.count)
@@ -470,7 +471,7 @@ final class ChatController: UIViewController {
         if let at = row(of: id), let cell = cell(at) as? AnswerCell, let place = cell.facePlace { leftFace = (place, CACurrentMediaTime()) }
         write(id)
         if let at = row(of: id), let message = conversation.messages.last(where: { $0.id == id }) {
-            let start = list.contentOffset.y, more = TranscriptRow.rows(for: message, after: message.at).dropFirst()
+            let start = list.contentOffset.y, more = TranscriptRow.rows(for: message, after: message.at).drop { if case .answer = $0.kind { false } else { true } }.dropFirst()
             if !more.isEmpty {
                 insert(Array(more), at: at + 1)
                 if follows { glideToEnd(from: start) }
@@ -479,6 +480,53 @@ final class ChatController: UIViewController {
         if conversation.isOpen, let answer = current(id) {
             UIAccessibility.post(notification: .announcement, argument: "\(conversation.bot.name): \(Written.plain(answer.text))")
         }
+    }
+
+    // MARK: Tasks that an answer started
+
+    /// The answers whose many tasks the person wants to see one by one.
+    private var opened: Set<String> = []
+
+    /// How they are changes while someone reads, also far above. What is being read stays where it is.
+    private func showTasks(of id: String) {
+        guard let tasks = current(id)?.tasks, !tasks.isEmpty, let answer = row(of: id) else { return }
+        let start = list.contentOffset.y, before = layout.height, kind = TranscriptRow.Kind.tasks(tasks, isOpen: opened.contains(id))
+        let isAbove: Bool
+        if let at = rows.firstIndex(where: { $0.message == id && $0.isTasks }) {
+            isAbove = layout.tops[at] + layout.heights[at] < start + list.contentInset.top
+            rows[at].kind = kind
+            resize(at)
+            redraw(at)
+        } else {
+            isAbove = layout.tops[answer] < start + list.contentInset.top
+            insert([TranscriptRow(id: "\(id)-\(TranscriptRow.tasks)", message: id, at: rows[answer].at, kind: kind)], at: answer)
+        }
+        if follows { glideToEnd(from: start) } else if isAbove { list.contentOffset.y = start + layout.height - before }
+    }
+
+    func unfold(_ id: String) {
+        guard let at = rows.firstIndex(where: { $0.message == id && $0.isTasks }), case .tasks(let lines, let isOpen) = rows[at].kind else { return }
+        if isOpen { opened.remove(id) } else { opened.insert(id) }
+        rows[at].kind = .tasks(lines, isOpen: !isOpen)
+        layout.set(height(of: rows[at]), at: at)
+        stopGliding()
+        redraw(at)
+        // What is below makes room, and the line that was pressed stays under the finger.
+        Motion.animate(0.3) {
+            let offset = self.list.contentOffset
+            self.layout.invalidateLayout()
+            self.list.layoutIfNeeded()
+            self.setInsets()
+            self.list.contentOffset.y = min(offset.y, self.end)
+        }
+        follows = isAtEnd
+        showJumps()
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    private func redraw(_ at: Int) {
+        guard list.numberOfItems(inSection: 0) == rows.count else { return reload() }
+        UIView.performWithoutAnimation { list.reconfigureItems(at: [IndexPath(item: at, section: 0)]) }
     }
 
     private func resize(_ at: Int) {
@@ -525,6 +573,7 @@ final class ChatController: UIViewController {
         case .open(let task): openTask(task)
         case .plan(let act): conversation.plan(message, act)
         case .comingUp: openComingUp()
+        case .unfold: unfold(message)
         case .edit: if let words = conversation.takeBack(message) { edit(words) }
         }
     }
@@ -559,6 +608,7 @@ final class ChatController: UIViewController {
 }
 
 private extension TranscriptRow {
+    var isTasks: Bool { if case .tasks = kind { true } else { false } }
     var isMine: Bool { if case .mine = kind { true } else { false } }
     var isSpoken: Bool { if case .mine(let mine) = kind { mine.isSpoken } else { false } }
     var kindName: String {
@@ -574,6 +624,7 @@ private extension TranscriptRow {
         case .ended(let end): "ended\(end)"
         case .files(let files, _, let below): "files\(files)\(below ?? "")"
         case .note: "note"
+        case .tasks(let lines, let isOpen): "tasks\(lines)\(isOpen)"
         case .planning(let planning): "planning\(planning)"
         case .reminder(let reminder): "reminder\(reminder)"
         case .refused(let why): "refused\(why)"
@@ -603,7 +654,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
             let words = cell(AnswerCell.name, AnswerCell.self)
             words.show(answer, bot: bot, text: text, width: width)
             return words
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .planning, .reminder, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .planning, .reminder, .refused:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
                 RowCard(kind: row.kind, bot: bot, acts: fileActs) { [weak self] in self?.act($0, on: row.message) }

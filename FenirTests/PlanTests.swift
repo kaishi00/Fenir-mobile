@@ -423,7 +423,7 @@ final class Plans: Way, @unchecked Sendable {
         try await schedules.pause(after: nil)
         #expect(plans.did.last == "PUT /v1/schedules/fails fails")
         let whole = try await schedules.whole("job")
-        #expect(whole.comings.map { $0.outcome(nil) } == ["You tried it. It is done. About 900 tokens.", "It didn’t get to the end. About 900 tokens.", "It is done. It was deleted.", "Left out, since Fenir was off."])
+        #expect(whole.comings.map { $0.outcome(nil) } == ["You tried it · Completed · About 900 tokens", "Failed · About 900 tokens", "Completed · Deleted", "Left out, since Fenir was off."])
     }
 
     @Test(.shows("schedule.act")) func onlyThePersonHasABotActOnIt() async throws {

@@ -14,6 +14,7 @@ struct TranscriptRow {
         case ended(Answer.End)
         case files([Attached], isMine: Bool, below: String?)
         case note(Note)
+        case tasks([TaskLine], isOpen: Bool)
         case planning(Planning)
         case reminder(Reminder)
         case refused(String)
@@ -24,8 +25,11 @@ struct TranscriptRow {
     let at: Date
     var kind: Kind
 
+    static let tasks = "tasks"
+
     /// A time stands where the talk starts again after an hour or on another day.
-    static func rows(for message: Message, after previous: Date?) -> [TranscriptRow] {
+    /// `opened`: the answers whose many tasks the person wants to see one by one.
+    static func rows(for message: Message, after previous: Date?, opened: Set<String> = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         func add(_ part: String, _ kind: Kind) {
             rows.append(TranscriptRow(id: "\(message.id)-\(part)", message: message.id, at: message.at, kind: kind))
@@ -40,6 +44,7 @@ struct TranscriptRow {
             if hasWords { add("mine", .mine(mine)) }
             if case .refused(let why) = mine.state { add("refused", .refused(why)) }
         case .answer(let answer):
+            if !answer.tasks.isEmpty { add(Self.tasks, .tasks(answer.tasks, isOpen: opened.contains(message.id))) }
             add("answer", .answer(answer))
             if let table = answer.table { add("table", .table(table)) }
             if let gauge = answer.gauge { add("gauge", .gauge(gauge)) }
@@ -51,6 +56,8 @@ struct TranscriptRow {
             add("decided", .decided(decision))
         case .note(let note):
             add("note", .note(note))
+        case .task(let line):
+            add(Self.tasks, .tasks([line], isOpen: false))
         case .planning(let planning):
             add("planning", .planning(planning))
         case .reminder(let reminder):

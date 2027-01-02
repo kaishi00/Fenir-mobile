@@ -193,7 +193,8 @@ import Foundation
     static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
         let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
         var all: [Message] = []
-        for message in there {
+        let placed = Placed(there)
+        for message in placed.rows {
             let at = date(message.created)
             switch message.from {
             case .person:
@@ -201,11 +202,16 @@ import Foundation
             case .fenir:
                 if let card = message.card, card.kind == "reminder" {
                     all.append(Message(id: message.id, at: at, kind: .reminder(reminder(message, card, plans, isSaying: saying.contains(message.id), problem: problems[message.id], now: now))))
+                } else if let card = message.card, card.kind == "task" {
+                    all.append(Message(id: message.id, at: at, kind: .task(TaskLine(message, card, in: known))))
+                } else if let card = message.card, card.kind == "result" {
+                    all.append(Message(id: message.id, at: at, kind: .task(TaskLine(result: message, card))))
                 } else if let note = note(message) { all.append(Message(id: message.id, at: at, kind: .note(note))) }
             case .model:
                 let isLast = message.id == there.last?.id && waiting.isEmpty
-                let answer = answer(message, isLast: isLast && !saying.contains(message.id), problem: problems[message.id])
-                if answer.state != .done || !answer.text.isEmpty || answer.end != nil || !answer.files.isEmpty || !answer.steps.isEmpty {
+                var answer = answer(message, isLast: isLast && !saying.contains(message.id), problem: problems[message.id])
+                for case .task(let it) in message.did { answer.tasks.append(TaskLine(it, came: placed.within[message.id] ?? [], in: known)) }
+                if answer.state != .done || !answer.text.isEmpty || answer.end != nil || !answer.files.isEmpty || !answer.steps.isEmpty || !answer.tasks.isEmpty {
                     all.append(Message(id: message.id, at: at, kind: .answer(answer)))
                 }
                 for case .approval(let asked) in message.did {
@@ -237,6 +243,9 @@ import Foundation
 
     private static func attached(_ upload: Upload) -> Attached {
         Attached(id: upload.id, name: upload.name, size: upload.size, wide: upload.picked?.wide, high: upload.picked?.high, state: upload.picked?.problem.map { .failed($0) } ?? .going)
+    }
+    nonisolated static func attached(_ made: Wire.Did.Made) -> Attached {
+        Attached(id: made.file, name: made.name ?? String(localized: "A file that was deleted"), size: made.size, state: made.name == nil ? .gone : .there)
     }
     private static func attached(_ file: Wire.File) -> Attached {
         let state: Attached.State = switch file.state {
@@ -285,7 +294,7 @@ import Foundation
             }
             return answer
         }
-        for case .made(let made) in message.did { answer.files.append(Attached(id: made.file, name: made.name ?? String(localized: "A file that was deleted"), size: made.size, state: made.name == nil ? .gone : .there)) }
+        for case .made(let made) in message.did { answer.files.append(attached(made)) }
         let isEmpty = message.text.isEmpty
         switch message.state {
         case .stopped:
@@ -365,20 +374,6 @@ import Foundation
         case "finding": return note(card.title ?? "", String(localized: "It found something:"))
         case "question": return note(card.title ?? "", String(localized: "It asks this task:"))
         case "answer": return note(card.title ?? "", String(localized: "It answers this task:"))
-        case "task", "result":
-            if card.why == "person" { return note(card.title ?? "", String(localized: "It needs an answer from you.")) }
-            if card.why == "unsaid" { return note(card.title ?? "", String(localized: "It ended without saying whether all of it is done.")) }
-            let became: String? = switch card.state {
-            case "queued": String(localized: "It waits for its turn.")
-            case "running": String(localized: "It is working on it.")
-            case "waiting": String(localized: "It waits.")
-            case "done": String(localized: "It is done.")
-            case "partly": String(localized: "Part of it is done.")
-            case "failed": String(localized: "It didn’t get to the end.")
-            case "stopped": String(localized: "It was stopped.")
-            default: nil
-            }
-            return note(card.title ?? "", became)
         default: return nil
         }
     }
