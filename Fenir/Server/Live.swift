@@ -450,12 +450,12 @@ import Foundation
     nonisolated static let soon = 1000
 
     /// It is in the chat at once, and goes out again with the same ID until the server has said what became of it. So it
-    /// is never lost and never there twice. `interrupts`: the answer that it ends.
-    @discardableResult func send(_ text: String, to chat: String, interrupts: String? = nil) -> String? {
+    /// is never lost and never there twice. `interrupts`: the answer that it ends. `queues`: it waits until the bot is done.
+    @discardableResult func send(_ text: String, to chat: String, interrupts: String? = nil, queues: Bool = false) -> String? {
         // One that the server doesn't take stays in the message box and says why.
         let files = known.uploads.filter { $0.chat == chat && $0.picked?.inBox == true && $0.picked?.problem == nil }.map(\.id)
         if text.isEmpty, files.isEmpty { return nil }
-        let one = Unsent(id: Self.newID(), chat: chat, text: text, created: Self.now(), interrupts: interrupts, files: files.isEmpty ? nil : files)
+        let one = Unsent(id: Self.newID(), chat: chat, text: text, created: Self.now(), interrupts: interrupts, queues: queues ? true : nil, files: files.isEmpty ? nil : files)
         change {
             $0.unsent.append(one)
             for at in $0.uploads.indices where files.contains($0.uploads[at].id) { $0.uploads[at].picked?.inBox = false }
@@ -524,7 +524,7 @@ import Foundation
                     if let spoken = one.spoken, let upload = known.uploads.first(where: { $0.id == spoken.id }) { try await begin(upload) }
                     for file in one.files ?? [] { if let upload = known.uploads.first(where: { $0.id == file }) { try await begin(upload) } }
                     struct What: Encodable { var id: String; var text: String; var zone: String; var how: String?; var answer: String?; var files: [String]? }
-                    let what = What(id: one.id, text: one.text, zone: TimeZone.current.identifier, how: one.interrupts == nil ? nil : "interrupt", answer: one.interrupts, files: one.spoken.map { [$0.id] } ?? one.files)
+                    let what = What(id: one.id, text: one.text, zone: TimeZone.current.identifier, how: one.interrupts != nil ? "interrupt" : one.queues == true ? "queue" : nil, answer: one.interrupts, files: one.spoken.map { [$0.id] } ?? one.files)
                     let sent = try await asker.ask(Wire.Sent.self, "POST", "/v1/chats/\(chat)/messages", what)
                     change {
                         if let message = sent.message { $0.state.apply(.message(message)) }
@@ -566,8 +566,8 @@ import Foundation
     }
 
     /// What was said is in the chat at once. Its words come from the server.
-    @discardableResult func say(_ spoken: Spoken, to chat: String) -> String {
-        let one = Unsent(id: Self.newID(), chat: chat, text: "", created: Self.now(), spoken: spoken), size = saves.size(of: spoken.id)
+    @discardableResult func say(_ spoken: Spoken, to chat: String, interrupts: String? = nil, queues: Bool = false) -> String {
+        let one = Unsent(id: Self.newID(), chat: chat, text: "", created: Self.now(), interrupts: interrupts, queues: queues ? true : nil, spoken: spoken), size = saves.size(of: spoken.id)
         change {
             $0.unsent.append(one)
             $0.uploads.append(Upload(id: spoken.id, chat: chat, size: size))
@@ -911,6 +911,27 @@ import Foundation
     }
 
     // MARK: What the person decides
+
+    /// Has one that waits go another way, or now.
+    func change(waiting message: String, in chat: String, to way: Sending, answer: String? = nil) async throws {
+        struct What: Encodable { var how: String; var answer: String? }
+        let now = try await ask(Wire.OneChat.self, "PATCH", "/v1/chats/\(chat)/waiting/\(message)", What(how: way.rawValue, answer: answer))
+        change { $0.state.apply(.chat(now.chat)) }
+    }
+    /// Takes one out that waits. Asked until there is an answer: Fenir may have it out already, and then its words are only here.
+    func drop(waiting message: String, in chat: String, withFiles: Bool) async throws {
+        var tries = 0
+        while true {
+            do {
+                let now = try await ask(Wire.OneChat.self, "DELETE", "/v1/chats/\(chat)/waiting/\(message)" + (withFiles ? "?files=drop" : ""))
+                return change { $0.state.apply(.chat(now.chat)) }
+            } catch let no as Refused { throw no } catch {
+                if over { throw error }
+                await pause(pace.send[min(tries, pace.send.count - 1)])
+                tries += 1
+            }
+        }
+    }
 
     /// Ends an answer. What was written of it stays.
     func stop(_ message: String, in chat: String) async throws {

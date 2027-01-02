@@ -67,8 +67,8 @@ struct Mine: Equatable, Sendable {
         case waits
         /// It may have arrived. It goes out again until the server says so, and is never there twice.
         case unsure
-        /// The server has it. The bot reads it when it gets there, or when the person says so.
-        case queued
+        /// The server has it, and it isn't in the chat yet.
+        case queued(Turn)
         case refused(String)
     }
     var text: String
@@ -282,9 +282,11 @@ enum Activity: Equatable, Sendable {
 
 /// Carries out what the person does in a conversation, and keeps the conversation at what came of it. A server, or the example.
 @MainActor protocol Talking: AnyObject {
-    func send(_ text: String, spokenSeconds: Int?)
+    func send(_ text: String, spokenSeconds: Int?, way: Sending)
     /// Sends what was said as it is.
-    func say(_ spoken: Spoken)
+    func say(_ spoken: Spoken, way: Sending)
+    /// With one that waits for the bot. Gives its words if the person wants them back.
+    func turn(_ message: String, _ act: Turn.Act) async -> String?
     /// Has it written out for the message box.
     func writeOut(_ spoken: Spoken)
     /// The bot gets a message whose words don't come without them.
@@ -321,6 +323,7 @@ enum Activity: Equatable, Sendable {
 
 /// The example runs nothing.
 extension Talking {
+    func turn(_ message: String, _ act: Turn.Act) async -> String? { nil }
     func stop(command: String, of message: String) {}
     func output(of command: String) async throws -> URL { throw NoAnswer() }
     func hasRun() async throws -> Bool { false }
@@ -353,6 +356,8 @@ extension Talking {
     /// The approval or question that waits for the person.
     private(set) var waiting: Message?
     private(set) var isAnswering = false
+    /// What a message can do now besides going in by itself. None while the bot rests.
+    private(set) var ways: [Sending] = []
     /// There has been no connection for long enough to say so.
     private(set) var isOffline = false
     /// Its messages are on their way for the first time.
@@ -378,8 +383,9 @@ extension Talking {
         self.bot = bot
     }
 
-    func send(_ text: String, spokenSeconds: Int? = nil) { talk?.send(text, spokenSeconds: spokenSeconds) }
-    func say(_ spoken: Spoken) { talk?.say(spoken) }
+    func send(_ text: String, spokenSeconds: Int? = nil, way: Sending = .steer) { talk?.send(text, spokenSeconds: spokenSeconds, way: way) }
+    func say(_ spoken: Spoken, way: Sending = .steer) { talk?.say(spoken, way: way) }
+    func turn(_ message: String, _ act: Turn.Act) async -> String? { await talk?.turn(message, act) }
     func writeOut(_ spoken: Spoken) { talk?.writeOut(spoken) }
     func goOnWithoutWords(_ message: String) { talk?.goOnWithoutWords(message) }
     func stop() { talk?.stop() }
@@ -412,12 +418,13 @@ extension Talking {
     private func waiting(_ id: String) -> Message? { messages.last { $0.id == id && $0.waitsForPerson } }
 
     /// How it is now. Only what differs is drawn again.
-    func show(bot: Bot, activity: Activity, hasOlder: Bool = false, isLoading: Bool = false, isOffline: Bool = false) {
+    func show(bot: Bot, activity: Activity, hasOlder: Bool = false, isLoading: Bool = false, isOffline: Bool = false, ways: [Sending] = []) {
         let isOther = self.bot != bot
         if isOther { self.bot = bot }
         if self.activity != activity { self.activity = activity }
         if self.isLoading != isLoading { self.isLoading = isLoading }
         if self.isOffline != isOffline { self.isOffline = isOffline }
+        if self.ways != ways { self.ways = ways }
         self.hasOlder = hasOlder
         if isOther { changed?(.replaced) }
     }

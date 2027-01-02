@@ -31,7 +31,7 @@ enum AnswerPart: Equatable, Sendable {
         show()
     }
 
-    func send(_ text: String, spokenSeconds: Int?) {
+    func send(_ text: String, spokenSeconds: Int?, way _: Sending) {
         stop()
         let mine = add(.mine(Mine(text, spokenSeconds: spokenSeconds)))
         begin(after: mine, said: text, spoken: spokenSeconds != nil)
@@ -63,7 +63,7 @@ enum AnswerPart: Equatable, Sendable {
     }
 
     /// The example hears words, and keeps no sound.
-    func say(_ spoken: Spoken) {}
+    func say(_ spoken: Spoken, way _: Sending) {}
     func writeOut(_ spoken: Spoken) {}
     func goOnWithoutWords(_ message: String) {}
     func tryAgain(_ message: String) {}

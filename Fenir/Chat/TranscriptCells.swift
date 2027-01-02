@@ -483,6 +483,8 @@ enum RowAction {
     /// Many tasks that are one line, or that one again.
     case unfold
     case decide(Decision), askAgain, tryAgain, edit
+    /// With one that waits for the bot.
+    case turn(Turn.Act)
     /// A task.
     case open(String)
     /// With a reminder or a scheduled task.
@@ -549,6 +551,8 @@ struct RowCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+        case .turn(let turn):
+            TurnCard(turn: turn, bot: bot) { act(.turn($0)) }
         case .files(let files, let isMine, let below):
             FileCards(files: files, isMine: isMine, below: below, acts: acts)
         case .planning(let planning):

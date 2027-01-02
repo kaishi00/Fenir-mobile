@@ -45,6 +45,9 @@ struct BotFacts: Equatable, Sendable {
     /// What the person set for each of their bots, by its chat. Nothing in the example.
     var owns: [Bot.ID: OwnBot] = [:]
     @ObservationIgnored var caring: (any Caring)?
+    /// What Send does while a bot works.
+    var usualWay = Sending.steer { didSet { if usualWay != oldValue { keepUsualWay(usualWay) } } }
+    @ObservationIgnored var keepUsualWay: (Sending) -> Void = { _ in }
     /// Nil until someone has looked.
     var models: Wire.Models?
     /// What the person has of their own in Fenir besides their bots. Nil in the example.
@@ -321,13 +324,14 @@ struct BotFacts: Equatable, Sendable {
         }
     }
 
-    func send() {
+    /// `way`: another than usual, for this one.
+    func send(_ way: Sending? = nil) {
         guard let conversation = openConversation, canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         drafts[conversation.id] = nil
         fieldHeight = 44
         stage?.buzz(strong: false)
-        conversation.send(text)
+        conversation.send(text, way: way ?? household.usualWay)
     }
 
     /// Puts words into the message box of a conversation, after what is already there.
@@ -335,6 +339,11 @@ struct BotFacts: Equatable, Sendable {
         if current != id { stage?.open(id) }
         add(text, to: id)
         writeRequests += 1
+    }
+    /// The same for words that come back late. They don't pull the person out of where they went meanwhile.
+    func giveBack(_ text: String, in id: String) {
+        add(text, to: id)
+        if current == id { writeRequests += 1 }
     }
 
     private func add(_ text: String, to id: String) {
@@ -476,7 +485,7 @@ struct BotFacts: Equatable, Sendable {
         guard !said.words.isEmpty, let conversation = conversation(said.conversation) else { return }
         if current != conversation.id { stage?.open(conversation.id) }
         stage?.buzz(strong: false)
-        conversation.send(said.text, spokenSeconds: max(1, Int((said.stopped ?? .now).timeIntervalSince(said.started))))
+        conversation.send(said.text, spokenSeconds: max(1, Int((said.stopped ?? .now).timeIntervalSince(said.started))), way: household.usualWay)
     }
 
     /// What was said goes as it was, and its words come from the server.
@@ -485,8 +494,9 @@ struct BotFacts: Equatable, Sendable {
         guard let conversation = conversation(said.conversation) else { return recording.drop() }
         if current != conversation.id { stage?.open(conversation.id) }
         stage?.buzz(strong: false)
+        let way = household.usualWay
         Task { [weak self] in
-            if let spoken = await recording.end() { conversation.say(spoken) }
+            if let spoken = await recording.end() { conversation.say(spoken, way: way) }
             self?.offerWhatIsLeft()
         }
     }
