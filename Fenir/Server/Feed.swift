@@ -241,7 +241,7 @@ import UIKit
         Task { [weak self, live] in
             let data = await live.picture(id, of: bot)
             // Larger than any place it is shown in, and decoded before it is drawn.
-            let picture = await data.flatMap { UIImage(data: $0) }?.byPreparingThumbnail(ofSize: CGSize(width: 320, height: 320))
+            let whole = data.flatMap { UIImage(data: $0) }, picture = await whole?.byPreparingThumbnail(ofSize: CGSize(width: 320, height: 320)) ?? whole
             guard let self else { return }
             guard let picture else {
                 // It is tried again when something of the bots changes.

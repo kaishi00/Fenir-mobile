@@ -439,8 +439,8 @@ import Foundation
     /// A bot's own picture, standing still. One ID is always the same picture, so the saved one counts.
     func picture(_ id: String, of bot: String) async -> Data? {
         if let saved = await saves.picture(id) { return saved }
-        func part(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
-        guard let heard = try? await asker.way.ask("GET", "/v1/bots/\(part(bot))/picture/\(part(id))", headers: asker.headers, body: nil, within: 60), heard.status == 200, !over else { return nil }
+        guard let bot = Self.part(bot), let id = Self.part(id) else { return nil }
+        guard let heard = try? await asker.way.ask("GET", "/v1/bots/\(bot)/picture/\(id)", headers: asker.headers, body: nil, within: 60), heard.status == 200, !over else { return nil }
         saves.write(picture: id, heard.body)
         return heard.body
     }
