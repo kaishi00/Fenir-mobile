@@ -103,35 +103,36 @@ struct FarWayTests {
     /// The connection is there just when nobody waits for it any more. Then it is sent or said not to be, never both.
     @Test func whatIsSaidNotToBeSentNeverIs() async throws {
         final class Slow: Streams, @unchecked Sendable {
-            private let lock = NSLock(), opens: Duration, stalls: Duration
+            private let lock = NSLock(), opens: @Sendable () async -> Void, breaks: Bool
             private var _sent = false, _isOver = false
             var sent: Bool { lock.withLock { _sent } }
             var isOver: Bool { lock.withLock { _isOver } }
-            init(opens: Duration, stalls: Duration = .zero) { (self.opens, self.stalls) = (opens, stalls) }
+            init(breaks: Bool = false, opens: @escaping @Sendable () async -> Void) { (self.opens, self.breaks) = (opens, breaks) }
             // Like a connection that doesn't hear that nobody wants it any more.
             func ask(_: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
-                await Task.detached { [opens] in try? await Task.sleep(for: opens) }.value
+                await Task.detached { [opens] in await opens() }.value
                 let goes = mayGo()
-                lock.withLock { _sent = goes }
-                await Task.detached { [stalls] in try? await Task.sleep(for: stalls) }.value
-                lock.withLock { _isOver = true }
+                lock.withLock { (_sent, _isOver) = (goes, true) }
+                if breaks { throw CocoaError(.fileReadUnknown) }
                 return { Data() }
             }
             func moved() async {}
             func drop() async {}
         }
-        func isSaidNotSent(_ streams: Slow) async -> Bool {
-            do { for try await _ in FarWay(streams, silence: .milliseconds(20)).listen("/x", headers: [:]) {} } catch { return error is FarWay.NotSent }
+        func isSaidNotSent(_ streams: Slow, silence: Duration = .milliseconds(20)) async -> Bool {
+            do { for try await _ in FarWay(streams, silence: silence).listen("/x", headers: [:]) {} } catch { return error is FarWay.NotSent }
             return false
         }
-        let late = Slow(opens: .milliseconds(200))
+        // It only opens once that was said.
+        let said = First<Bool>(), late = Slow { _ = try? await said.value() }
         #expect(await isSaidNotSent(late))
+        said.end(.success(true))
         await until("it would have gone") { late.isOver }
         #expect(!late.sent)
-        let begun = Slow(opens: .zero, stalls: .milliseconds(200))
-        #expect(await !isSaidNotSent(begun) && begun.sent)
+        let begun = Slow(breaks: true) {}
+        #expect(await !isSaidNotSent(begun, silence: .seconds(60)) && begun.sent)
         for _ in 0..<60 {
-            let close = Slow(opens: .milliseconds(20))
+            let close = Slow { try? await Task.sleep(for: .milliseconds(20)) }
             let said = await isSaidNotSent(close)
             await until("it is over") { close.isOver }
             #expect(said != close.sent)

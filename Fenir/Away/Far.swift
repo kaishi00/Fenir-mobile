@@ -16,6 +16,8 @@ actor Far: Streams {
     private var opening: Task<Connection, Error>?
     /// How often a connection was given up.
     private var turn = 0
+    /// Which connection this is, of all there were.
+    private var number = 0
     private var over = false
 
     init(link: AppLink, secret: Data) {
@@ -43,7 +45,8 @@ actor Far: Streams {
         let new = try await task.value
         // It was given up meanwhile, and there may be another one.
         guard !over, mine == turn else { try? new.close(errorCode: 0, reason: Data()); throw Unreachable() }
-        now = new
+        // Whoever waited for the same one comes by here too.
+        if now !== new { (now, number) = (new, number + 1) }
         return new
     }
 
@@ -135,7 +138,7 @@ actor Far: Streams {
 
     func mark() -> Mark? {
         guard let now, now.closeReason() == nil else { return nil }
-        return Mark(connection: turn, arrived: now.stats().udpRxDatagrams)
+        return Mark(connection: number, arrived: now.stats().udpRxDatagrams)
     }
 
     func drop(ifNothingSince before: Mark) { if mark() == before { drop() } }
