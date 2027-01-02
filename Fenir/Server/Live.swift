@@ -788,9 +788,16 @@ import Foundation
     /// All of a file, to look at it or give it on. It goes when the app is opened the next time.
     func whole(_ file: Attached) async throws -> URL {
         guard let id = Self.part(file.id) else { throw NoAnswer() }
-        let to = try saves.placeToOpen(id, name: file.name)
+        return try await load("/v1/files/\(id)/content", to: saves.placeToOpen(id, name: file.name))
+    }
+    /// All that a command printed, the same way.
+    func output(of command: String, in chat: String) async throws -> URL {
+        guard let id = Self.part(command) else { throw NoAnswer() }
+        return try await load("/v1/chats/\(chat)/commands/\(id)/output", to: saves.placeToOpen(id, name: "output.txt"))
+    }
+    private func load(_ path: String, to: URL) async throws -> URL {
         do {
-            let status = try await asker.way.load("/v1/files/\(id)/content", headers: asker.headers, to: to)
+            let status = try await asker.way.load(path, headers: asker.headers, to: to)
             if over { throw CancellationError() }
             guard status == 200 else {
                 throw Refused(status: status, why: status == 404 ? String(localized: "This file isn’t there any more.") : String(localized: "Fenir couldn’t send this file."))
@@ -871,7 +878,7 @@ import Foundation
     func stopTask(_ chat: String) async throws { try await calling { _ = try await $0.ask(Anything.self, "POST", "/v1/tasks/\(chat)/stop") } }
     /// It waits for other tasks, or for an answer that the person doesn't have.
     func goWithout(_ chat: String) async throws {
-        let way = known.state.chats[chat]?.task?.why == "others" ? "begin" : "without"
+        let way = known.state.chats[chat]?.task?.canBegin == true ? "begin" : "without"
         try await changing { try await $0.ask(Wire.OneChat.self, "POST", "/v1/tasks/\(chat)/\(way)") }
     }
     /// How many tokens a task may use in all. Nil: as many as it needs.
@@ -902,6 +909,19 @@ import Foundation
     /// Ends an answer. What was written of it stays.
     func stop(_ message: String, in chat: String) async throws {
         try await asked { try await $0.ask(Wire.OneMessage.self, "POST", "/v1/chats/\(chat)/stop", ["message": message]) }
+    }
+
+    /// A command and all that it started. `wait`: false once the person doesn't wait any more for a computer that is away to say that it did.
+    func stop(command: String, in chat: String, wait: Bool) async throws {
+        guard let id = Self.part(command) else { throw NoAnswer() }
+        try await calling { _ = try await $0.ask(Anything.self, "POST", "/v1/chats/\(chat)/commands/\(id)/stop", wait ? [:] : ["wait": false]) }
+    }
+    func hasRun(_ chat: String) async throws -> Bool {
+        struct It: Decodable { var ran: Bool? }
+        return try await ask(It.self, "GET", "/v1/chats/\(chat)").ran == true
+    }
+    func clearFiles(of chat: String) async throws {
+        try await calling { _ = try await $0.ask(Anything.self, "DELETE", "/v1/chats/\(chat)/commands/files") }
     }
 
     /// Asks for an answer again that broke off or never came. Only ever because someone pressed for it.

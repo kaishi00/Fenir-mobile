@@ -141,6 +141,10 @@ final class AnswerCell: UICollectionViewCell {
     private var label: WordsLabel? { parts.last?.view as? WordsLabel }
     /// What was done for it, in one line above the answer.
     private let short = UILabel()
+    /// It leads to the commands that were part of it.
+    private let sign = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)))
+    private let press = UIButton()
+    var openCommands: () -> Void = {}
     static func above(_ short: NSAttributedString?) -> CGFloat { short.map { ceil($0.size().height) + under } ?? 0 }
     private let work = WorkState()
     /// Where the face is, moved a little with each picture. Its entrance and exit are inside it.
@@ -157,6 +161,16 @@ final class AnswerCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.addSubview(short)
+        sign.tintColor = Look.quiet
+        contentView.addSubview(sign)
+        press.configuration = .plain()
+        press.isAccessibilityElement = false // it is offered with the answer
+        press.addAction(UIAction { [weak self] _ in self?.openCommands() }, for: .primaryActionTriggered)
+        press.configurationUpdateHandler = { [weak self] button in
+            self?.short.alpha = button.isHighlighted ? 0.5 : 1
+            self?.sign.alpha = button.isHighlighted ? 0.5 : 1
+        }
+        contentView.addSubview(press)
         face.layer.anchorPoint = .zero
         face.bounds = CGRect(x: 0, y: 0, width: Self.big, height: Self.big)
         contentView.addSubview(face)
@@ -172,6 +186,7 @@ final class AnswerCell: UICollectionViewCell {
         set(body, comesIn: false)
         describe(answer, body)
         short.attributedText = answer.workInShort.map(text.small)
+        lead(answer)
         work.show(answer)
         work.isOver = false
         dropFace()
@@ -198,7 +213,11 @@ final class AnswerCell: UICollectionViewCell {
         accessibilityLabel = answer.state == .thinking ? String(localized: "\(bot?.name ?? "") is thinking") : "\(bot?.name ?? ""): \(body.plain)"
         // All of it is one thing to hear, so what can be pressed in it is offered with it.
         guard answer.state == .done else { return accessibilityCustomActions = nil }
-        accessibilityCustomActions = body.parts.flatMap { part -> [UIAccessibilityCustomAction] in
+        let commands = UIAccessibilityCustomAction(name: String(localized: "Show its commands")) { [weak self] _ in
+            self?.openCommands()
+            return true
+        }
+        accessibilityCustomActions = (answer.leadsToCommands ? [commands] : []) + body.parts.flatMap { part -> [UIAccessibilityCustomAction] in
             if case .code(_, let code, _) = part.part {
                 return [UIAccessibilityCustomAction(name: String(localized: "Copy the code")) { _ in
                     UIPasteboard.general.string = code
@@ -217,6 +236,14 @@ final class AnswerCell: UICollectionViewCell {
             }
             return all
         }
+    }
+
+    private func lead(_ answer: Answer) { (sign.isHidden, press.isHidden) = (!answer.leadsToCommands, !answer.leadsToCommands) }
+
+    /// The line is small, so the gap above it can be pressed too.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { super.point(inside: point, with: event) || !press.isHidden && press.frame.contains(contentView.convert(point, from: self)) }
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        !press.isHidden && press.frame.contains(contentView.convert(point, from: self)) ? press : super.hitTest(point, with: event)
     }
 
     private func dropParts() {
@@ -304,6 +331,7 @@ final class AnswerCell: UICollectionViewCell {
             short.alpha = 0
             UIView.animate(withDuration: Motion.isCalm ? 0 : 0.24) { self.short.alpha = 1 }
         }
+        lead(answer)
         setNeedsLayout()
         layoutIfNeeded()
         if let note {
@@ -409,6 +437,13 @@ final class AnswerCell: UICollectionViewCell {
         let width = contentView.bounds.width
         let above = Self.above(short.attributedText)
         short.frame = CGRect(x: 0, y: 0, width: width, height: max(0, above - Self.under))
+        if !press.isHidden {
+            let long = min(width - 18, short.intrinsicContentSize.width), size = sign.intrinsicContentSize
+            short.frame.size.width = long
+            if way < 0 { short.frame.origin.x = width - long }
+            sign.frame = CGRect(x: way > 0 ? long + 6 : width - long - 6 - size.width, y: (short.frame.height - size.height) / 2, width: size.width, height: size.height)
+            press.frame = CGRect(x: way > 0 ? 0 : width - long - 30, y: -TranscriptLayout.gap, width: long + 30, height: TranscriptLayout.gap + above)
+        }
         for (part, view) in parts { view.frame = CGRect(x: 0, y: above + part.y, width: width, height: part.height) }
         if let note {
             note.bounds = CGRect(x: 0, y: 0, width: max(0, width - Self.big - 12), height: Self.big)
@@ -446,6 +481,9 @@ enum RowAction {
     case plan(PlanAct)
     /// All that comes up.
     case comingUp
+    /// The commands of an answer, at one of them or at all.
+    case commands(String?)
+    case stopCommand(String)
 }
 
 /// Everything in a transcript that isn't just words is drawn in SwiftUI.
@@ -511,6 +549,8 @@ struct RowCard: View {
             ReminderCard(reminder: reminder, bot: bot) { act(.plan($0)) }
         case .tasks(let lines, let isOpen):
             TaskLines(lines: lines, isOpen: isOpen, acts: acts, act: act)
+        case .commands(let below):
+            RanCards(below: below, act: act)
         case .note(let note):
             let words = VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: note.title).font(.fenir(.strong, 16)).foregroundStyle(Color.ink)

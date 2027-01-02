@@ -143,6 +143,8 @@ struct Answer: Equatable, Sendable {
     var files: [Attached] = []
     /// Those that it started, as they are now. They stand above its words, so that what it says comes last.
     var tasks: [TaskLine] = []
+    /// All that it ran, in the order in which they began.
+    var commands: [Ran] = []
     /// Why it doesn't go on right now, though it will.
     var waitsFor: String?
     var table: [[String]]?
@@ -307,6 +309,22 @@ enum Activity: Equatable, Sendable {
     func whole(_ file: Attached) async throws -> URL
     /// Whether the person is looking at the conversation.
     func looked(_ isOpen: Bool)
+    /// A command and all that it started.
+    func stop(command: String, of message: String)
+    /// All that one printed, on this phone.
+    func output(of command: String) async throws -> URL
+    /// Whether a command ever ran here, which may have left files on the computer it ran on.
+    func hasRun() async throws -> Bool
+    /// Those files go. The chat stays.
+    func clearFiles() async throws
+}
+
+/// The example runs nothing.
+extension Talking {
+    func stop(command: String, of message: String) {}
+    func output(of command: String) async throws -> URL { throw NoAnswer() }
+    func hasRun() async throws -> Bool { false }
+    func clearFiles() async throws { throw NoAnswer() }
 }
 
 /// One conversation. The transcript on screen follows `changed`, so that a word that arrives redraws only
@@ -320,6 +338,8 @@ enum Activity: Equatable, Sendable {
         case finished(String)
         /// How the tasks are that this answer started.
         case tasks(String)
+        /// How the commands are that ran for this answer.
+        case commands(String)
         /// Older ones, before all that were there.
         case older
         case replaced
@@ -340,6 +360,9 @@ enum Activity: Equatable, Sendable {
 
     /// What is in its message box besides words.
     private(set) var attached: [Attached] = []
+
+    /// The commands of each answer, for a page that shows them while they go on.
+    private(set) var commands: [String: [Ran]] = [:]
 
     @ObservationIgnored private(set) var messages: [Message] = []
     @ObservationIgnored private(set) var hasOlder = false
@@ -373,6 +396,16 @@ enum Activity: Equatable, Sendable {
         guard let talk else { throw NoAnswer() }
         return try await talk.whole(file)
     }
+    func stop(command: String, of message: String) { talk?.stop(command: command, of: message) }
+    func output(of command: String) async throws -> URL {
+        guard let talk else { throw NoAnswer() }
+        return try await talk.output(of: command)
+    }
+    func hasRun() async throws -> Bool { try await talk?.hasRun() ?? false }
+    func clearFiles() async throws {
+        guard let talk else { throw NoAnswer() }
+        try await talk.clearFiles()
+    }
     func show(beside: Beside?) { if self.beside != beside { self.beside = beside } }
     func show(attached: [Attached]) { if self.attached != attached { self.attached = attached } }
 
@@ -395,6 +428,9 @@ enum Activity: Equatable, Sendable {
         messages = new
         let wait = new.last(where: \.waitsForPerson)
         if waiting != wait { waiting = wait }
+        var ran: [String: [Ran]] = [:]
+        for message in new { if case .answer(let answer) = message.kind, !answer.commands.isEmpty { ran[message.id] = answer.commands } }
+        if commands != ran { commands = ran }
         let answers = new.contains { if case .answer(let answer) = $0.kind { answer.state != .done } else { false } }
         if isAnswering != answers { isAnswering = answers }
         for change in Self.changes(from: old, to: new, mine: mine) { changed?(change) }
@@ -411,6 +447,13 @@ enum Activity: Equatable, Sendable {
                     guard !after.tasks.isEmpty else { return [.replaced] }
                     all.append(.tasks(now.id))
                     before.tasks = after.tasks
+                    if before == after { continue }
+                }
+                // A command can go on after the answer, and what was done for it leads to them.
+                if before.commands != after.commands {
+                    guard before.leadsToCommands == after.leadsToCommands || before.state != .done else { return [.replaced] }
+                    all.append(.commands(now.id))
+                    before.commands = after.commands
                     if before == after { continue }
                 }
                 guard before.state != .done else { return [.replaced] }

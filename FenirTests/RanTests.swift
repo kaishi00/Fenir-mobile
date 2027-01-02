@@ -1,0 +1,170 @@
+import Foundation
+import Testing
+@testable import Fenir
+
+/// A bot with one answer that ran commands. One of them goes on.
+private final class Runs: Way, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _did: [String] = [], _refuses = false, _isGone = false, _state = "running"
+    var did: [String] { lock.withLock { _did } }
+    var refuses: Bool { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
+    var isGone: Bool { get { lock.withLock { _isGone } } set { lock.withLock { _isGone = newValue } } }
+    private let stopping: Bool
+    init(stopping: Bool = false) { self.stopping = stopping }
+
+    func listen(_: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> {
+        AsyncThrowingStream { into in
+            into.yield(.began(status: 200, type: "text/event-stream"))
+            into.yield(.bytes(Data("id: p1\ndata: {\"kind\":\"start\"}\n\n".utf8)))
+        }
+    }
+
+    func ask(_ method: String, _ path: String, headers _: [String: String], body: Data?, within _: TimeInterval) async throws -> Heard {
+        func answer(_ what: [String: Any], _ status: Int = 200) throws -> Heard { Heard(status: status, body: try JSONSerialization.data(withJSONObject: what)) }
+        let chat: [String: Any] = ["id": "c", "bot": "b", "kind": "bot-chat", "n": 5, "title": "", "created": 1, "active": 9, "doing": "nothing"]
+        if path.hasSuffix("/read") { return try answer(["error": "Not here."], 404) }
+        if method != "GET" {
+            lock.withLock { _did.append("\(method) \(path) \(body.map { String(decoding: $0, as: UTF8.self) } ?? "")") }
+            if isGone { throw NoAnswer() }
+            return refuses ? try answer(["error": "This command isn’t there."], 404) : try answer([:])
+        }
+        switch path {
+        case "/v1/bots": return try answer(["bots": [["id": "b", "n": 1, "name": "Kiko", "chat": "c", "created": 1]]])
+        case "/v1/chats": return try answer(["chats": [chat]])
+        case "/v1/chats/c": return try answer(["chat": chat, "memories": 0, "files": 0, "ran": true])
+        case "/v1/chats/c/messages":
+            var long: [String: Any] = ["kind": "command", "id": "long", "text": "make all\nmake test", "boxed": false, "sites": [], "state": "running", "code": NSNull(), "why": NSNull(), "output": NSNull()]
+            if stopping { long["stopping"] = true; long["machine"] = "workshop" }
+            return try answer(["messages": [["id": "m", "chat": "c", "n": 5, "created": 2, "text": "It builds.", "from": "model", "state": "done", "model": ["account": "a", "model": "m"], "did": [long]]]])
+        default: return try answer(["error": "Not there."], 404)
+        }
+    }
+    func load(_ path: String, headers _: [String: String], to: URL) async throws -> Int {
+        lock.withLock { _did.append("LOAD \(path)") }
+        guard path == "/v1/chats/c/commands/long/output" else { return 404 }
+        try Data("all of it".utf8).write(to: to)
+        return 200
+    }
+}
+
+@MainActor struct RanTests {
+    private func command(_ id: String, _ more: [String: Any] = [:]) throws -> Wire.Did.Command {
+        let whole: [String: Any] = ["kind": "command", "id": id, "text": "ls", "boxed": true, "sites": [String](), "state": "ended", "code": 0, "why": NSNull(), "output": NSNull()].merging(more) { $1 }
+        return try JSONDecoder().decode(Wire.Did.Command.self, from: JSONSerialization.data(withJSONObject: whole))
+    }
+    private func ran(_ more: [String: Any] = [:]) throws -> Ran { Ran(try command("x", more)) }
+    private func answer(_ commands: [Ran], _ state: Answer.State = .done, steps: Int = 1) -> Answer {
+        var answer = Answer(text: "Done.", state: state)
+        answer.commands = commands
+        answer.steps = Array(repeating: Step(tool: "run", of: nil), count: steps)
+        return answer
+    }
+
+    @Test(.shows("commands.run")) func howItWentIsSaid() throws {
+        #expect(try ran().words == "Ran" && ran(["code": 127]).words == "Ended with error 127" && ran(["state": "running"]).words == "Running")
+        #expect(try ran(["state": "unknown"]).words == "Nobody knows how it ended" && ran(["state": "refused"]).words == "Didn’t run")
+        #expect(try ran(["machine": "workshop", "state": "stopped"]).words == "Stopped on workshop")
+        // Without its number nobody can say that it went well, and a state of a newer Fenir isn't taken for another one.
+        #expect(try ran(["code": NSNull()]).state == .unknown && ran(["state": "paused"]).state == .other && !ran(["state": "paused"]).canStop)
+        #expect(try ran(["text": NSNull()]).short == "This command was forgotten." && ran(["text": "\n cd a\nmake"]).short == "cd a")
+        // An older server says less.
+        #expect(try JSONDecoder().decode(Wire.Did.Command.self, from: Data(#"{"kind":"command","id":"a","state":"running"}"#.utf8)).text == nil)
+    }
+
+    @Test(.shows("commands.run")) func whatItCouldDoIsSaid() throws {
+        #expect(try ran().could?.hasSuffix("reach no site.") == true)
+        #expect(try ran(["web": true, "sites": ["a.example"]]).could?.hasSuffix("reach any public site and a.example.") == true)
+        #expect(try ran(["boxed": false]).could == "With all that your own account on that computer can do.")
+        #expect(try ran(["machine": "workshop", "boxed": true]).could == "On workshop, with all that the account there can do.")
+        #expect(try ran(["state": "refused"]).could == nil)
+    }
+
+    @Test(.shows("work.output")) func whatIsMissingOfAnOutputIsSaidWhereItIsMissing() throws {
+        let part: [String: Any] = ["head": "begün", "tail": "end", "bytes": 5009]
+        #expect(try ran(["output": ["head": "begün", "tail": "end", "bytes": 9]]).printed == "begünend", "bytes are counted, not letters")
+        #expect(try ran(["output": part]).printed?.contains("still on its way") == true)
+        #expect(try ran(["output": part, "rest": "lost"]).printed?.contains("wasn’t kept") == true)
+        let saved = try #require(try ran(["output": part, "rest": "saved"]).printed)
+        #expect(saved.hasPrefix("begün\n… ") && saved.hasSuffix(" …\nend") && saved.contains("in the whole output"))
+        #expect(try ran().silence == "It printed nothing." && ran(["rest": "lost"]).silence == "What it printed isn’t kept anymore.")
+        #expect(try ran(["state": "running"]).silence == nil && ran(["state": "unknown"]).silence == nil)
+    }
+
+    @Test(.shows("commands.see")) func whatGoesOnStandsUnderTheAnswerAndTheRestIsBehindItsLine() throws {
+        let ended = Ran(try command("a")), failed = Ran(try command("b", ["code": 1])), runs = Ran(try command("c", ["state": "running"])), lost = Ran(try command("d", ["state": "unknown"]))
+        #expect(RanBelow(answer([ended, failed])) == nil && answer([ended, failed]).leadsToCommands)
+        #expect(RanBelow(answer([ended, runs, lost]))?.shown.map(\.id) == ["c", "d"])
+        // While the bot works the last one stays, until the next one runs.
+        #expect(RanBelow(answer([ended, failed], .thinking))?.shown.map(\.id) == ["b"])
+        #expect(RanBelow(answer([ended, runs], .writing))?.shown.map(\.id) == ["c"])
+        // Without that line, all of them are under it. What goes on is never folded away.
+        let many = try [Ran(command("0", ["state": "running"]))] + (1...6).map { Ran(try command("\($0)")) }
+        let below = try #require(RanBelow(answer(many, steps: 0)))
+        #expect(below.shown.map(\.id) == ["0", "4", "5", "6"] && below.more == 3)
+    }
+
+    @Test(.shows("commands.see")) func oneThatEndsAfterItsAnswerChangesOnlyItsOwnRow() throws {
+        func message(_ commands: [Ran], _ state: Answer.State = .done) -> Message { Message(id: "m", at: .now, kind: .answer(answer(commands, state))) }
+        let runs = Ran(try command("a", ["state": "running"])), ended = Ran(try command("a"))
+        #expect(Conversation.changes(from: [message([runs])], to: [message([ended])]) == [.commands("m")])
+        #expect(Conversation.changes(from: [message([runs], .writing)], to: [message([ended])]) == [.commands("m"), .finished("m")])
+        #expect(Conversation.changes(from: [message([])], to: [message([ended])]) == [.replaced], "its line leads somewhere now")
+    }
+
+    private func feed(_ way: Runs) async throws -> (Feed, Conversation) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let live = Live(me: Wire.Me(person: "ana", name: "Ana", role: "owner", session: "s"), asker: Asker(way: way, secret: "x"), saves: Saves(person: "ana", in: folder))
+        let feed = Feed(live: live, address: URL(string: "http://fenir.local")!)
+        live.begin()
+        await until("the bot is there") { feed.household.conversations.contains { $0.id == "c" } }
+        let talk = try #require(feed.household.conversations.first { $0.id == "c" })
+        talk.isOpen = true
+        await until("its command is there") { talk.commands["m"]?.count == 1 }
+        return (feed, talk)
+    }
+
+    @Test(.shows("commands.see")) func oneThatRunsIsStoppedOnce() async throws {
+        let way = Runs(), (feed, talk) = try await feed(way)
+        defer { feed.live.end(forget: true) }
+        talk.stop(command: "long", of: "m")
+        #expect(talk.commands["m"]?.first?.isAsked == true, "it shows at once")
+        talk.stop(command: "long", of: "m")
+        talk.stop(command: "another", of: "m")
+        await until("it was asked") { !way.did.isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(way.did == ["POST /v1/chats/c/commands/long/stop {}"] && talk.commands["m"]?.first?.isAsked == true)
+    }
+
+    @Test(.shows("commands.see")) func aStopThatDidNotWorkIsSaidAndCanBeTriedAgain() async throws {
+        let way = Runs(), (feed, talk) = try await feed(way)
+        defer { feed.live.end(forget: true) }
+        way.refuses = true
+        talk.stop(command: "long", of: "m")
+        await until("it says why") { talk.commands["m"]?.first?.problem == "This command isn’t there." }
+        #expect(talk.commands["m"]?.first?.isAsked == false)
+        (way.refuses, way.isGone) = (false, true)
+        talk.stop(command: "long", of: "m")
+        await until("it says that it may go on") { talk.commands["m"]?.first?.problem?.contains("may go on") == true }
+        #expect(way.did.count == 2)
+    }
+
+    @Test(.shows("commands.see")) func nobodyHasToWaitForAComputerThatIsAway() async throws {
+        let way = Runs(stopping: true), (feed, talk) = try await feed(way)
+        defer { feed.live.end(forget: true) }
+        #expect(talk.commands["m"]?.first?.isStopping == true && talk.commands["m"]?.first?.isAsked == false)
+        talk.stop(command: "long", of: "m")
+        await until("it was asked") { way.did == [#"POST /v1/chats/c/commands/long/stop {"wait":false}"#] }
+    }
+
+    @Test(.shows("work.output", "work.clear")) func allThatItPrintedComesAndItsFilesGo() async throws {
+        let way = Runs(), (feed, talk) = try await feed(way)
+        defer { feed.live.end(forget: true) }
+        #expect(try String(contentsOf: try await talk.output(of: "long"), encoding: .utf8) == "all of it")
+        await #expect(throws: NoAnswer.self) { try await talk.output(of: "../other") }
+        #expect(try await talk.hasRun())
+        try await talk.clearFiles()
+        #expect(way.did == ["LOAD /v1/chats/c/commands/long/output", "DELETE /v1/chats/c/commands/files "])
+        way.isGone = true
+        await #expect(throws: NoAnswer.self) { try await talk.clearFiles() }
+    }
+}

@@ -300,6 +300,14 @@ struct BotFacts: Equatable, Sendable {
         }
     }
 
+    /// All that a command printed.
+    func look(atOutputOf command: String, of conversation: Conversation) async {
+        do {
+            let here = try await conversation.output(of: command)
+            if current == conversation.id { stage?.look(at: here, Attached(id: command, name: here.lastPathComponent, size: 0)) }
+        } catch is CancellationError {} catch { stage?.tell(error.inWords, settings: false) }
+    }
+
     /// `picked`: `count` files that come as soon as the system has them.
     func attach(count: Int, to id: String, _ picked: @escaping () async -> (files: [Picked], failed: Int)) {
         guard let conversation = conversation(id), count > 0 else { return }

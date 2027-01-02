@@ -195,6 +195,7 @@ struct BesidePage: View {
                         title = it.title
                         isRenaming = true
                     }
+                    ClearFiles(conversation: conversation, line: true)
                     ListRow(title: .delete, sign: "trash", line: true, leads: false) { asksToDelete = true }
                 }
                 .padding(.horizontal, 24)

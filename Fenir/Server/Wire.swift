@@ -85,6 +85,8 @@ enum Wire {
     /// What a task is about and how far it is.
     struct Job: Codable, Equatable, Sendable {
         enum State: String, Codable, Sendable { case queued, running, waiting, done, partly, failed, stopped }
+        /// It waits for others, or never began because of one. The person can have it begin all the same.
+        var canBegin: Bool { why == "others" || why == "before" }
         var from: String
         var goal: String
         var state: State
@@ -230,6 +232,14 @@ enum Wire {
             var code: Int?
             var why: String?
             var output: Output?
+            /// Where else than on Fenir's own computer.
+            var machine: String?
+            var sites: [String]?
+            /// It could reach any public site.
+            var web: Bool?
+            /// "saved" or "lost": all of a long output.
+            var rest: String?
+            var stopping: Bool?
         }
         struct Task: Codable, Equatable, Sendable {
             var kind = "task"

@@ -123,6 +123,11 @@ final class Busy: Way, @unchecked Sendable {
         #expect(feed.household.besides.first { $0.id == "waits" }?.state == .running)
     }
 
+    @Test(.shows("task.steer")) func oneThatIsBlockedBeginsToo() throws {
+        func job(_ why: String) throws -> Wire.Job { try JSONDecoder().decode(Wire.Job.self, from: Data(#"{"from":"c","goal":"x","state":"failed","used":0,"why":"\#(why)"}"#.utf8)) }
+        #expect(try job("before").canBegin && job("others").canBegin && !job("answer").canBegin)
+    }
+
     @Test func aSessionGoesForGoodAndARefusalIsSaid() async throws {
         let feed = await feed()
         defer { feed.live.end(forget: true) }
