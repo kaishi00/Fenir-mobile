@@ -304,6 +304,21 @@ struct HomeAddressTests {
         await until("it is found by what stands there") { next.step == .signIn }
     }
 
+    /// At home it is found by itself, and from elsewhere by what the invitation said.
+    @MainActor @Test func choosingItAtHomeKeepsHowItIsReachedFromElsewhere() async throws {
+        let home = TwoPeople(), one = try #require(Nearby(service: "a", ["key": key, "name": "homeserver"])), other = try #require(Nearby(service: "b", ["key": String(repeating: "cd", count: 32), "name": "other"]))
+        let before = "fenir://open#k=\(key)&r=https%3A%2F%2Frelay.example.com&a=192.168.1.9%3A1&u=https%3A%2F%2Ffenir.example.com"
+        for (chosen, keeps) in [(one, true), (other, false)] {
+            var saved: String?
+            let gate = Gate(before: before, device: "iPhone", way: { _ in home }, numbers: numbers, around: Around(look: { AsyncStream { $0.finish() } }, at: { _ in ["192.168.1.20:8420"] }), remember: { saved = $0 }) { _, _, _, _ in }
+            gate.choose(chosen)
+            await until("it asks who they are") { gate.step == .signIn }
+            let link = try #require(saved.flatMap { URL(string: $0) }?.link)
+            #expect(link.key == chosen.key && link.at == ["192.168.1.20:8420"])
+            #expect(link.relay == (keeps ? "https://relay.example.com" : nil) && link.address == (keeps ? "https://fenir.example.com" : nil))
+        }
+    }
+
     /// It crashed, and stays announced for two minutes.
     @MainActor @Test func oneThatDoesntAnswerLeavesTheList() async throws {
         let all = try ["ab", "cd"].map { try #require(Nearby(service: $0, ["key": String(repeating: $0, count: 32), "name": $0])) }

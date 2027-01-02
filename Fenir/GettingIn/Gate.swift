@@ -161,7 +161,7 @@ import Observation
 
     func choose(_ one: Nearby) {
         work(.looking) { [self] in
-            guard let found = one.place(at: await network.at(one)), let address = try? Address(found.absoluteString), found.link?.at.isEmpty == false else {
+            guard let found = one.place(at: await network.at(one), before: known?.link), let address = try? Address(found.absoluteString), found.link?.at.isEmpty == false else {
                 problem = String(localized: "That Fenir doesn’t answer any more. Is its computer still on?")
                 return
             }

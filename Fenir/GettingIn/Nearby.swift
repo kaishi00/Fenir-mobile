@@ -24,7 +24,12 @@ struct Nearby: Hashable, Identifiable, Sendable {
         return all.sorted { ($0.name, $0.key, $0.service) < ($1.name, $1.key, $1.service) }.filter { seen.insert($0.key).inserted }
     }
 
-    func place(at: [String]) -> URL? { AppLink(key: key, at: at, name: name).place }
+    /// `before`: what was known of a Fenir. If it is this one, how it is reached from elsewhere stays.
+    func place(at: [String], before: AppLink? = nil) -> URL? {
+        var link = AppLink(key: key, at: at, name: name)
+        if let before, before.key == key { (link.relay, link.address) = (before.relay, before.address) }
+        return link.place
+    }
 }
 
 /// How the app looks around in the network at home.

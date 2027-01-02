@@ -10,7 +10,7 @@ struct Scanner: View {
     let cancel: () -> Void
 
     /// iOS asks the first time.
-    static func isAllowed() async -> Bool { await AVCaptureDevice.requestAccess(for: .video) && DataScannerViewController.isSupported }
+    static func isAllowed() async -> Bool { DataScannerViewController.isSupported ? await AVCaptureDevice.requestAccess(for: .video) : false }
 
     var body: some View {
         Camera(found: found, fails: fails)
