@@ -84,7 +84,7 @@ private final class Three: Way, @unchecked Sendable {
         #expect(Wire.Bot.inOrder(all, wanted: ["old", "second", "first"]).map(\.id) == ["old", "second", "first", "new"])
     }
 
-    @Test(.shows("bot.order")) func itShowsAtOnceAndTheLastOneCounts() async throws {
+    @Test(.shows("bot.order")) func itShowsAtOnceTheLastOneCountsAndNoneIsLeftForTheNextPerson() async throws {
         let way = Three(), folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let live = Live(me: Wire.Me(person: "ana", name: "Ana", role: "owner", session: "s"), asker: Asker(way: way, secret: "x"), saves: Saves(person: "ana", in: folder))
         let feed = Feed(live: live, address: URL(string: "http://fenir.local")!)
@@ -106,16 +106,32 @@ private final class Three: Way, @unchecked Sendable {
         way.refuses = true
         await #expect(throws: Refused.self) { try await feed.order(["chat-a", "chat-b", "chat-c"]) }
         #expect(shown() == "CBA", "it is back as Fenir has it")
-        // One that failed says nothing once the person has another, and none goes out after they signed out.
+        // One that failed says nothing once the person has another.
+        way.holds = true
+        let passed = order("acb")
+        await until("the first is on its way") { way.did.count == 4 && shown() == "ACB" }
+        let newer = order("cab")
+        await until("the newer one shows") { shown() == "CAB" }
+        way.holds = false
+        try await passed.value
+        await #expect(throws: Refused.self) { try await newer.value }
+        // None goes out after the person signed out.
         way.holds = true
         let failed = order("abc")
-        await until("it is on its way") { way.did.count == 4 }
+        await until("it is on its way") { way.did.count == 6 }
         let last = order("bac")
         await until("the other one shows") { shown() == "BAC" }
         live.end(forget: true)
-        way.holds = false
-        try await failed.value
+        // Ben signs in on the same phone while it is still on its way.
+        let bens = Live(me: Wire.Me(person: "ben", name: "Ben", role: "member", session: "t"), asker: Asker(way: way, secret: "y"), saves: Saves(person: "ben", in: folder))
+        let ben = Feed(live: bens, address: URL(string: "http://fenir.local")!)
+        defer { bens.end(forget: true) }
+        bens.begin()
+        await until("Ben's are there") { ben.household.conversations.count == 3 }
+        (way.refuses, way.holds) = (false, false)
+        try? await failed.value
         try await last.value
-        #expect(way.did.count == 4)
+        #expect(way.did.count == 6, "Ana's last one never goes out")
+        #expect(ben.household.conversations.map(\.bot.name).joined() == "CBA", "and what came late for Ana changes nothing for Ben")
     }
 }
