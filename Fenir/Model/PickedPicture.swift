@@ -18,19 +18,19 @@ struct PickedPicture: Sendable {
     let first: UIImage
     /// As wide and high as it is when it stands upright.
     let size: CGSize
-    /// Of a film.
-    var seconds = 0.0
+    /// Of a film: how long its pictures go on, and when they begin. Its sound can be longer.
+    var seconds = 0.0, begins = 0.0
 
     /// For the person.
     struct CantOpen: Error {}
 
     static func open(_ picked: Picked) async throws -> PickedPicture {
         if let source = CGImageSourceCreateWithURL(picked.file as CFURL, nil), let type = CGImageSourceGetType(source) as String?, UTType(type)?.conforms(to: .image) == true {
-            guard let first = small(source, longest: 1600), let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let one = about[kCGImagePropertyPixelWidth] as? Double, let other = about[kCGImagePropertyPixelHeight] as? Double else { throw CantOpen() }
-            // What is saved on its side stands upright in `first`.
-            let size = (one > other) == (first.width > first.height) ? CGSize(width: one, height: other) : CGSize(width: other, height: one)
-            // Some photos hold more than one picture, and don't move.
+            // Some photos hold more than one picture, and don't move. One that moves is taken as it lies, since each part of it is.
             let moves = CGImageSourceGetCount(source) > 1 && time(of: 0, in: source) != nil
+            guard let first = small(source, longest: 1600, upright: !moves), let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let one = about[kCGImagePropertyPixelWidth] as? Double, let other = about[kCGImagePropertyPixelHeight] as? Double else { throw CantOpen() }
+            let onItsSide = !moves && (5...8).contains(about[kCGImagePropertyOrientation] as? Int ?? 1)
+            let size = onItsSide ? CGSize(width: other, height: one) : CGSize(width: one, height: other)
             return try PickedPicture(kind: moves ? .moving(Data(contentsOf: picked.file, options: .mappedIfSafe)) : .still, file: picked.file, first: UIImage(cgImage: first), size: size)
         }
         // A film is only opened by its name's end.
@@ -39,11 +39,11 @@ struct PickedPicture: Sendable {
             try FileManager.default.moveItem(at: picked.file, to: file)
             let film = AVURLAsset(url: file)
             guard let track = try await film.loadTracks(withMediaType: .video).first else { throw CantOpen() }
-            let (natural, turned) = try await track.load(.naturalSize, .preferredTransform), seconds = try await film.load(.duration).seconds
+            let (natural, turned, range) = try await track.load(.naturalSize, .preferredTransform, .timeRange), seconds = range.duration.seconds, begins = range.start.seconds
             let size = CGRect(origin: .zero, size: natural).applying(turned).size
-            guard size.width > 0, size.height > 0, seconds.isFinite, seconds > 0 else { throw CantOpen() }
-            let first = try await pictures(of: film, largest: CGSize(width: 1600, height: 1600)).image(at: .zero).image
-            return PickedPicture(kind: .film, file: file, first: UIImage(cgImage: first), size: size, seconds: seconds)
+            guard size.width > 0, size.height > 0, seconds.isFinite, seconds > 0, begins.isFinite else { throw CantOpen() }
+            let first = try await pictures(of: film, largest: CGSize(width: 1600, height: 1600)).image(at: range.start).image
+            return PickedPicture(kind: .film, file: file, first: UIImage(cgImage: first), size: size, seconds: seconds, begins: begins)
         } catch {
             try? FileManager.default.removeItem(at: file)
             if Task.isCancelled { throw CancellationError() }
@@ -97,7 +97,7 @@ struct PickedPicture: Sendable {
             let near = CMTime(seconds: each / 2, preferredTimescale: 6000)
             (take.requestedTimeToleranceBefore, take.requestedTimeToleranceAfter) = (near, near)
             var frames: [WebP.Frame] = [], done = 0
-            for await one in take.images(for: (0..<count).map { CMTime(seconds: from + (Double($0) + 0.5) * each, preferredTimescale: 6000) }) {
+            for await one in take.images(for: (0..<count).map { CMTime(seconds: begins + from + (Double($0) + 0.5) * each, preferredTimescale: 6000) }) {
                 try Task.checkCancellation()
                 if let image = try? one.image, let square = Self.square(image, part) {
                     frames.append(WebP.Frame(picture: square, ms: each * 1000))
@@ -120,13 +120,13 @@ struct PickedPicture: Sendable {
         return take
     }
 
-    /// Upright. Never opens all of a large photo at once.
-    private static func small(_ source: CGImageSource, longest: Int) -> CGImage? {
-        CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary)
+    /// Never opens all of a large photo at once.
+    private static func small(_ source: CGImageSource, longest: Int, upright: Bool = true) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: upright, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary)
     }
 
     /// How long one of them shows, in milliseconds. Nil if it says nothing of that.
-    private static func time(of n: Int, in source: CGImageSource) -> Double? {
+    static func time(of n: Int, in source: CGImageSource) -> Double? {
         guard let about = CGImageSourceCopyPropertiesAtIndex(source, n, nil) as? [CFString: Any] else { return nil }
         let kinds = [(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime), (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
                      (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime), (kCGImagePropertyHEICSDictionary, kCGImagePropertyHEICSUnclampedDelayTime, kCGImagePropertyHEICSDelayTime)]

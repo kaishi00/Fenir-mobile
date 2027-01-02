@@ -3,11 +3,11 @@ import SwiftUI
 
 /// A part of a film, again and again. Without its sound, so that music from another app goes on.
 struct FilmPart: UIViewRepresentable {
-    let file: URL
+    let source: PickedPicture
     let from: Double, long: Double
     let plays: Bool
 
-    func makeUIView(context _: Context) -> FilmView { FilmView(file) }
+    func makeUIView(context _: Context) -> FilmView { FilmView(source.file) }
     func updateUIView(_ view: FilmView, context _: Context) { view.show(from: from, long: long, plays: plays) }
     static func dismantleUIView(_ view: FilmView, coordinator _: ()) { view.end() }
 }
@@ -29,7 +29,7 @@ final class FilmView: UIView {
         opening = Task { [weak self] in
             let film = AVURLAsset(url: file), silent = AVMutableComposition()
             guard let track = try? await film.loadTracks(withMediaType: .video).first, let (range, turned) = try? await track.load(.timeRange, .preferredTransform),
-                  let own = silent.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid), (try? own.insertTimeRange(range, of: track, at: range.start)) != nil, !Task.isCancelled else { return }
+                  let own = silent.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid), (try? own.insertTimeRange(range, of: track, at: .zero)) != nil, !Task.isCancelled else { return }
             own.preferredTransform = turned
             self?.play(AVPlayerItem(asset: silent))
         }

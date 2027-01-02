@@ -99,6 +99,7 @@ import UIKit
     }
 
     private func lists() {
+        dropPictures()
         let bots = Wire.Bot.inOrder(live.known.state.bots.values, wanted: order)
         let before = Dictionary(uniqueKeysWithValues: household.conversations.map { ($0.id, $0) })
         var all: [Conversation] = [], facts: [Bot.ID: BotFacts] = [:]
@@ -243,31 +244,40 @@ import UIKit
 
     private func fetch(_ id: String, of bot: String) {
         guard fetching.insert(id).inserted else { return }
-        Task { [weak self, live] in
+        Task { [weak self] in
             // Larger than any place it is shown in.
-            let data = await live.picture(id, of: bot), picture = if let data { await UIImage.small(data, longest: 320) } else { UIImage?.none }
-            guard let self else { return }
-            guard let picture else {
-                // It is tried again when something of the bots changes.
-                self.fetching.remove(id)
-                return
-            }
+            let picture = await self?.untilItComes(id, of: bot, moving: false) { await UIImage.small($0, longest: 320) }
+            self?.fetching.remove(id)
+            guard let self, let picture else { return }
             self.pictures[id] = picture
             self.lists()
         }
     }
     private func fetchMoving(_ id: String, of bot: String) {
         guard fetchingMoving.insert(id).inserted else { return }
-        Task { [weak self, live] in
-            let data = await live.picture(id, of: bot, moving: true)
-            guard let self else { return }
-            guard let data else {
-                self.fetchingMoving.remove(id)
-                return
-            }
+        Task { [weak self] in
+            let data = await self?.untilItComes(id, of: bot, moving: true) { $0 }
+            self?.fetchingMoving.remove(id)
+            guard let self, let data else { return }
             self.moving[id] = data
             self.lists()
         }
+    }
+    /// Asks again, later each time, as long as the bot has this picture. Nil once it has another one.
+    private func untilItComes<T: Sendable>(_ id: String, of bot: String, moving: Bool, as made: @Sendable (Data) async -> T?) async -> T? {
+        var pause = Duration.seconds(1)
+        while !live.over, live.known.state.bots[bot]?.picture?.id == id {
+            if let data = await live.picture(id, of: bot, moving: moving), let all = await made(data) { return live.known.state.bots[bot]?.picture?.id == id ? all : nil }
+            try? await Task.sleep(for: pause)
+            pause = min(pause * 2, .seconds(300))
+        }
+        return nil
+    }
+    /// Those that no bot has any more.
+    private func dropPictures() {
+        let has = Set(live.known.state.bots.values.compactMap(\.picture?.id))
+        if !pictures.keys.allSatisfy(has.contains) { pictures = pictures.filter { has.contains($0.key) } }
+        if !moving.keys.allSatisfy(has.contains) { moving = moving.filter { has.contains($0.key) } }
     }
 }
 

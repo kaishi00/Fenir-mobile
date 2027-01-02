@@ -23,6 +23,8 @@ struct OwnPictureTests {
         #expect(one.still.count < 1 << 19 && one.color.wholeMatch(of: /#[0-9a-f]{6}/) != nil)
         let some = try #require(OwnPicture(frames(4, ms: 100), id: "a"))
         #expect(letters(some.moving, 0, 4) == "RIFF" && letters(some.moving, 30, 34) == "ANIM")
+        // The same one again and again doesn't move.
+        #expect(try #require(OwnPicture(Array(repeating: frames(1, ms: 100)[0], count: 4), id: "a")).moving == nil)
     }
 
     /// Whatever it is, it is made to fit. Nobody is refused.

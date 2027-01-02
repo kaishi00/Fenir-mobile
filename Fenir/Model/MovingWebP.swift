@@ -93,7 +93,8 @@ struct OwnPicture: Equatable, Sendable {
             let from = 1 - 1 / Double(n + 1), part = 1 / Double(n + 1) - 1 / Double(n + 2)
             guard let all = WebP.moving(some, quality: how.quality, far: { far(from + part * $0) }) else { return nil }
             if all.count <= largest {
-                moving = some.count > 1 ? all : nil
+                // If what moves isn't in this part of it, only one is left.
+                moving = all.dropFirst(30).prefix(4).elementsEqual("ANIM".utf8) ? all : nil
                 return
             }
         }

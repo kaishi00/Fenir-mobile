@@ -23,7 +23,7 @@ struct PicturePage: View {
                     if let bot = model.conversation(bot)?.bot { Avatar(bot: bot, size: 132, awake: true, moves: true).padding(.top, 12).padding(.bottom, 18) }
                     Text("A photo, a GIF, or a part of a video.").font(.fenir(.text, 15)).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                     Go(title: isOpening ? "Opening it" : "Choose from your photos", busy: "Saving it", trying: removing, isOff: isOpening) { pick(.photos) }
-                    Quiet(title: "Choose a file") { pick(.files) }.disabled(isOpening)
+                    Quiet(title: "Choose a file") { pick(.files) }.disabled(isOpening || removing.isBusy)
                     if model.household.owns[bot]?.hasPicture == true {
                         Quiet(title: "Go back to a drawn face") {
                             removing.go { try await caring().takePicture(from: bot, id: removal); removal = UUID().uuidString; saved += 1 }
@@ -125,7 +125,7 @@ struct PictureChooser: View {
             stage.frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 10)
             Group {
                 slider(.zoom, value: Binding { part.zoom } set: { part.move(closer: $0 / part.zoom) }, in: 1...PicturePart.closest, says: part.zoom.formatted(.percent.precision(.fractionLength(0))))
-                if case .film = source.kind, source.seconds > 1 {
+                if case .film = source.kind, source.seconds > 0.6 {
                     slider(.length, value: Binding { long } set: { long = Self.toEnd($0, source.seconds); from = min(from, source.seconds - long) }, in: 0.5...source.seconds, says: Self.inWords(long))
                     if source.seconds - long > 0.1 {
                         slider("Begins at", value: Binding { from } set: { from = Self.toEnd($0, source.seconds - long) }, in: 0...(source.seconds - long), says: Self.inWords(from))
@@ -182,7 +182,7 @@ struct PictureChooser: View {
     @ViewBuilder private var whole: some View {
         switch source.kind {
         case .moving(let data) where !calm: MovingPicture(data: data, still: source.first)
-        case .film where !calm: FilmPart(file: source.file, from: from, long: long, plays: !isBusy).background { Image(uiImage: source.first).resizable() }
+        case .film: FilmPart(source: source, from: from, long: long, plays: !isBusy && !calm).background { Image(uiImage: source.first).resizable() }
         default: Image(uiImage: source.first).resizable()
         }
     }

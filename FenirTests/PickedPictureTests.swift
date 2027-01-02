@@ -6,19 +6,28 @@ import UniformTypeIdentifiers
 @testable import Fenir
 
 /// What a person picks for a bot, from the file to what goes to Fenir. Each is red on its left and blue on its right.
-@MainActor struct PickedPictureTests {
-    private func drawn(wide: Int = 400, high: Int = 200) throws -> CGImage {
+@MainActor final class PickedPictureTests {
+    private nonisolated let folder = FileManager.default.temporaryDirectory.appending(path: "picked-\(UUID().uuidString)")
+    init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private func drawn(wide: Int = 400, high: Int = 200, mark: Int? = nil) throws -> CGImage {
         let paper = try #require(CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
         paper.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
         paper.fill(CGRect(x: 0, y: 0, width: wide / 2, height: high))
         paper.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
         paper.fill(CGRect(x: wide / 2, y: 0, width: wide - wide / 2, height: high))
+        // Something that moves from one part to the next, near the bottom in the middle.
+        if let mark {
+            paper.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            paper.fill(CGRect(x: 140 + mark * 20, y: 10, width: 20, height: 40))
+        }
         return try #require(paper.makeImage())
     }
-    private func place() -> URL { FileManager.default.temporaryDirectory.appending(path: "picked-\(UUID().uuidString)") }
+    private func place() -> URL { folder.appending(path: UUID().uuidString) }
     private func picture(_ type: UTType, count: Int = 1, about: [CFString: Any] = [:]) throws -> Picked {
         let file = place(), to = try #require(CGImageDestinationCreateWithURL(file as CFURL, type.identifier as CFString, count, nil))
-        for _ in 0..<count { CGImageDestinationAddImage(to, try drawn(), about as CFDictionary) }
+        for n in 0..<count { CGImageDestinationAddImage(to, try drawn(mark: count > 1 ? n : nil), about as CFDictionary) }
         #expect(CGImageDestinationFinalize(to))
         return Picked(file: file, name: "a")
     }
@@ -75,8 +84,12 @@ import UniformTypeIdentifiers
         guard case .moving = source.kind else { Issue.record("it moves"); return }
         let part = PicturePart(wide: 400, high: 200), frames = try await source.frames(part, from: 0, long: 0) { _ in }
         #expect(frames.count == 5 && frames.allSatisfy { abs($0.ms - 200) < 1 })
-        let moving = try await source.made(part, from: 0, long: 0, id: "a") { _ in }.moving
-        #expect(CGImageSourceCreateWithData(try #require(moving) as CFData, nil).map { CGImageSourceGetCount($0) } ?? 0 >= 1)
+        let moving = try #require(await source.made(part, from: 0, long: 0, id: "a") { _ in }.moving), read = try #require(CGImageSourceCreateWithData(moving as CFData, nil))
+        #expect(CGImageSourceGetCount(read) == 5 && PickedPicture.time(of: 1, in: read).map { abs($0 - 200) < 1 } == true)
+        // Nothing moves in its upper corner, so that stands still.
+        var corner = part
+        corner.move(right: -1, down: -1, closer: 4)
+        #expect(try await source.made(corner, from: 0, long: 0, id: "a") { _ in }.moving == nil)
     }
 
     @Test(.shows("bot.picture")) func aPartOfAFilmMoves() async throws {

@@ -85,7 +85,7 @@ struct Dock: View {
         let isOpen = model.currentBot == conversation.id
         let place = showsFaces ? places.slot(at + (model.choosing ? 1 : 0)) : isOpen ? places.inBox : CGPoint(x: places.slot(at).x, y: places.inBox.y)
         return Button { model.open(conversation.id) } label: {
-            Avatar(bot: conversation.bot, size: Places.face, activity: conversation.activity, awake: isOpen, moves: showsFaces && model.current != nil /* at Home the larger ones do */)
+            Avatar(bot: conversation.bot, size: Places.face, activity: conversation.activity, awake: isOpen, moves: showsFaces)
                 .overlay(alignment: conversation.activity == .hasNews ? .topTrailing : .bottomTrailing) {
                     if showsFaces { badge(conversation.activity).offset(x: 6, y: conversation.activity == .hasNews ? -4 : 5).transition(.scale.combined(with: .opacity)) }
                 }

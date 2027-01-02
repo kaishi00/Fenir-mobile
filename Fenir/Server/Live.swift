@@ -443,7 +443,8 @@ import Foundation
         guard let bot = Self.part(bot), let id = Self.part(id) else { return nil }
         let which = moving ? "?moving=true" : ""
         guard let heard = try? await asker.way.ask("GET", "/v1/bots/\(bot)/picture/\(id)\(which)", headers: asker.headers, body: nil, within: 60), heard.status == 200, !over else { return nil }
-        saves.write(picture: name, heard.body)
+        // While it came, the bot can have got another one.
+        if known.state.bots[bot].map({ $0.picture?.id == id }) ?? true { saves.write(picture: name, heard.body) }
         return heard.body
     }
     private static func saved(_ id: String, moving: Bool) -> String { moving ? "\(id) moving" : id }
@@ -461,12 +462,14 @@ import Foundation
             if let moving = picture.moving { saves.write(picture: Self.saved(id, moving: true), moving) }
         }
         change { $0.state.apply(.bot(answer.bot)) }
+        dropPictures()
     }
     /// It has a drawn face again. `id`: of this choice, the same for each try.
     func takePicture(from bot: String, id: String) async throws {
         guard let bot = Self.part(bot), let id = Self.part(id) else { throw NoAnswer() }
         let answer = try await ask(Wire.OneBot.self, "DELETE", "/v1/bots/\(bot)/picture?id=\(id)")
         change { $0.state.apply(.bot(answer.bot)) }
+        dropPictures()
     }
 
     /// Pictures of bots that are gone, or have another one now.
