@@ -256,11 +256,14 @@ private extension PretendFenir {
         var heard = false
         live.changed = { _ in heard = true }
         live.end(forget: true)
+        func left() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] }
+        #expect(left().allSatisfy { $0.hasPrefix("gone-") }, "it is nobody's at once")
         fenir.fate = { _, _ in .answers }
         fenir.say(["kind": "bot", "bot": ["id": "b", "n": 9, "name": "Ana's bot", "model": NSNull(), "chat": "c"]])
         try? await Task.sleep(for: .milliseconds(50))
         #expect(!heard && live.known == Known() && fenir.arrived.isEmpty)
-        #expect((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty != false)
+        // Removing what was put away can take longer on a busy computer.
+        await until("nothing of Ana's is left") { left().isEmpty }
         #expect(open().known == Known())
         ben.end(forget: true)
     }
