@@ -59,7 +59,7 @@ extension URL {
 extension AppLink {
     /// Where the same server is now, by the address that it was found at.
     func again() async -> [String]? {
-        guard let address = address.flatMap({ URL(string: $0) }), let found = try? await Address.find([address], patience: .zero), let link = found.place.link, link.key == key else { return nil }
+        guard let address = address.flatMap({ URL(string: $0) }), let found = try? await Address.find([address], patience: .zero, confirms: false), let link = found.place.link, link.key == key else { return nil }
         return link.at
     }
 }

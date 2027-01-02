@@ -117,6 +117,22 @@ struct HomeAddressTests {
         await #expect(throws: Address.NotOpen.self) { _ = try await Address.find([URL(string: "http://192.168.1.20:8420")!], way: { _ in wrong }, numbers: numbers, patience: .milliseconds(40)) }
     }
 
+    /// It says where its encrypted way is, and nothing answers there.
+    @Test func oneWhoseEncryptedWayIsHeldBackIsSaid() async throws {
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), closed = TwoPeople()
+        closed.offline = true
+        await #expect(throws: Address.NotOpen.self) { _ = try await Address.find([URL(string: "http://192.168.1.20:8420")!], way: { $0.link == nil ? plain as any Way : closed }, numbers: numbers, patience: .milliseconds(40)) }
+    }
+
+    /// Only the phone itself may be asked without encryption. A name can lead anywhere, however it begins.
+    @Test func aNameThatLooksLikeThePhoneIsnt() async throws {
+        for here in ["localhost", "127.0.0.1", "127.3.2.1", "[::1]"] { #expect(Address.isHere(here), "\(here)") }
+        for other in ["127.home.local", "127.0.0.1.local", "127.0.0", "127", "localhost.local", "192.168.1.20"] { #expect(!Address.isHere(other), "\(other)") }
+        let plain = Plain(["setUp": true, "key": key, "port": 45871]), home = TwoPeople()
+        let found = try await Address.find([URL(string: "http://127.home.local:8420")!], way: { $0.link == nil ? plain as any Way : home }, numbers: numbers, patience: .milliseconds(40))
+        #expect(found?.place.link?.key == key)
+    }
+
     @Test func whatAnInstallerShowsIsRead() throws {
         let link = try Address("http://192.168.1.20:8420/start#K7Q2-M4.\(key).45871")
         #expect(link.isStart && link.code == "K7Q2-M4")

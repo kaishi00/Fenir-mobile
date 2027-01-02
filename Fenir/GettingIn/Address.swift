@@ -86,9 +86,9 @@ struct Address: Equatable, Sendable {
     struct NotOpen: Error {}
 
     /// The first place where a Fenir answers. All are asked at once, and a better one that is slower still counts first.
-    /// `numbers`: the IP addresses that a name has.
-    static func find(_ places: [URL], way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20)) async throws(NotOpen) -> Found? {
-        let asked = places.map { place in Task { await look(at: place, over: way(place), numbers, patience) } }
+    /// `numbers`: the IP addresses that a name has. `confirms`: whether an encrypted way has to answer too.
+    static func find(_ places: [URL], way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20), confirms: Bool = true) async throws(NotOpen) -> Found? {
+        let asked = places.map { place in Task { await look(at: place, over: way, numbers, patience, confirms) } }
         defer { for task in asked { task.cancel() } }
         var isThere = false
         for task in asked {
@@ -103,18 +103,23 @@ struct Address: Equatable, Sendable {
 
     /// The first time, iOS asks whether the app may look on the network at home, and says that there is none until the person
     /// has answered. So that isn't taken for a no right away.
-    private static func look(at place: URL, over way: any Way, _ numbers: @Sendable (String) async -> [String], _ patience: Duration) async -> Result<Found?, NotOpen> {
+    private static func look(at place: URL, over way: @Sendable (URL) -> any Way, _ numbers: @Sendable (String) async -> [String], _ patience: Duration, _ confirms: Bool) async -> Result<Found?, NotOpen> {
         let start = ContinuousClock.now
         while !Task.isCancelled {
             let isLate = ContinuousClock.now - start >= patience
             do {
-                let heard = try await way.ask("GET", "/v1/house", headers: [:], body: nil, within: 10)
+                let heard = try await way(place).ask("GET", "/v1/house", headers: [:], body: nil, within: 10)
                 guard heard.status == 200, let house = try? JSONDecoder().decode(Wire.House.self, from: heard.body) else { return .success(nil) }
                 guard let host = place.host(), place.scheme == "http", !isHere(host) else { return .success(Found(place: place, isSetUp: house.setUp)) }
                 // Without encryption it is only asked who it is. All else goes to the one that has this key.
                 if let key = house.key, let port = house.port {
                     let link = AppLink(key: key, at: await numbers(host).map { "\($0):\(port)" }, address: place.absoluteString)
-                    if !link.at.isEmpty, let encrypted = link.place, encrypted.link != nil { return .success(Found(place: encrypted, isSetUp: house.setUp)) }
+                    if !link.at.isEmpty, let encrypted = link.place, encrypted.link != nil {
+                        if !confirms { return .success(Found(place: encrypted, isSetUp: house.setUp)) }
+                        // Something between them can hold it back, and then nobody types a password for nothing.
+                        if let its = try? await way(encrypted).ask("GET", "/v1/house", headers: [:], body: nil, within: 10), its.status == 200,
+                           let house = try? JSONDecoder().decode(Wire.House.self, from: its.body) { return .success(Found(place: encrypted, isSetUp: house.setUp)) }
+                    }
                 }
                 if isLate { return .failure(NotOpen()) }
             } catch let error as URLError where error.code == .notConnectedToInternet && isNear(place.host() ?? "") && !isLate {} catch {
@@ -126,7 +131,10 @@ struct Address: Equatable, Sendable {
         return .success(nil)
     }
     /// What goes there never leaves the phone.
-    private static func isHere(_ host: String) -> Bool { host == "localhost" || host == "::1" || host == "[::1]" || host.hasPrefix("127.") }
+    static func isHere(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        return ["localhost", "::1", "[::1]"].contains(host.lowercased()) || parts.count == 4 && !parts.contains(nil) && parts[0] == 127
+    }
 }
 
 /// The IP addresses behind a name at home.

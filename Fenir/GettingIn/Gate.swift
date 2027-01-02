@@ -111,7 +111,7 @@ import Observation
         work(.looking) { [self] in
             let found: Address.Found?
             do { found = try await Address.find(address.places, way: way, numbers: numbers) } catch {
-                problem = String(localized: "Your Fenir is there, but it isn’t ready for the app yet. Try again in a moment.")
+                problem = String(localized: "Your Fenir is there, but the app can’t connect to it encrypted. Try again in a moment. If that doesn’t help, a firewall on its computer may hold it back.")
                 return
             }
             guard let found else {
