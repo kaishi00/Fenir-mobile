@@ -301,8 +301,10 @@ struct HomeAddressTests {
         let home = TwoPeople()
         home.isNew = true
         let gate = Gate(device: "iPhone", way: { _ in home }, numbers: numbers) { _, _, _, _ in }
-        gate.take("WIFI:T:WPA;S:home;;")
-        #expect(gate.problem != nil && gate.step == .place && gate.place.isEmpty)
+        for other in ["WIFI:T:WPA;S:home;;", "https://example.com", "https://example.com/menu#drinks", "homeserver"] {
+            gate.take(other)
+            #expect(gate.problem != nil && gate.step == .place && gate.place.isEmpty && gate.busy == nil, "\(other)")
+        }
         gate.take("http://192.168.1.20:8420/start#K7Q2.\(key).45871")
         await until("it asks who they are") { gate.step == .yourself }
         gate.take("https://fenir.example.com")

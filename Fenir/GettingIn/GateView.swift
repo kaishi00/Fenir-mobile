@@ -69,7 +69,7 @@ struct GateView: View {
             // iOS asks for the network at home then, on the page that says what for.
             .task(id: gate.step == .place) { if gate.step == .place { await gate.lookNearby() } }
             .sheet(isPresented: $scans) {
-                Scanner { scans = false; gate.take($0) } cancel: { scans = false }
+                Scanner { scans = false; gate.take($0) } fails: { scans = false; gate.cantScan() } cancel: { scans = false }
             }
         }
     }

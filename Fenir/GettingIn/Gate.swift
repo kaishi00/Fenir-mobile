@@ -147,11 +147,12 @@ import Observation
     /// What the camera read.
     func take(_ scanned: String) {
         guard step == .place, busy == nil else { return }
-        guard (try? Address(scanned)) != nil else { return problem = String(localized: "That code isn’t from Fenir.") }
+        // Any code with an address in it would do for that, and nothing is asked because of one that is for something else.
+        guard let address = try? Address(scanned), address.code != nil || address.places.contains(where: { $0.link != nil }) else { return problem = String(localized: "That code isn’t from Fenir.") }
         place = scanned
         find()
     }
-    func cantScan() { problem = String(localized: "The app may not use the camera. You can allow it in the iPhone’s Settings, or type the address.") }
+    func cantScan() { problem = String(localized: "The camera can’t be used. You can allow it in the iPhone’s Settings, or type the address.") }
 
     /// Whether this phone was signed in to it before.
     func knows(_ one: Nearby) -> Bool { known?.link?.key == one.key }
