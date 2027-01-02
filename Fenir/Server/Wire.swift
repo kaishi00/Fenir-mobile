@@ -47,6 +47,8 @@ enum Wire {
         var browser: Bool?
         var commands: String?
         var taskModel: Choice?
+        /// Where the person put it among their bots. Nil where they never did.
+        var place: Int?
     }
 
     struct Chat: Codable, Equatable, Identifiable, Sendable {

@@ -99,7 +99,7 @@ struct Sign: View {
                 .frame(width: size * 0.56, height: size * 0.56).rotationEffect(.degrees(45))
                 .frame(width: size, height: size)
         case .thinks, .writes, .works:
-            TimelineView(.animation(paused: calm)) { time in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { time in
                 Canvas { context, _ in
                     context.scaleBy(x: size / 16, y: size / 16)
                     draw(&context, at: calm ? 0 : time.date.timeIntervalSinceReferenceDate)

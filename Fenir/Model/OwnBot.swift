@@ -81,6 +81,8 @@ extension Wire.Offered {
     func change(_ change: BotChange, of bot: String) async throws
     /// Its chat goes by the bot's model again.
     func useBotsModel(in chat: String) async throws
+    /// The bots as the person wants them, by their chats.
+    func order(_ chats: [String]) async throws
     /// They come into the household, and again whenever they change.
     func loadModels() async throws
     func pin(_ choice: ModelChoice, _ on: Bool) async throws

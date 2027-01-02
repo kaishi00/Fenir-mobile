@@ -60,7 +60,7 @@ import Foundation
     private let saves: Saves
     private let pace: Pace
     private var begun = false
-    private var over = false
+    private(set) var over = false
     private var connecting: Task<Void, Never>?
     private var listening: Task<Bool, Never>?
     private var waits: [UUID: Task<Void, any Error>] = [:]
@@ -846,6 +846,11 @@ import Foundation
     func change(bot: String, _ body: any Encodable & Sendable) async throws {
         let answer = try await ask(Wire.OneBot.self, "PATCH", "/v1/bots/\(bot)", body)
         change { $0.state.apply(.bot(answer.bot)) }
+    }
+    /// All of the person's bots, as they want them.
+    func order(bots: [String]) async throws {
+        let answer = try await ask(Wire.Bots.self, "PUT", "/v1/bots/order", ["bots": bots])
+        change { for bot in answer.bots { $0.state.apply(.bot(bot)) } }
     }
     /// The chat answers with its bot's model again.
     func useBotsModel(in chat: String) async throws {
