@@ -29,6 +29,8 @@ final class EitherWay: Way {
     private let lock = NSLock()
     /// The first one didn't get through the last time, and the phone has been on the same network since.
     private nonisolated(unsafe) var failed = false
+    /// How often the network changed.
+    private nonisolated(unsafe) var networks = 0
 
     init(_ far: FarWay, patience: Duration = .seconds(3), other: @escaping @Sendable () -> (any Way)?) { (self.far, self.patience, self.other) = (far, patience, other) }
 
@@ -36,7 +38,7 @@ final class EitherWay: Way {
     var surest: any Way { far }
 
     func moved() async {
-        lock.withLock { failed = false }
+        lock.withLock { (failed, networks) = (false, networks + 1) }
         await far.moved()
     }
 
@@ -44,11 +46,12 @@ final class EitherWay: Way {
     private func instead() async throws -> (any Way)? {
         guard let other = other() else { return nil }
         // Nobody waits again for what just didn't get through. It goes on trying, and counts as soon as it is there.
-        let isLate = lock.withLock { failed }
+        let (isLate, network) = lock.withLock { (failed, networks) }
         let isOpen = await far.isOpen(within: isLate ? .zero : patience)
         // Somebody who doesn't want it any more didn't wait for all of that, so it says nothing of the way.
         try Task.checkCancellation()
-        lock.withLock { failed = !isOpen }
+        // What came of it on another network says nothing of this one.
+        lock.withLock { if network == networks { failed = !isOpen } }
         return isOpen ? nil : other
     }
 

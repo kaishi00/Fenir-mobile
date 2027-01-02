@@ -411,7 +411,9 @@ struct EitherWayTests {
         }
         func connect() async throws {
             lock.withLock { _dials += 1 }
-            while !isOpen { try await Task.sleep(for: .milliseconds(2)) }
+            // Nobody is left to open it once its test is over.
+            let end = ContinuousClock.now + .seconds(60)
+            while !isOpen, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(2)) }
         }
         func moved() async {}
         func drop() async {}
@@ -502,6 +504,20 @@ struct EitherWayTests {
         left.cancel()
         await #expect(throws: CancellationError.self) { _ = try await left.value }
         // The next one waits for it as if nobody had been there.
+        let next = Task { try await heard(way) }
+        await until("it is being made again") { far.dials == 2 }
+        far.isOpen = true
+        #expect(try await next.value == "far")
+    }
+
+    /// It gave up on the network from before, and the phone is on another one by then.
+    @Test func whatWasTriedOnAnotherNetworkDoesntCount() async throws {
+        let far = Gated(), way = EitherWay(FarWay(far), patience: .milliseconds(200)) { Near() }
+        let old = Task { try await heard(way) }
+        await until("it is being made") { far.dials == 1 }
+        await way.moved()
+        #expect(try await old.value == "address")
+        way.patience = .seconds(60)
         let next = Task { try await heard(way) }
         await until("it is being made again") { far.dials == 2 }
         far.isOpen = true
