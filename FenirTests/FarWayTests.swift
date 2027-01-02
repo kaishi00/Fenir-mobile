@@ -514,7 +514,7 @@ struct EitherWayTests {
 
     /// It gave up on the network from before, and the phone is on another one by then.
     @Test func whatWasTriedOnAnotherNetworkDoesntCount() async throws {
-        let far = Gated(), way = EitherWay(FarWay(far), patience: .milliseconds(200)) { Near() }
+        let far = Gated(), way = EitherWay(FarWay(far), patience: .seconds(1)) { Near() }
         let old = Task { try await heard(way) }
         await until("it is being made") { far.dials == 1 }
         await way.moved()

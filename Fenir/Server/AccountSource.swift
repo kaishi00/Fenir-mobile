@@ -31,10 +31,12 @@ import Foundation
     }
 
     func link(_ code: String) -> URL? {
-        // Whoever opens it may be anywhere, so what reaches Fenir from elsewhere goes first.
-        let learned = learned()
-        guard let home = learned?.address ?? home.forBrowsers else { return home.link?.inviting(code, learned: learned) }
-        guard var link = URLComponents(url: home, resolvingAgainstBaseURL: false) else { return nil }
+        // Whoever opens it may be anywhere, so what reaches Fenir from elsewhere goes first. An address at home doesn't.
+        let learned = learned(), known = home.link, browsers = learned?.address ?? home.forBrowsers
+        let relay = if let learned { learned.relay } else { known?.relay }
+        if let known, browsers?.scheme != "https", browsers == nil || relay != nil { return known.inviting(code, learned: learned) }
+        guard let browsers else { return nil }
+        guard var link = URLComponents(url: browsers, resolvingAgainstBaseURL: false) else { return nil }
         (link.path, link.fragment) = ("/join", code)
         return link.url
     }
