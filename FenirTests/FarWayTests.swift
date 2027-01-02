@@ -325,10 +325,14 @@ struct HomeAddressTests {
     /// It crashed, and stays announced for two minutes, without another word.
     @MainActor @Test func oneThatDoesntAnswerLeavesTheList() async throws {
         let all = try ["ab", "cd"].map { try #require(Nearby(service: $0, ["key": String(repeating: $0, count: 32), "name": $0])) }
-        let off = Flag()
-        let gate = Gate(device: "iPhone", around: Around(look: { AsyncStream { $0.yield(all) } }, at: { $0 == all[0] || !off.isOn ? ["192.168.1.20:8420"] : [] }), every: .milliseconds(5)) { _, _, _, _ in }, looks = Task { await gate.lookNearby() }
+        let off = Flag(), answered = Flag()
+        let gate = Gate(device: "iPhone", around: Around(look: { AsyncStream { $0.yield(all) } }, at: { one in
+            guard one == all[0] || !off.isOn else { return [] }
+            if one == all[1] { answered.isOn = true }
+            return ["192.168.1.20:8420"]
+        }), every: .milliseconds(5)) { _, _, _, _ in }, looks = Task { await gate.lookNearby() }
         defer { looks.cancel() }
-        await until("both are there") { gate.nearby == all }
+        await until("both are there, and answered") { gate.nearby == all && answered.isOn }
         off.isOn = true
         await until("only the one that answers is left") { gate.nearby == [all[0]] }
         off.isOn = false
