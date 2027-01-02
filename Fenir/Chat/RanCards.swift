@@ -145,7 +145,7 @@ private struct RanDetail: View {
                     if let why = it.why { Text(verbatim: why).font(.fenir(.text, 16)).foregroundStyle(Color.ink) }
                     if let text = it.text { Block(title: "The command", text: text) } else { Text(verbatim: it.short).font(.fenir(.text, 16)).foregroundStyle(Color.quiet) }
                     if let could = it.could { Text(verbatim: could).font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
-                    if let printed = it.printed { Block(title: "What it printed", text: printed) } else if let silence = it.silence {
+                    if let printed = it.printed { Block(title: "What it printed", text: printed, gap: it.gap, pieces: it.gap == nil ? nil : it.output.map { [$0.head, $0.tail] }) } else if let silence = it.silence {
                         Text(verbatim: silence).font(.fenir(.text, 15)).foregroundStyle(Color.quiet)
                     }
                     if it.rest == .saved {
@@ -174,7 +174,11 @@ private struct RanDetail: View {
 /// A command, or what one printed: its lines as they are, to be read sideways where they are long, and copied.
 private struct Block: View {
     let title: LocalizedStringResource
+    /// All of it, as it is copied.
     let text: String
+    /// A sentence between its two pieces, which is read where it stands, however long the lines are.
+    var gap: String?
+    var pieces: [String]?
     @State private var copied = false
 
     var body: some View {
@@ -197,15 +201,23 @@ private struct Block: View {
                 .accessibilityLabel(Text("Copy this text"))
             }
             .padding(.leading, 14)
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(verbatim: text.isEmpty ? " " : text).font(.fenir(.mono, 14)).foregroundStyle(Color.ink).lineSpacing(3)
-                    .textSelection(.enabled).fixedSize().padding(.horizontal, 14).padding(.bottom, 14)
-            }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .environment(\.layoutDirection, .leftToRight)
+            if let gap, let pieces {
+                if let head = pieces.first, !head.isEmpty { lines(head) }
+                Text(verbatim: gap).font(.fenir(.text, 15)).foregroundStyle(Color.quiet).padding(.horizontal, 14).padding(.bottom, 14)
+                if let tail = pieces.last, !tail.isEmpty { lines(tail) }
+            } else { lines(text) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.raisedMore, in: .rect(cornerRadius: 16))
+    }
+
+    private func lines(_ text: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Text(verbatim: text.isEmpty ? " " : text).font(.fenir(.mono, 14)).foregroundStyle(Color.ink).lineSpacing(3)
+                .textSelection(.enabled).fixedSize().padding(.horizontal, 14).padding(.bottom, 14)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 

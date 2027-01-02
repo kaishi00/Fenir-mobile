@@ -85,17 +85,20 @@ struct Ran: Equatable, Identifiable, Sendable {
         return String(localized: "In a box. It could change only this chat’s folder, and reach \(all.formatted(.list(type: .and))).")
     }
 
-    /// What it printed, with what is missing said where it is missing.
-    var printed: String? {
-        guard let output, output.bytes > 0 else { return nil }
-        guard output.left > 0 else { return output.head + output.tail }
+    /// What is missing between the beginning and the end of a long one.
+    var gap: String? {
+        guard let output, output.left > 0 else { return nil }
         let size = Int64(output.left).formatted(.byteCount(style: .file))
-        let gap = switch rest {
+        return switch rest {
         case .saved: String(localized: "… \(size) more, which is in the whole output …")
         case .lost: String(localized: "… \(size) more, which wasn’t kept …")
         case nil: String(localized: "… \(size) more, which is still on its way …")
         }
-        return "\(output.head)\n\(gap)\n\(output.tail)"
+    }
+    /// What it printed, with what is missing said where it is missing.
+    var printed: String? {
+        guard let output, output.bytes > 0 else { return nil }
+        return gap.map { "\(output.head)\n\($0)\n\(output.tail)" } ?? output.head + output.tail
     }
     /// Why there is nothing to read.
     var silence: String? {
