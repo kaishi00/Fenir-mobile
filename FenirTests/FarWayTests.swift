@@ -322,6 +322,9 @@ struct HomeAddressTests {
         }
         #expect(home.asked.isEmpty)
         for its in ["https://fenir.example.com/join#\(String(repeating: "aB3_-", count: 9).prefix(43))", "https://fenir.example.com/join#ABCD-EFGH-2345", "http://192.168.1.20:8420/start#ABCDEFGH2345"] { #expect(try Address(its).hasFenirsCode, "\(its)") }
+        let invited = TwoPeople(), joins = Gate(device: "iPhone", way: { _ in invited }, numbers: numbers) { _, _, _, _ in }
+        joins.take("https://fenir.example.com/join#ABCD-EFGH-2345")
+        await until("the invitation is looked up") { invited.asked.contains("POST /v1/join/look") && joins.place == "https://fenir.example.com" }
         gate.take("http://192.168.1.20:8420/start#ABCDEFGH2345.\(key).45871")
         await until("it asks who they are") { gate.step == .yourself }
         gate.take("https://fenir.example.com")
