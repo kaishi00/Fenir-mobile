@@ -108,6 +108,7 @@ import UIKit
             let name = look == .dark ? "dark" : "light"
             try await picture(window(UIHostingController(rootView: NavigationStack { AboutPage(model: model) }), look), "about you \(name)")
             try await picture(window(UIHostingController(rootView: NavigationStack { DevicesPage(model: model) }), look), "devices \(name)")
+            try await picture(window(UIHostingController(rootView: NavigationStack { BotOrderPage(model: AppModel(household: MadeUp.household(now: .now, quick: true))) }), look), "order of the bots \(name)")
             try await picture(window(UIHostingController(rootView: NavigationStack { PeoplePage(model: model) }), look), "people \(name)")
             let page = window(UIHostingController(rootView: NavigationStack { TokensPage(model: model) }), look)
             page.frame.size.height = 1700

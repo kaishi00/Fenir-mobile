@@ -40,6 +40,12 @@ import Foundation
 
     func show(bot: Bot, mine: String? = nil) {
         guard let conversation else { return }
+        // Once Fenir has it, or took it back, what was asked is no longer on its way, and can be asked again.
+        if !stopping.isEmpty {
+            for message in live.known.state.messages[chat] ?? [] {
+                for case .command(let it) in message.did where stopping[it.id].map({ $0 != (it.stopping == true) }) == true { stopping[it.id] = nil }
+            }
+        }
         let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, stopping: stopping, models: models(), bot: bot.name)
         let isLoading = all.isEmpty && live.loading.contains(chat)
         conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told)

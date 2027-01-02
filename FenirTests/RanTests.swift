@@ -13,13 +13,27 @@ private final class Runs: Way, @unchecked Sendable {
     private var _holds = false
     var holds: Bool { get { lock.withLock { _holds } } set { lock.withLock { _holds = newValue } } }
     private let stopping: Bool
+    private var _into: AsyncThrowingStream<Piece, any Error>.Continuation?, _n = 5
     init(stopping: Bool = false) { self.stopping = stopping }
 
     func listen(_: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> {
         AsyncThrowingStream { into in
+            lock.withLock { _into = into }
             into.yield(.began(status: 200, type: "text/event-stream"))
             into.yield(.bytes(Data("id: p1\ndata: {\"kind\":\"start\"}\n\n".utf8)))
         }
+    }
+
+    private func message(_ stopping: Bool, n: Int) -> [String: Any] {
+        var long: [String: Any] = ["kind": "command", "id": "long", "text": "make all\nmake test", "boxed": false, "sites": [], "state": "running", "code": NSNull(), "why": NSNull(), "output": NSNull()]
+        if stopping { long["stopping"] = true; long["machine"] = "workshop" }
+        return ["id": "m", "chat": "c", "n": n, "created": 2, "text": "It builds.", "from": "model", "state": "done", "model": ["account": "a", "model": "m"], "did": [long]]
+    }
+    /// Whether the command is stopping, as an update.
+    func say(stopping: Bool) throws {
+        let (n, into) = lock.withLock { _n += 1; return (_n, _into) }
+        let data = try JSONSerialization.data(withJSONObject: ["kind": "message", "message": message(stopping, n: n)])
+        into?.yield(.bytes(Data("id: p\(n)\ndata: ".utf8) + data + Data("\n\n".utf8)))
     }
 
     func ask(_ method: String, _ path: String, headers _: [String: String], body: Data?, within _: TimeInterval) async throws -> Heard {
@@ -35,10 +49,7 @@ private final class Runs: Way, @unchecked Sendable {
         case "/v1/bots": return try answer(["bots": [["id": "b", "n": 1, "name": "Kiko", "chat": "c", "created": 1]]])
         case "/v1/chats": return try answer(["chats": [chat]])
         case "/v1/chats/c": return try answer(["chat": chat, "memories": 0, "files": 0, "ran": true])
-        case "/v1/chats/c/messages":
-            var long: [String: Any] = ["kind": "command", "id": "long", "text": "make all\nmake test", "boxed": false, "sites": [], "state": "running", "code": NSNull(), "why": NSNull(), "output": NSNull()]
-            if stopping { long["stopping"] = true; long["machine"] = "workshop" }
-            return try answer(["messages": [["id": "m", "chat": "c", "n": 5, "created": 2, "text": "It builds.", "from": "model", "state": "done", "model": ["account": "a", "model": "m"], "did": [long]]]])
+        case "/v1/chats/c/messages": return try answer(["messages": [message(stopping, n: 5)]])
         default: return try answer(["error": "Not there."], 404)
         }
     }
@@ -90,6 +101,7 @@ private final class Runs: Way, @unchecked Sendable {
         #expect(try ran(["output": part]).printed?.contains("which isn’t here") == true, "an older server doesn't say")
         #expect(try ran(["output": part, "rest": "lost"]).printed?.contains("wasn’t kept") == true)
         let saved = try #require(try ran(["output": part, "rest": "saved"]).printed)
+        #expect(try ran(["output": part, "rest": "saved"]).copied == "begün\nend", "what the app says isn't copied with it")
         #expect(saved.hasPrefix("begün\n… ") && saved.hasSuffix(" …\nend") && saved.contains("in the whole output"))
         #expect(try ran().silence == "It printed nothing." && ran(["rest": "lost"]).silence == "What it printed isn’t kept anymore.")
         #expect(try ran(["state": "running"]).silence == nil && ran(["state": "unknown"]).silence == nil)
@@ -153,6 +165,21 @@ private final class Runs: Way, @unchecked Sendable {
         talk.stop(command: "long", of: "m")
         await until("it says that it may go on") { talk.commands["m"]?.first?.problem?.contains("may go on") == true }
         #expect(way.did.count == 2)
+    }
+
+    @Test(.shows("commands.see")) func aStopThatCameToNothingCanBeAskedForAgain() async throws {
+        let way = Runs(), (feed, talk) = try await feed(way)
+        defer { feed.live.end(forget: true) }
+        func it() -> Ran? { talk.commands["m"]?.first }
+        talk.stop(command: "long", of: "m")
+        await until("it was asked") { way.did.count == 1 }
+        try way.say(stopping: true)
+        await until("it is stopping") { it()?.isStopping == true && it()?.isAsked == false }
+        try way.say(stopping: false)
+        await until("it goes on") { it()?.isStopping == false }
+        #expect(it()?.isAsked == false)
+        talk.stop(command: "long", of: "m")
+        await until("it was asked again") { way.did.count == 2 }
     }
 
     @Test(.shows("commands.see")) func nobodyHasToWaitForAComputerThatIsAway() async throws {

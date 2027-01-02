@@ -146,7 +146,7 @@ private struct RanDetail: View {
                     if let why = it.why { Text(verbatim: why).font(.fenir(.text, 16)).foregroundStyle(Color.ink) }
                     if let text = it.text { Block(title: "The command", text: text) } else { Text(verbatim: it.short).font(.fenir(.text, 16)).foregroundStyle(Color.quiet) }
                     if let could = it.could { Text(verbatim: could).font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
-                    if let printed = it.printed { Block(title: "What it printed", text: printed, gap: it.gap, pieces: it.gap == nil ? nil : it.output.map { [$0.head, $0.tail] }) } else if let silence = it.silence {
+                    if it.printed != nil { Block(title: "What it printed", text: it.copied, gap: it.gap, pieces: it.gap == nil ? nil : it.output.map { [$0.head, $0.tail] }) } else if let silence = it.silence {
                         Text(verbatim: silence).font(.fenir(.text, 15)).foregroundStyle(Color.quiet)
                     }
                     if it.rest == .saved {
@@ -176,7 +176,7 @@ private struct RanDetail: View {
 /// A command, or what one printed: its lines as they are, to be read sideways where they are long, and copied.
 private struct Block: View {
     let title: LocalizedStringResource
-    /// All of it, as it is copied.
+    /// As it is copied.
     let text: String
     /// A sentence between its two pieces, which is read where it stands, however long the lines are.
     var gap: String?
