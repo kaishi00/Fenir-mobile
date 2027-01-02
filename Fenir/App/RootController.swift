@@ -598,6 +598,7 @@ extension RootController: UIGestureRecognizerDelegate {
         // A busy phone can hand over a quick swipe all at once, and then it has no speed yet.
         var speed = pan.velocity(in: view)
         if speed == .zero { speed = pan.translation(in: view) }
+        if speed == .zero { speed = CGPoint(x: pan.location(in: view).x - cameDown.x, y: pan.location(in: view).y - cameDown.y) }
         guard abs(speed.x) > abs(speed.y) else { return false }
         if pan === sidePan {
             let y = pan.location(in: dockSpace).y
