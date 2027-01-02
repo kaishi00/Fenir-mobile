@@ -500,7 +500,12 @@ extension Wire {
 
 /// The answers of the server, by what is in them.
 extension Wire {
-    struct House: Decodable { var setUp: Bool }
+    /// `key`, `port`: who the server is, and where its encrypted way is open at the same address. Both are null while that opens.
+    struct House: Decodable {
+        var setUp: Bool
+        var key: String?
+        var port: Int?
+    }
     struct SignedIn: Decodable { var person: String; var session: String; var secret: String }
     struct Me: Codable, Equatable, Sendable { var person: String; var name: String; var role: String; var session: String }
     /// Where someone is signed in. `seen`: when it was used last.

@@ -30,7 +30,7 @@ import Foundation
     }
 
     func link(_ code: String) -> URL? {
-        guard var link = URLComponents(url: home, resolvingAgainstBaseURL: false) else { return nil }
+        guard let home = home.forBrowsers, var link = URLComponents(url: home, resolvingAgainstBaseURL: false) else { return nil }
         (link.path, link.fragment) = ("/join", code)
         return link.url
     }

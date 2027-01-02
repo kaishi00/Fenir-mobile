@@ -39,6 +39,7 @@ import Observation
     private var over = false
     private let device: String
     private let way: @Sendable (URL) -> any Way
+    private let numbers: @Sendable (String) async -> [String]
     /// The last one says whether this page is still there.
     private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
     private let remember: (String?) -> Void
@@ -53,11 +54,12 @@ import Observation
         return "\"\(name.map { "\"\\$`".contains($0) ? "\\\($0)" : String($0) }.joined())\""
     }
 
-    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) },
+    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of,
          remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void) {
         self.told = told
         self.device = device
         self.way = way
+        self.numbers = numbers
         self.remember = remember
         self.lookAround = lookAround
         self.done = done
@@ -107,7 +109,12 @@ import Observation
             return
         }
         work(.looking) { [self] in
-            guard let found = await Address.find(address.places, way: way) else {
+            let found: Address.Found?
+            do { found = try await Address.find(address.places, way: way, numbers: numbers) } catch {
+                problem = String(localized: "Your Fenir is there, but it isn’t ready for the app yet. Try again in a moment.")
+                return
+            }
+            guard let found else {
                 problem = address.needsTailscale
                     ? String(localized: "No Fenir answers there. Is its computer on, and is Tailscale on, there and on this phone?")
                     : String(localized: "No Fenir answers there. Is its computer on, and is this phone in the same network? It may only answer at another address, such as its name in Tailscale.")
@@ -116,14 +123,15 @@ import Observation
             // A password is only ever for the Fenir that it was typed for.
             if server != found.place { (password, newPassword, code) = ("", "", "") }
             server = found.place
-            remember(found.place.absoluteString)
+            let shown = found.place.forBrowsers?.absoluteString ?? ""
+            remember(shown)
             if let code = address.code {
                 self.code = code
                 codeCame = true
                 // The link has done its work, and holds a code that nobody has to see again.
-                place = found.place.absoluteString
-                try await look()
-            } else { step = found.house.setUp ? .signIn : .new }
+                place = shown
+                if !address.isStart { try await look() } else if found.isSetUp { (self.code, step) = ("", .signIn) } else { step = .yourself }
+            } else { step = found.isSetUp ? .signIn : .new }
         }
     }
 

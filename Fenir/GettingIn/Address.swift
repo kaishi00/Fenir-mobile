@@ -12,10 +12,12 @@ struct Address: Equatable, Sendable {
     var places: [URL]
     /// The code of an invitation. It stands behind the #, which no server ever gets.
     var code: String?
+    /// The code sets up a new Fenir, and isn't an invitation's.
+    var isStart = false
 
     /// Whether it can only be reached while Tailscale is on, whatever network the phone is in.
     var needsTailscale: Bool {
-        guard let host = places.first?.host()?.lowercased() else { return false }
+        guard let host = places.first?.forBrowsers?.host()?.lowercased() else { return false }
         let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
         return host.hasSuffix(".ts.net") || parts.count == 4 && !parts.contains(nil) && parts[0] == 100 && (64...127).contains(parts[1] ?? 0)
     }
@@ -25,6 +27,14 @@ struct Address: Equatable, Sendable {
 
     init(_ typed: String) throws(Trouble) {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), hasScheme = text.contains("://")
+        if text.hasPrefix("fenir:") {
+            guard let link = AppLink(text), let place = link.place ?? link.address.flatMap({ URL(string: $0) }) else { throw .unreadable }
+            if place.link == nil { // it says no more than an address
+                self = try Address(place.absoluteString)
+                code = link.code
+            } else { (places, code) = ([place], link.code) }
+            return
+        }
         guard !text.isEmpty, !text.contains(where: \.isWhitespace), let all = URLComponents(string: hasScheme ? text : "https://" + text),
               let host = all.host, !host.isEmpty, all.user == nil, all.password == nil, let scheme = all.scheme?.lowercased(), ["http", "https"].contains(scheme) else { throw .unreadable }
         func place(_ scheme: String, _ port: Int?) -> URL? {
@@ -41,7 +51,13 @@ struct Address: Equatable, Sendable {
             if !hasScheme, isNear, let near = place("http", all.port ?? Self.usualPort) { places.append(near) }
         }
         if places.isEmpty { throw .unreadable }
-        code = all.path == "/join" ? all.fragment.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let said = all.fragment.flatMap { $0.isEmpty ? nil : $0 }
+        code = all.path == "/join" ? said : nil
+        // What a new Fenir shows at the end of installing it: its code, who it is, and where its encrypted way is open.
+        if all.path == "/start", let parts = said?.split(separator: ".", omittingEmptySubsequences: false).map(String.init) {
+            (code, isStart) = (parts[0], true)
+            if parts.count == 3, isNear, let port = UInt16(parts[2]), let link = AppLink(key: parts[1], at: ["\(host):\(port)"], address: places[0].absoluteString).place, link.link != nil { places = [link] }
+        }
     }
 
     /// Whether what goes there stays at home, or in a private network that encrypts by itself, such as Tailscale's.
@@ -61,26 +77,82 @@ struct Address: Equatable, Sendable {
         return parts.count == 1 && parts[0].contains(where: \.isLetter) && !host.hasPrefix("0x") || host.hasSuffix(".local")
     }
 
+    struct Found: Equatable, Sendable {
+        /// Where it is from now on. At home that is its encrypted way.
+        var place: URL
+        var isSetUp: Bool
+    }
+    /// A Fenir is there, and its encrypted way isn't open.
+    struct NotOpen: Error {}
+
     /// The first place where a Fenir answers. All are asked at once, and a better one that is slower still counts first.
-    static func find(_ places: [URL], way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, patience: Duration = .seconds(20)) async -> (place: URL, house: Wire.House)? {
-        let asked = places.map { place in Task { await look(at: place, over: way(place), patience: patience) } }
+    /// `numbers`: the IP addresses that a name has.
+    static func find(_ places: [URL], way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20)) async throws(NotOpen) -> Found? {
+        let asked = places.map { place in Task { await look(at: place, over: way(place), numbers, patience) } }
         defer { for task in asked { task.cancel() } }
-        for (place, task) in zip(places, asked) { if let house = await task.value { return (place, house) } }
+        var isThere = false
+        for task in asked {
+            switch await task.value {
+            case .success(let found): if let found { return found }
+            case .failure: isThere = true
+            }
+        }
+        if isThere { throw NotOpen() }
         return nil
     }
 
     /// The first time, iOS asks whether the app may look on the network at home, and says that there is none until the person
     /// has answered. So that isn't taken for a no right away.
-    private static func look(at place: URL, over way: any Way, patience: Duration) async -> Wire.House? {
+    private static func look(at place: URL, over way: any Way, _ numbers: @Sendable (String) async -> [String], _ patience: Duration) async -> Result<Found?, NotOpen> {
         let start = ContinuousClock.now
         while !Task.isCancelled {
+            let isLate = ContinuousClock.now - start >= patience
             do {
                 let heard = try await way.ask("GET", "/v1/house", headers: [:], body: nil, within: 10)
-                return heard.status == 200 ? try? JSONDecoder().decode(Wire.House.self, from: heard.body) : nil
-            } catch let error as URLError where error.code == .notConnectedToInternet && isNear(place.host() ?? "") && ContinuousClock.now - start < patience {
-                try? await Task.sleep(for: .seconds(1))
-            } catch { return nil }
+                guard heard.status == 200, let house = try? JSONDecoder().decode(Wire.House.self, from: heard.body) else { return .success(nil) }
+                guard let host = place.host(), place.scheme == "http", !isHere(host) else { return .success(Found(place: place, isSetUp: house.setUp)) }
+                // Without encryption it is only asked who it is. All else goes to the one that has this key.
+                if let key = house.key, let port = house.port {
+                    let link = AppLink(key: key, at: await numbers(host).map { "\($0):\(port)" }, address: place.absoluteString)
+                    if !link.at.isEmpty, let encrypted = link.place, encrypted.link != nil { return .success(Found(place: encrypted, isSetUp: house.setUp)) }
+                }
+                if isLate { return .failure(NotOpen()) }
+            } catch let error as URLError where error.code == .notConnectedToInternet && isNear(place.host() ?? "") && !isLate {} catch {
+                // The same question holds back an encrypted way, and there nothing says why.
+                if place.link == nil || isLate { return .success(nil) }
+            }
+            try? await Task.sleep(for: min(.seconds(1), patience / 4))
         }
-        return nil
+        return .success(nil)
+    }
+    /// What goes there never leaves the phone.
+    private static func isHere(_ host: String) -> Bool { host == "localhost" || host == "::1" || host == "[::1]" || host.hasPrefix("127.") }
+}
+
+/// The IP addresses behind a name at home.
+enum Numbers {
+    static func of(_ host: String) async -> [String] { await Task.detached { look(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))) }.value }
+
+    private static func look(_ host: String) -> [String] {
+        var hints = addrinfo(), first: UnsafeMutablePointer<addrinfo>?
+        #if canImport(Darwin)
+        hints.ai_socktype = SOCK_DGRAM
+        #else
+        hints.ai_socktype = Int32(SOCK_DGRAM.rawValue)
+        #endif
+        guard getaddrinfo(host, nil, &hints, &first) == 0 else { return [] }
+        defer { freeaddrinfo(first) }
+        var all: [String] = [], next = first
+        while let one = next?.pointee {
+            next = one.ai_next
+            var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(one.ai_addr, one.ai_addrlen, &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            // One that only holds on one of the phone's networks has that after a %, which nobody else reads.
+            let number = String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            if number.contains("%") { continue }
+            let place = number.contains(":") ? "[\(number)]" : number
+            if !all.contains(place) { all.append(place) }
+        }
+        return all
     }
 }

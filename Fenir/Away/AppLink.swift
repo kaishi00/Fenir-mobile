@@ -12,6 +12,16 @@ struct AppLink: Equatable, Codable, Sendable {
     /// An invitation's or the set-up's code.
     var code: String?
 
+    init(key: String, at: [String], address: String? = nil) { (self.key, self.at, self.address) = (key, at, address) }
+
+    /// Where the server is, as the app keeps it: the same, without the code. Everything else in the app knows a server by
+    /// its URL, and this one goes over `FarWay`. Nothing without the server's key.
+    var place: URL? {
+        guard let key else { return nil }
+        let pairs = [("k", key)] + (relay.map { [("r", $0)] } ?? []) + at.map { ("a", $0) } + (address.map { [("u", $0)] } ?? [])
+        return URL(string: "fenir://open#" + pairs.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }.joined(separator: "&"))
+    }
+
     init?(_ typed: String) {
         let link = typed.trimmingCharacters(in: .whitespacesAndNewlines), start = "fenir://open#"
         guard link.hasPrefix(start) else { return nil }
@@ -32,5 +42,24 @@ struct AppLink: Equatable, Codable, Sendable {
         if let relay, URL(string: relay)?.scheme != "https" { return nil }
         if let address, !["https", "http"].contains(URL(string: address)?.scheme) { return nil }
         if !at.allSatisfy({ $0.wholeMatch(of: /(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}/) != nil }) { return nil }
+    }
+}
+
+extension URL {
+    /// A server as `AppLink.place` gives it. Nothing for an ordinary address.
+    /// Also with the path of something on it.
+    var link: AppLink? { scheme == "fenir" ? AppLink("fenir://open#" + (fragment(percentEncoded: true) ?? "")) : nil }
+    /// Where a browser would find the same server, if that is known.
+    var forBrowsers: URL? {
+        guard let link else { return self }
+        return link.address.flatMap { URL(string: $0) }
+    }
+}
+
+extension AppLink {
+    /// Where the same server is now, by the address that it was found at.
+    func again() async -> [String]? {
+        guard let address = address.flatMap({ URL(string: $0) }), let found = try? await Address.find([address], patience: .zero), let link = found.place.link, link.key == key else { return nil }
+        return link.at
     }
 }

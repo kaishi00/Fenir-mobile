@@ -236,7 +236,7 @@ final class ChatController: UIViewController {
             }
         }
         var key = "\(row.id)-\(row.kindName)"
-        if case .turn = row.kind { key += conversation.bot.name } // its words have the name
+        if case .turn = row.kind { key += "-" + conversation.bot.name } // its words have the name
         if let known = heights[key] { return known }
         let height: CGFloat
         switch row.kind {
