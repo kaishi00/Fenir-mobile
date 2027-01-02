@@ -14,6 +14,8 @@ struct TranscriptRow {
         case ended(Answer.End)
         case files([Attached], isMine: Bool, below: String?)
         case note(Note)
+        case planning(Planning)
+        case reminder(Reminder)
         case refused(String)
     }
 
@@ -49,6 +51,10 @@ struct TranscriptRow {
             add("decided", .decided(decision))
         case .note(let note):
             add("note", .note(note))
+        case .planning(let planning):
+            add("planning", .planning(planning))
+        case .reminder(let reminder):
+            add("reminder", .reminder(reminder))
         }
         return rows
     }

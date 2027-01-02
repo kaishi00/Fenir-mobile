@@ -108,7 +108,9 @@ import Observation
         }
         work(.looking) { [self] in
             guard let found = await Address.find(address.places, way: way) else {
-                problem = String(localized: "There’s no Fenir at that address. Is its computer on, and is this phone in the same network?")
+                problem = address.needsTailscale
+                    ? String(localized: "No Fenir answers there. Is its computer on, and is Tailscale on, there and on this phone?")
+                    : String(localized: "No Fenir answers there. Is its computer on, and is this phone in the same network? It may only answer at another address, such as its name in Tailscale.")
                 return
             }
             // A password is only ever for the Fenir that it was typed for.

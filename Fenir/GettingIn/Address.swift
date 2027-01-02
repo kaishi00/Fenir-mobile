@@ -13,6 +13,13 @@ struct Address: Equatable, Sendable {
     /// The code of an invitation. It stands behind the #, which no server ever gets.
     var code: String?
 
+    /// Whether it can only be reached while Tailscale is on, whatever network the phone is in.
+    var needsTailscale: Bool {
+        guard let host = places.first?.host()?.lowercased() else { return false }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        return host.hasSuffix(".ts.net") || parts.count == 4 && !parts.contains(nil) && parts[0] == 100 && (64...127).contains(parts[1] ?? 0)
+    }
+
     /// Where a server listens if nobody said otherwise.
     static let usualPort = 8420
 

@@ -9,48 +9,45 @@ final class GateController: UIHostingController<GateView> {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("made in code") }
 }
 
-/// Getting in. The logo rests while the person types, and thinks while Fenir checks.
+/// Getting in. Fenir’s name stands above it all, as no bot has a part in this yet.
 struct GateView: View {
     @Bindable var gate: Gate
     @FocusState private var field: Field?
+    /// How far, up to where the name above is gone. It goes as a whole, so that it is never seen cut.
+    @State private var scrolled: CGFloat = 0
     private enum Field { case place, name, password, code, newPassword }
 
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        if let logo = Drawing.named("wolf") {
-                            DrawnFace(drawing: logo, mood: gate.busy == nil ? .awake : .thinks)
-                                .frame(width: 84, height: 84).clipShape(Cut()).accessibilityHidden(true)
-                        }
-                        Spacer()
-                    }
-                    .padding(.top, 28).padding(.bottom, 28)
+                    Wordmark(thinks: gate.busy != nil).opacity(1 - scrolled / 12).padding(.top, 12).padding(.bottom, 32)
                     page
                         .id(name(of: gate.step))
                         .transition(.opacity.combined(with: .offset(y: 10)))
-                    if let problem = gate.problem {
-                        Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
-                            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 16)
-                            .accessibilityIdentifier("gate-problem").id("problem")
-                    }
                 }
                 .frame(maxWidth: 460, alignment: .leading)
                 .padding(.horizontal, 24).padding(.bottom, 40)
                 .frame(maxWidth: .infinity)
             }
+            .onScrollGeometryChange(for: CGFloat.self) { min(12, max(0, $0.contentOffset.y + $0.contentInsets.top)) } action: { scrolled = $1 }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
             .background(Color.page.ignoresSafeArea())
-            // Nothing slides under the way back.
+            // What scrolls fades away below the clock and the way back, and never shows again above them.
             .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
-                if gate.step == .place { Color.page.frame(height: 44) } else {
-                    Button { gate.back() } label: {
-                        Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+                HStack(spacing: 0) {
+                    if gate.step != .place {
+                        Button { gate.back() } label: {
+                            Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(Press()).accessibilityLabel(Text(.back)).accessibilityIdentifier("gate-back").padding(.leading, 8)
                     }
-                    .buttonStyle(Press()).accessibilityLabel(Text(.back)).accessibilityIdentifier("gate-back").padding(.leading, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading).background(Color.page)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background {
+                    LinearGradient(stops: [.init(color: .page, location: 0.85), .init(color: .page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(edges: .top).allowsHitTesting(false)
                 }
             }
             .animation(Motion.isCalm ? nil : Motion.normal, value: gate.step)
@@ -179,7 +176,13 @@ struct GateView: View {
         .padding(.top, 18)
     }
 
-    private func button(_ title: LocalizedStringResource, _ busy: LocalizedStringResource, go: @escaping () -> Void) -> some View {
+    /// What went wrong stands above it, next to what it is about, and the keyboard leaves room for that.
+    @ViewBuilder private func button(_ title: LocalizedStringResource, _ busy: LocalizedStringResource, go: @escaping () -> Void) -> some View {
+        if let problem = gate.problem {
+            Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 14).padding(.bottom, 8)
+                .accessibilityIdentifier("gate-problem").id("problem")
+        }
         Button(action: go) {
             HStack(spacing: 10) {
                 if gate.busy != nil { Sign(activity: .thinks, size: 16, tint: .page) }

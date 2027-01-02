@@ -10,17 +10,35 @@ import Foundation
     /// Answers to approvals that are on their way, and what went wrong with one, or with asking again.
     private var saying: Set<String> = []
     private var problems: [String: String] = [:]
+    private var plans = Plans()
+    private let schedules: Schedules?
+    private let models: () -> Wire.Models?
+    /// Another one in tests.
+    var clock: () -> Date = { .now }
 
-    init(_ conversation: Conversation, live: Live, looked: @escaping () -> Void) {
+    /// What came of something the person did with a reminder here, until the message itself says so.
+    struct Plans {
+        /// By message.
+        var now: [String: Wire.Schedule] = [:]
+        /// Reminders that were put off, and to when. Only this phone says so at the message.
+        var again: [String: Date] = [:]
+        var done: Set<String> = []
+        /// To when one was to be put off when no answer came. It may be, so the same again asks for the same time.
+        var lost: [String: (later: PlanAct.Later, at: Date)] = [:]
+    }
+
+    init(_ conversation: Conversation, live: Live, schedules: Schedules? = nil, models: @escaping () -> Wire.Models? = { nil }, looked: @escaping () -> Void) {
         chat = conversation.id
         self.conversation = conversation
         self.live = live
+        self.schedules = schedules
+        self.models = models
         self.looked = looked
     }
 
     func show(bot: Bot, mine: String? = nil) {
         guard let conversation else { return }
-        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems)
+        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, models: models(), bot: bot.name)
         let isLoading = all.isEmpty && live.loading.contains(chat)
         conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told)
         conversation.show(all, mine: mine)
@@ -106,6 +124,47 @@ import Foundation
         }
     }
 
+    func plan(_ message: String, _ act: PlanAct) {
+        guard let schedules, !saying.contains(message) else { return }
+        let parts = message.split(separator: "/").map(String.init), there = live.known.state.messages[chat]?.first { $0.id == parts.first }
+        let did: () async throws -> Void
+        switch act {
+        case .agree, .undo:
+            guard parts.count == 2, let given = there?.did.lazy.compactMap({ if case .schedule(let it) = $0, it.schedule.id == parts[1] { it.schedule } else { nil } }).first else { return }
+            let it = Self.latest(given, plans.now[message])
+            did = { [weak self] in
+                let now = if case .agree(let yes) = act { try await schedules.answer(it, yes) } else { try await schedules.undo(it) }
+                self?.plans.now[message] = now
+            }
+        case .done, .later:
+            guard let card = there?.card, let id = card.schedule, let due = card.due else { return }
+            did = { [weak self] in
+                if case .later(let later) = act {
+                    let now = self?.clock() ?? .now, lost = self?.plans.lost[message], at = lost.flatMap { $0.later == later && $0.at > now ? $0.at : nil } ?? later.from(now)
+                    self?.plans.lost[message] = (later, at)
+                    do { try await schedules.putOff(id, to: at) } catch let no as Refused {
+                        self?.plans.lost[message] = nil
+                        throw no
+                    }
+                    self?.plans.lost[message] = nil
+                    self?.plans.again[message] = at
+                } else {
+                    try await schedules.done(id, due: due)
+                    self?.plans.done.insert(message)
+                }
+            }
+        }
+        saying.insert(message)
+        problems[message] = nil
+        again()
+        Task {
+            do { try await did() } catch is CancellationError {} catch { problems[message] = error.inWords }
+            saying.remove(message)
+            again()
+        }
+    }
+    private static func latest(_ given: Wire.Schedule, _ here: Wire.Schedule?) -> Wire.Schedule { here.map { $0.version > given.version ? $0 : given } ?? given } // how it goes on comes with the message, in the same version
+
     func goOnWithoutWords(_ message: String) {
         let there = live.known.state.messages[chat]?.first { $0.id == message }?.files ?? live.known.state.chats[chat]?.waiting?.first { $0.id == message }?.files
         // What comes of it shows at the message. If it doesn't get there, that goes on waiting.
@@ -131,7 +190,7 @@ import Foundation
     private static func date(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(time) / 1000) }
 
     /// The chat as its transcript shows it: what the server has, then what waits there, then what isn't there yet.
-    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], now: Int = Live.now()) -> [Message] {
+    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
         let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
         var all: [Message] = []
         for message in there {
@@ -140,7 +199,9 @@ import Foundation
             case .person:
                 all.append(Message(id: message.id, at: at, kind: .mine(mine(message.text, message.files))))
             case .fenir:
-                if let note = note(message) { all.append(Message(id: message.id, at: at, kind: .note(note))) }
+                if let card = message.card, card.kind == "reminder" {
+                    all.append(Message(id: message.id, at: at, kind: .reminder(reminder(message, card, plans, isSaying: saying.contains(message.id), problem: problems[message.id], now: now))))
+                } else if let note = note(message) { all.append(Message(id: message.id, at: at, kind: .note(note))) }
             case .model:
                 let isLast = message.id == there.last?.id && waiting.isEmpty
                 let answer = answer(message, isLast: isLast && !saying.contains(message.id), problem: problems[message.id])
@@ -150,6 +211,10 @@ import Foundation
                 for case .approval(let asked) in message.did {
                     let id = name(message.id, asked.id)
                     all.append(Message(id: id, at: at, kind: approval(asked, isSaying: saying.contains(id), problem: problems[id])))
+                }
+                for case .schedule(let it) in message.did {
+                    let id = name(message.id, it.schedule.id)
+                    all.append(Message(id: id, at: at, kind: .planning(Planning(schedule: latest(it.schedule, plans.now[id]), models: models, bot: bot, isSaying: saying.contains(id), problem: problems[id]))))
                 }
             }
         }
@@ -273,6 +338,21 @@ import Foundation
         return .approval(approval)
     }
 
+    private static func reminder(_ message: Wire.Message, _ card: Wire.Card, _ plans: Plans, isSaying: Bool, problem: String?, now: Int) -> Reminder {
+        var it = Reminder(words: message.text, isDone: card.done != nil || plans.done.contains(message.id), again: plans.again[message.id].flatMap { $0 > date(now) ? $0 : nil }, schedule: card.schedule, isSaying: isSaying, problem: problem)
+        it.isFresh = now - message.created < 24 * 3_600_000
+        // It came later than it was meant to, and not because the person put it off.
+        if let due = card.due, let zone = card.zone, card.again != true, message.created - due > 120_000 {
+            let when = PlanTime.moment(date(due), in: PlanTime.zone(zone), now: date(now)), whose = PlanTime.name(zone)
+            it.late = switch card.more ?? 0 {
+            case 0: String(localized: "It was meant for \(when), \(whose), but Fenir was off.")
+            case 1: String(localized: "It was meant for \(when), \(whose), but Fenir was off. One time before it was left out.")
+            case let more: String(localized: "It was meant for \(when), \(whose), but Fenir was off. \(more) times before it were left out.")
+            }
+        }
+        return it
+    }
+
     /// What is only there for the bot, and what only a newer Fenir says, isn't shown.
     private static func note(_ message: Wire.Message) -> Note? {
         guard let card = message.card else { return nil }
@@ -282,7 +362,6 @@ import Foundation
         case "told": return note(String(localized: "Passed on from the chat"))
         case "limit": return note(String(localized: "About its tasks"))
         case "back": return Note(title: String(localized: "You gave the browser back"), about: nil, text: "")
-        case "reminder": return note(String(localized: "A reminder"))
         case "finding": return note(card.title ?? "", String(localized: "It found something:"))
         case "question": return note(card.title ?? "", String(localized: "It asks this task:"))
         case "answer": return note(card.title ?? "", String(localized: "It answers this task:"))

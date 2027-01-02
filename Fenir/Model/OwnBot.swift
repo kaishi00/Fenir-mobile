@@ -52,6 +52,19 @@ extension Wire.Models {
 }
 
 extension Wire.Offered {
+    /// A newer Fenir may know others.
+    static func name(_ effort: String) -> String {
+        switch effort {
+        case "off": String(localized: .effortOff)
+        case "minimal": String(localized: .effortMinimal)
+        case "low": String(localized: .effortLow)
+        case "medium": String(localized: .effortMedium)
+        case "high": String(localized: .effortHigh)
+        case "xhigh": String(localized: "Extra high")
+        case "max": String(localized: .effortMost)
+        default: effort
+        }
+    }
     func isSame(_ choice: ModelChoice) -> Bool { ref.account == choice.account && ref.model == choice.model }
     /// This model, with what it can do of what was chosen for it or another one before.
     func choice(like before: ModelChoice? = nil) -> ModelChoice {

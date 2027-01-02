@@ -47,7 +47,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                if !news.isEmpty {
+                if !news.isEmpty || !arrived.isEmpty {
                     section(.new)
                     ForEach(news) { conversation in
                         row(conversation, title: conversation.bot.name, isNew: true) {
@@ -55,19 +55,20 @@ struct HomeView: View {
                         }
                         .transition(.opacity)
                     }
-                }
-                if !model.household.comingUp.isEmpty { section("Coming up") }
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 12) {
-                    ForEach(model.household.comingUp) { item in
-                        GridRow {
-                            Text(item.when).foregroundStyle(Color.quiet).monospacedDigit()
-                            Text(item.what).foregroundStyle(Color.ink)
+                    ForEach(arrived) { came in
+                        if let conversation = model.conversation(came.it.bot) {
+                            row(conversation, title: came.it.title, isNew: true, press: { model.openTapped(came.id) }) {
+                                Text(verbatim: came.said.isEmpty ? came.it.inShort : came.said).font(.fenir(.text, 16)).foregroundStyle(Color.ink).lineLimit(3)
+                            }
+                            .transition(.opacity)
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
-                .font(.fenir(.text, 16))
-                .padding(.vertical, 6)
+                if !model.household.comingUp.isEmpty {
+                    section("Coming up")
+                    next(model.household.comingUp)
+                }
+                if let schedules = model.household.schedules { plans(schedules) }
                 if model.canListen {
                     Text("Hold a face below to talk to that bot.")
                         .font(.fenir(.text, 14)).foregroundStyle(Color.quiet)
@@ -82,6 +83,48 @@ struct HomeView: View {
         .scrollIndicators(.hidden)
         .overlay(alignment: .top) { header }
         .background(Color.page)
+    }
+
+    /// The newest of Inbox. The rest is behind its row.
+    private var arrived: [Came] { model.household.schedules.map { Array($0.came.filter(\.isNew).prefix(3)) } ?? [] }
+
+    private func next(_ all: [ComingUp]) -> some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 12) {
+            ForEach(all) { item in
+                if let day = item.day { Text(verbatim: day).font(.fenir(.text, 14)).foregroundStyle(Color.quiet).gridCellColumns(2) }
+                GridRow {
+                    Text(item.when).foregroundStyle(Color.quiet).monospacedDigit()
+                    Text(item.what).foregroundStyle(Color.ink).lineLimit(3)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(.fenir(.text, 16))
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private func plans(_ schedules: Schedules) -> some View {
+        // Also when they can't be had: the pages say why, and try again.
+        if schedules.all != nil || schedules.inbox != nil || schedules.problem != nil {
+            let isEmpty = schedules.all?.schedules.isEmpty == true
+            section("Coming up")
+            if let all = schedules.all { coming(all, asks: schedules.asks.count) } else if let problem = schedules.problem, !model.household.isOffline { Text(verbatim: problem).aside().padding(.vertical, 4) }
+            Button { model.stage?.openPlan(at: .comingUp) } label: { Text(isEmpty ? "Add one" : .seeAll).font(.fenir(.strong, 15)).foregroundStyle(Color.turn).frame(minHeight: 44).contentShape(.rect) }
+                .buttonStyle(Press())
+                .accessibilityLabel(isEmpty ? Text("Add a reminder or a scheduled task") : Text("See all that’s coming up"))
+                .accessibilityIdentifier("coming-up")
+            if schedules.all == nil || !schedules.came.isEmpty || schedules.all?.schedules.contains(where: { $0.job != nil }) == true {
+                ListRow(title: .inbox, sign: "tray", value: schedules.unread > 0 ? Text("\(schedules.unread) new") : nil) { model.stage?.openPlan(at: .inbox) }
+                    .accessibilityIdentifier("inbox")
+            }
+        }
+    }
+
+    @ViewBuilder private func coming(_ all: Wire.Schedules, asks: Int) -> some View {
+        let some = ComingUp.next(all.schedules)
+        if some.isEmpty { Text("Nothing yet. Ask a bot to remind you of something, or to do something at a set time.").aside().padding(.vertical, 4) } else { next(some) }
+        if asks == 1 { Text("One waits for your yes.").font(.fenir(.medium, 15)).foregroundStyle(Color.ink).padding(.top, 4) } else if asks > 1 { Text("\(asks) wait for your yes.").font(.fenir(.medium, 15)).foregroundStyle(Color.ink).padding(.top, 4) }
+        if all.zone.here != nil { Text("You seem to be somewhere else. Which time should count?").font(.fenir(.medium, 15)).foregroundStyle(Color.ink).padding(.top, 4).fixedSize(horizontal: false, vertical: true) }
     }
 
     private var lead: String {

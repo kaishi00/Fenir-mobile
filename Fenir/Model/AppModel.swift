@@ -16,7 +16,9 @@ struct GoingOn: Identifiable, Equatable, Sendable {
 }
 
 struct ComingUp: Identifiable, Equatable, Sendable {
-    let id: Int
+    let id: String
+    /// Above the first one of a day.
+    var day: String?
     var when: String
     var what: String
 }
@@ -49,12 +51,15 @@ struct BotFacts: Equatable, Sendable {
     @ObservationIgnored var account: (any OwnAccount)?
     /// Where models come from, and how bots use the web. Nil in the example.
     @ObservationIgnored var providers: Providers?
+    /// Reminders, scheduled tasks and what came of them. Nil in the example.
+    @ObservationIgnored var schedules: Schedules?
     /// Counts for each thing that changed, here or elsewhere, and that is asked for only while someone looks at it.
     var changes: [String: Int] = [:]
     /// The codes of invitations that were made here, by the invitation. Fenir says each of them once.
     var codes: [String: String] = [:]
     /// Counts when something that a bot remembers changed, here or elsewhere.
     var memoryChanges = 0
+    /// Of the example.
     var comingUp: [ComingUp]
     var facts: [Bot.ID: BotFacts]
     /// There has been no connection for long enough to say so.
@@ -82,7 +87,8 @@ struct BotFacts: Equatable, Sendable {
     var needing: [String] {
         let chats = (conversations + conversationsBeside).filter { $0.waiting != nil }.map(\.bot.name)
         let tasks = goingOn.filter { $0.activity == .needsYou }.compactMap { task in conversations.first { $0.id == task.bot }?.bot.name }
-        return (chats + tasks).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        let plans = (schedules?.asks ?? []).compactMap { one in conversations.first { $0.bot.id == one.bot }?.bot.name }
+        return (chats + tasks + plans).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
     init(isExample: Bool = false, person: Person, conversations: [Conversation] = [], goingOn: [GoingOn] = [], comingUp: [ComingUp] = [], facts: [Bot.ID: BotFacts] = [:], microphone: (any Microphone)? = nil) {
@@ -104,6 +110,8 @@ struct BotFacts: Equatable, Sendable {
     func openSettings()
     /// One of the pages behind it, with Settings under it.
     func openSettings(at place: SettingsPlace)
+    /// What comes up and what came of it, over whatever is open.
+    func openPlan(at place: PlanPlace)
     func closeSettings()
     func dockChanged()
     func buzz(strong: Bool)
@@ -184,7 +192,8 @@ struct BotFacts: Equatable, Sendable {
 
     /// A task or a session, over its bot's chat.
     func openBeside(_ id: String) {
-        if household.besidesSource?.conversation(id) != nil { stage?.open(id) }
+        // What a scheduled task did may not be known here yet.
+        if household.besidesSource?.conversation(id) != nil { stage?.open(id) } else { openTapped(id) }
     }
     /// The chat of a notification that was tapped. One that isn't known here yet opens once it is, unless the person went elsewhere.
     func openTapped(_ id: String) {

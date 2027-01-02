@@ -192,6 +192,16 @@ final class Saves: Sendable {
         }
     }
 
+    // MARK: Lists that are asked for as a whole
+
+    func read<T: Decodable>(list: String) -> T? { line.sync { get("list-\(list)") } }
+    func write(_ value: some Encodable & Sendable, list: String) {
+        line.async { [self] in
+            try? makeFolder()
+            try? put(value, "list-\(list)")
+        }
+    }
+
     func picture(_ id: String) async -> Data? {
         await withCheckedContinuation { done in line.async { done.resume(returning: try? Data(contentsOf: self.file("picture-\(Self.name(id))"))) } }
     }

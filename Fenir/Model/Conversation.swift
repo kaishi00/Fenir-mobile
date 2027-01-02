@@ -35,6 +35,8 @@ struct Message: Identifiable, Equatable, Sendable {
         case question(Question)
         case decided(Decided)
         case note(Note)
+        case planning(Planning)
+        case reminder(Reminder)
     }
 
     let id: String
@@ -284,6 +286,8 @@ enum Activity: Equatable, Sendable {
     func goOnWithoutWords(_ message: String)
     func stop()
     func decide(_ message: String, _ decision: Decision)
+    /// With a reminder that came, or with what a bot did with one.
+    func plan(_ message: String, _ act: PlanAct)
     /// One of the person's own that was refused.
     func tryAgain(_ message: String)
     /// Takes one back that surely didn't arrive, and gives its words.
@@ -352,6 +356,7 @@ enum Activity: Equatable, Sendable {
     func goOnWithoutWords(_ message: String) { talk?.goOnWithoutWords(message) }
     func stop() { talk?.stop() }
     func decide(_ message: String, _ decision: Decision) { if waiting(message) != nil { talk?.decide(message, decision) } }
+    func plan(_ message: String, _ act: PlanAct) { talk?.plan(message, act) }
     func tryAgain(_ message: String) { talk?.tryAgain(message) }
     func takeBack(_ message: String) -> String? { talk?.takeBack(message) }
     func askAgain(_ message: String) { talk?.askAgain(message) }

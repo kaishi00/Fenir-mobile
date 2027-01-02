@@ -827,6 +827,13 @@ import Foundation
         guard let answer, !over else { throw CancellationError() }
         return answer
     }
+    /// A list that only shows, as it was last. The server has it.
+    func kept<T: Decodable>(_ list: String) -> T? { over ? nil : saves.read(list: list) }
+    func keep(_ value: some Encodable & Sendable, as list: String) { if !over { saves.write(value, list: list) } }
+    /// Chats that came with something else.
+    func take(_ chats: [Wire.Chat]) { change { for chat in chats { $0.state.apply(.chat(chat)) } } }
+    func isGone(known chat: String) -> Bool { known.state.gone.contains(chat) }
+
     /// Changes one of the person's bots.
     func change(bot: String, _ body: any Encodable & Sendable) async throws {
         let answer = try await ask(Wire.OneBot.self, "PATCH", "/v1/bots/\(bot)", body)

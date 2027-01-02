@@ -150,6 +150,7 @@ import UIKit
     func show(_ conversation: String) { open(conversation) }
     func openSettings() {}
     func openSettings(at place: SettingsPlace) {}
+    func openPlan(at place: PlanPlace) {}
     func closeSettings() {}
     func dockChanged() {}
     func buzz(strong: Bool) {}

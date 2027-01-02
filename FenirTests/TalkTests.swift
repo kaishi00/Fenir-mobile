@@ -102,7 +102,7 @@ import Testing
 
     @Test func whatIsOnlyForTheBotIsNotShown() throws {
         let all = Talk.messages(of: "c", in: try known([["id": "m", "from": "fenir", "text": "For the bot", "card": ["kind": "something-new"]], ["id": "n", "from": "fenir", "text": "Call the dentist", "card": ["kind": "reminder"]]]))
-        #expect(all.map(\.kind) == [.note(Note(title: "A reminder", text: "Call the dentist"))])
+        #expect(all.map(\.kind) == [.reminder(Reminder(words: "Call the dentist", isFresh: false))])
     }
 
     @Test func onlyWhatDiffersIsDrawnAgain() {

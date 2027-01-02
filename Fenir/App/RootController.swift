@@ -159,6 +159,7 @@ final class RootController: UIViewController {
         let chat = ChatController(conversation: conversation, look: { [weak self, weak conversation] file in if let conversation { await self?.model.look(at: file, of: conversation) } }) { [weak self] in self?.goBack() }
         chat.edit = { [weak self] in self?.model.edit($0, in: conversation.id) }
         chat.openTask = { [weak self] in self?.model.openBeside($0) }
+        chat.openComingUp = { [weak self] in self?.openPlan(at: .comingUp) }
         chat.openBot = { [weak self] in self?.openPage(of: conversation) }
         chats[conversation.id] = chat
         chat.view.isHidden = true
@@ -490,6 +491,17 @@ extension RootController: Stage {
             self?.dockSpace.isHidden = true
             UIAccessibility.post(notification: .screenChanged, argument: settings.view)
         }
+    }
+
+    func openPlan(at place: PlanPlace) {
+        guard presentedViewController == nil, movement == nil, pull == nil, model.dictation?.phase != .held else { return }
+        view.endEditing(true)
+        let page = UIHostingController(rootView: PlanPages(model: model, root: place, open: { [weak self] chat in
+            self?.dismiss(animated: true) { self?.model.openTapped(chat) }
+        }, close: { [weak self] in self?.dismiss(animated: true) }))
+        page.view.backgroundColor = Look.page
+        page.sheetPresentationController?.preferredCornerRadius = 34
+        present(page, animated: true)
     }
 
     func closeSettings() {

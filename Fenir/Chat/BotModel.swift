@@ -6,6 +6,8 @@ struct ModelPage: View {
     let bot: String
     /// For its tasks, where none means that of the chat.
     let forTasks: Bool
+    /// Chosen for something else, such as a scheduled task, where none means that of the bot.
+    var picked: Binding<ModelChoice?>?
     @State private var words = ""
     /// It shows as chosen at once, while Fenir saves it.
     @State private var asked: ModelChoice??
@@ -14,7 +16,8 @@ struct ModelPage: View {
 
     private var own: OwnBot? { model.household.owns[bot] }
     private var models: Wire.Models? { model.household.models }
-    private var now: ModelChoice? { asked ?? (forTasks ? own?.taskModel : own?.model) }
+    private var now: ModelChoice? { if let picked { picked.wrappedValue } else { saved } }
+    private var saved: ModelChoice? { asked ?? (forTasks ? own?.taskModel : own?.model) }
 
     var body: some View {
         ScrollView {
@@ -27,7 +30,7 @@ struct ModelPage: View {
             .padding(.horizontal, 24).padding(.bottom, 32)
         }
         .background(Color.raised)
-        .navigationTitle(forTasks ? Text("Model for tasks") : Text(.model))
+        .navigationTitle(forTasks && picked == nil ? Text("Model for tasks") : Text(.model))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $words, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("Find a model"))
         .onAppear(perform: load)
@@ -54,7 +57,7 @@ struct ModelPage: View {
             }
             if forTasks {
                 head("Without one of its own")
-                line(title: Text("The one of the chat it belongs to"), under: nil, on: now == nil) { choose(nil) }
+                line(title: picked == nil ? Text("The one of the chat it belongs to") : Text("The one \(model.conversation(bot)?.bot.name ?? "Fenir") uses"), under: nil, on: now == nil) { choose(nil) }
             }
             let pinned = models.pins.compactMap(models.offered)
             if !pinned.isEmpty {
@@ -120,6 +123,7 @@ struct ModelPage: View {
     }
 
     private func choose(_ choice: ModelChoice?) {
+        if let picked { return picked.wrappedValue = choice }
         guard let caring = model.household.caring else { return }
         asked = .some(choice)
         turn += 1
@@ -167,12 +171,12 @@ private struct Tuning: View {
                     Spacer(minLength: 12)
                     Menu {
                         Picker("How much it thinks", selection: Binding { effort ?? "" } set: { choose(of.with(effort: $0.isEmpty ? nil : $0, fast: isFast)) }) {
-                            Text(of.effort.map { "As it does by itself: \(Self.name($0))" } ?? "As it does by itself").tag("")
-                            ForEach(of.efforts.filter { $0 != of.effort }, id: \.self) { Text(verbatim: Self.name($0)).tag($0) }
+                            Text(of.effort.map { "As it does by itself: \(Wire.Offered.name($0))" } ?? "As it does by itself").tag("")
+                            ForEach(of.efforts.filter { $0 != of.effort }, id: \.self) { Text(verbatim: Wire.Offered.name($0)).tag($0) }
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            Text(verbatim: effort.map(Self.name) ?? of.effort.map(Self.name) ?? String(localized: "By itself"))
+                            Text(verbatim: effort.map(Wire.Offered.name) ?? of.effort.map(Wire.Offered.name) ?? String(localized: "By itself"))
                             Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
                         }
                         .font(.fenir(.medium, 16)).foregroundStyle(Color.turn).frame(minHeight: 44)
@@ -191,20 +195,6 @@ private struct Tuning: View {
             }
         }
         .padding(.top, 14)
-    }
-
-    /// A newer Fenir may know others.
-    static func name(_ effort: String) -> String {
-        switch effort {
-        case "off": String(localized: .effortOff)
-        case "minimal": String(localized: .effortMinimal)
-        case "low": String(localized: .effortLow)
-        case "medium": String(localized: .effortMedium)
-        case "high": String(localized: .effortHigh)
-        case "xhigh": String(localized: "Extra high")
-        case "max": String(localized: .effortMost)
-        default: effort
-        }
     }
 
     static func costs(_ fast: Wire.Offered.Fast) -> String {

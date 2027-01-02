@@ -15,6 +15,11 @@ struct AddressTests {
         for wrong in ["", "what is it", "ftp://fenir.local", "https://ana:secret@fenir.local", "https://"] { #expect(throws: Address.Trouble.unreadable) { try Address(wrong) } }
     }
 
+    @Test func tailscaleIsNamedWhereItIsNeeded() throws {
+        for its in ["tower.tail1234.ts.net", "https://tower.tail1234.ts.net", "100.101.102.103"] { #expect(try Address(its).needsTailscale, "\(its)") }
+        for other in ["192.168.1.20", "fenir.local", "100.20.1.1", "ts.net.example.com", "100.101.102.103.example.com"] { #expect(try !Address(other).needsTailscale, "\(other)") }
+    }
+
     @Test func noPasswordGoesOverTheInternetUnencrypted() throws {
         #expect(throws: Address.Trouble.unencrypted) { try Address("http://fenir.example.com") }
         #expect(throws: Address.Trouble.unencrypted) { try Address("http://8.8.8.8:8420") }
@@ -415,7 +420,8 @@ final class TwoPeople: Way, @unchecked Sendable {
     @Test(.shows("household.isolation")) func aRecordingNeverReachesSomeoneElse() async throws {
         let session = try await anaIsOutWhileRecording()
         await signIn("Ben", to: session)
-        #expect(session.feed!.live.leftSpoken().isEmpty && session.feed!.live.recordings.size(of: "hers") == 0 && !saved.contains("Ana’s voice"))
+        #expect(session.feed!.live.leftSpoken().isEmpty && session.feed!.live.recordings.size(of: "hers") == 0)
+        await until("her voice is off the phone") { !saved.contains("Ana’s voice") } // moved out of reach at once, and removed beside that
         // Nor does it come back with her.
         session.signOut(server: URL(string: "http://fenir.local")!)
         await signIn("Ana", to: session)
