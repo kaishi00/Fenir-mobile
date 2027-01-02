@@ -3,9 +3,11 @@ import Foundation
 /// How the app gets to a server: at an address, or over a connection to the one that has a key.
 enum Reach {
     private final class Open {
-        weak var way: EitherWay?
-        let far: Far
-        init(_ way: EitherWay, _ far: Far) { (self.way, self.far) = (way, far) }
+        /// The keyed way holds on to its connection, and whoever uses it to the way.
+        weak var keyed: FarWay?
+        weak var far: Far?
+        weak var either: EitherWay?
+        init(_ keyed: FarWay, _ far: Far) { (self.keyed, self.far) = (keyed, far) }
     }
     private static let lock = NSLock()
     private nonisolated(unsafe) static var open: [String: Open] = [:]
@@ -20,18 +22,32 @@ enum Reach {
         return new
     }
 
+    /// For who is signed in: the owner's own address stands in where the keyed way doesn't get through.
     @Sendable static func way(to server: URL) -> any Way {
         guard let link = server.link, link.key != nil else { return AddressWay(server) }
-        // Everything that asks the same server shares one connection, and what is known of it.
         return lock.withLock {
-            let name = link.place?.absoluteString ?? ""
-            if let way = open[name]?.way { return way }
-            open = open.filter { $0.value.way != nil }
-            let said = learned(link), far = Far(link: link, secret: own(), said: said)
-            let way = EitherWay(FarWay(far)) { learned(link)?.address.map(AddressWay.at) }
-            open[name] = Open(way, far)
-            return way
+            let (one, keyed) = opened(link)
+            if let either = one.either { return either }
+            let either = EitherWay(keyed) { learned(link)?.address.map(AddressWay.at) }
+            one.either = either
+            return either
         }
+    }
+
+    /// For who is about to say who they are: only who has the key answers, or whoever is at the address that they typed.
+    @Sendable static func keyed(to server: URL) -> any Way {
+        guard let link = server.link, link.key != nil else { return AddressWay(server) }
+        return lock.withLock { opened(link).keyed }
+    }
+
+    /// Everything that asks the same server shares one connection, and what is known of it. It closes with the last of them.
+    private static func opened(_ link: AppLink) -> (one: Open, keyed: FarWay) {
+        let name = link.place?.absoluteString ?? ""
+        if let one = open[name], let keyed = one.keyed { return (one, keyed) }
+        open = open.filter { $0.value.keyed != nil }
+        let far = Far(link: link, secret: own(), said: learned(link)), keyed = FarWay(far), one = Open(keyed, far)
+        open[name] = one
+        return (one, keyed)
     }
 
     // MARK: What it said of itself. It says nothing of who is signed in, and goes by the server's key.
@@ -42,13 +58,13 @@ enum Reach {
     static func learn(_ said: Wire.Away, of server: URL) {
         guard let link = server.link, let new = Learned(said, for: server), new != learned(link) else { return }
         UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: kept(link))
-        let all = lock.withLock { open.values.filter { $0.way != nil }.map(\.far) }
+        let all = lock.withLock { open.values.compactMap(\.far) }
         Task { for far in all where await far.isFor(link.key) { await far.learn(new) } }
     }
 
     /// The phone is on another network, or was asleep.
     static func moved() {
-        let all = lock.withLock { open.values.compactMap(\.way) }
-        Task { for way in all { await way.moved() } }
+        let all = lock.withLock { open.values.map { ($0.either, $0.keyed) } }
+        Task { for (either, keyed) in all { if let either { await either.moved() } else { await keyed?.moved() } } }
     }
 }

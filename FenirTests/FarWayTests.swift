@@ -417,22 +417,41 @@ struct EitherWayTests {
         func drop() async {}
         func mark() async -> Mark? { isOpen ? Mark(connection: 1, arrived: 1) : nil }
     }
+    /// Says that it is connected, and isn't.
+    private final class Dead: Streams, @unchecked Sendable {
+        func ask(_: Data, mayGo _: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data { throw CocoaError(.fileNoSuchFile) }
+        func connect() async throws {}
+        func moved() async {}
+        func drop() async {}
+        func mark() async -> Mark? { Mark(connection: 1, arrived: 1) }
+    }
     private struct Near: Way {
         var fails: URLError.Code?
+        var then: @Sendable () -> Void = {}
         func ask(_: String, _: String, headers _: [String: String], body _: Data?, within _: TimeInterval) async throws -> Heard {
             if let fails { throw URLError(fails) }
             return Heard(status: 200, body: Data("address".utf8))
         }
-        func listen(_: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> { AsyncThrowingStream { $0.yield(.bytes(Data("address".utf8))); $0.finish() } }
+        func listen(_: String, headers _: [String: String]) -> AsyncThrowingStream<Piece, any Error> {
+            AsyncThrowingStream {
+                if let fails {
+                    then()
+                    return $0.finish(throwing: URLError(fails))
+                }
+                $0.yield(.bytes(Data("address".utf8)))
+                $0.finish()
+            }
+        }
     }
     private func heard(_ way: EitherWay) async throws -> String { String(decoding: try await way.ask("GET", "/", headers: [:], body: nil, within: 5).body, as: UTF8.self) }
 
     @Test func theOwnersAddressStandsInUntilTheKeyedWayIsThere() async throws {
         let far = Gated(), way = EitherWay(FarWay(far), patience: .milliseconds(30)) { Near() }
         #expect(try await heard(way) == "address")
+        way.patience = .seconds(60)
         let start = ContinuousClock.now
         #expect(try await heard(way) == "address", "nobody waits for it again")
-        #expect(ContinuousClock.now - start < .milliseconds(25) && far.dials >= 1)
+        #expect(ContinuousClock.now - start < .seconds(30) && far.dials >= 1)
         var got = Data()
         for try await piece in way.listen("/", headers: [:]) { if case .bytes(let some) = piece { got += some } }
         #expect(got == Data("address".utf8))
@@ -450,6 +469,30 @@ struct EitherWayTests {
 
     @Test func withoutAnAddressItIsOnlyTheKeyedWay() async throws {
         await #expect(throws: FarWay.NotSent.self) { _ = try await heard(EitherWay(FarWay(Gated())) { nil }) }
+    }
+
+    /// The connection died without a word, and nothing was sent over it.
+    @Test func whatWasntSentTheKeyedWayGoesTheOther() async throws {
+        #expect(try await heard(EitherWay(FarWay(Dead())) { Near() }) == "address")
+    }
+
+    /// Nothing is there, and the updates come the keyed way as soon as that is open.
+    @Test func updatesDontEndWithAnAddressThatIsGone() async throws {
+        let far = Gated(), way = EitherWay(FarWay(far), patience: .milliseconds(10)) { Near(fails: .cannotFindHost, then: { far.isOpen = true }) }
+        var got = Data()
+        for try await piece in way.listen("/", headers: [:]) { if case .bytes(let some) = piece { got += some } }
+        #expect(got == Data("far".utf8))
+    }
+
+    /// Who left while it was being made says nothing of whether it can be.
+    @Test func whoDoesntWaitDoesntCount() async throws {
+        let far = Gated(), way = EitherWay(FarWay(far), patience: .seconds(60)) { Near() }
+        let left = Task { try await heard(way) }
+        await until("it is being made") { far.dials == 1 }
+        left.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await left.value }
+        way.patience = .milliseconds(10)
+        #expect(try await heard(way) == "address" && far.dials == 2)
     }
 
     /// What may have arrived is never sent again the other way.

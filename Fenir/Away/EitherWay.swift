@@ -25,7 +25,7 @@ final class EitherWay: Way {
     private let far: FarWay
     private let other: @Sendable () -> (any Way)?
     /// How long the better one may take to connect while there is another.
-    private let patience: Duration
+    nonisolated(unsafe) var patience: Duration
     private let lock = NSLock()
     private nonisolated(unsafe) var failed: ContinuousClock.Instant?
 
@@ -40,17 +40,25 @@ final class EitherWay: Way {
     }
 
     /// Nothing if it is the first one, or there is no other.
-    private func instead() async -> (any Way)? {
+    private func instead() async throws -> (any Way)? {
         guard let other = other() else { return nil }
         // Nobody waits again for what just didn't get through. It goes on trying, and counts as soon as it is there.
         let isLate = lock.withLock { failed.map { ContinuousClock.now - $0 < .seconds(30) } ?? false }
         let isOpen = await far.isOpen(within: isLate ? .zero : patience)
+        // Somebody who doesn't want it any more didn't wait for all of that, so it says nothing of the way.
+        try Task.checkCancellation()
         if !isLate || isOpen { lock.withLock { failed = isOpen ? nil : .now } }
         return isOpen ? nil : other
     }
 
     private func go<T: Sendable>(_ f: @Sendable (any Way) async throws -> T) async throws -> T {
-        guard let other = await instead() else { return try await f(far) }
+        guard let other = try await instead() else {
+            // The connection that there was turned out to be dead, and nothing was sent over it.
+            do { return try await f(far) } catch let error as FarWay.NotSent {
+                guard let other = other() else { throw error }
+                return try await f(other)
+            }
+        }
         // Without a connection it surely wasn't sent, so the first one may still do it.
         do { return try await f(other) } catch let error as URLError where Self.neverThere.contains(error.code) { return try await f(far) }
     }
@@ -66,8 +74,16 @@ final class EitherWay: Way {
         AsyncThrowingStream { into in
             let task = Task { [self] in
                 do {
-                    for try await piece in (await instead() ?? far).listen(path, headers: headers) { into.yield(piece) }
+                    guard let other = try await instead() else {
+                        for try await piece in far.listen(path, headers: headers) { into.yield(piece) }
+                        return into.finish()
+                    }
+                    do { for try await piece in other.listen(path, headers: headers) { into.yield(piece) } } catch let error as URLError where Self.neverThere.contains(error.code) {
+                        for try await piece in far.listen(path, headers: headers) { into.yield(piece) }
+                    }
                     into.finish()
+                    // It closes with its way, which may have no other user by now.
+                    withExtendedLifetime(other) {}
                 } catch { into.finish(throwing: error) }
             }
             into.onTermination = { _ in task.cancel() }

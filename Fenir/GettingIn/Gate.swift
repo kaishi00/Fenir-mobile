@@ -142,11 +142,13 @@ import Observation
                 for (one, check) in checks where !all.contains(one) {
                     check.cancel()
                     checks[one] = nil
+                    answering.remove(one)
                 }
                 for one in all where checks[one] == nil { checks[one] = check(one) }
             }
             // Nobody knows by then whether they are still there.
             announced = []
+            answering = []
             for check in checks.values { check.cancel() }
             checks = [:]
             // It broke off, such as after the phone slept.
@@ -157,8 +159,7 @@ import Observation
     /// What is announced doesn't change when its computer goes off, so each is asked again for as long as it is listed.
     /// One that was only slow, or started again, comes back.
     private func check(_ one: Nearby) -> Task<Void, Never> {
-        answering.remove(one)
-        return Task {
+        Task {
             while !Task.isCancelled {
                 let isGone = await network.at(one).isEmpty
                 // By then it may be listed anew, and somebody else asks.

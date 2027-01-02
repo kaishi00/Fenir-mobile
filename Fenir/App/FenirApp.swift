@@ -57,7 +57,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             page = RootController(model: AppModel(household: household))
         } else {
             let saved = UserDefaults.standard, place = "where" // the address says nothing of who was here
-            let gate = Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, way: Reach.way, around: Browse.around, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
+            let gate = Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, way: Reach.keyed, around: Browse.around, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
                 self?.isInExample = true
                 self?.show()
             }, done: { [session] in try await session.signedIn($0, server: $1, secret: $2, isWanted: $3) })
