@@ -49,6 +49,7 @@ import UIKit
         case .notWritten(let why, _):
             household.tell(String(localized: "\(why) What you said is still here, and you can send it as it is."))
             household.conversationsChanged() // which offers it again
+        case .tooLate: household.tell(String(localized: "Your message is in the chat already."))
         case .line:
             household.isOffline = live.line.told
             for chat in talks.keys { refresh(chat) }

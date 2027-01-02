@@ -235,7 +235,8 @@ final class ChatController: UIViewController {
                 return AnswerCell.height(words: answer.text.isEmpty ? 0 : above + AnswerBody.of(answer.text, in: text, width: width).height)
             }
         }
-        let key = "\(row.id)-\(row.kindName)"
+        var key = "\(row.id)-\(row.kindName)"
+        if case .turn = row.kind { key += conversation.bot.name } // its words have the name
         if let known = heights[key] { return known }
         let height: CGFloat
         switch row.kind {
@@ -350,6 +351,7 @@ final class ChatController: UIViewController {
         case .worked(let id): work(id)
         case .wrote(let id): write(id)
         case .finished(let id): finish(id)
+        case .ended(let id): announce(id)
         case .tasks(let id): showTasks(of: id)
         case .commands(let id): showCommands(of: id)
         case .older:
@@ -485,6 +487,9 @@ final class ChatController: UIViewController {
                 if follows { glideToEnd(from: start) }
             }
         }
+        announce(id)
+    }
+    private func announce(_ id: String) {
         if conversation.isOpen, let answer = current(id) {
             UIAccessibility.post(notification: .announcement, argument: "\(conversation.bot.name): \(Written.plain(answer.text))")
         }

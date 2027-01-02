@@ -339,6 +339,8 @@ extension Talking {
         case worked(String)
         case wrote(String)
         case finished(String)
+        /// It finished along with something that had all of it drawn anew.
+        case ended(String)
         /// How the tasks are that this answer started.
         case tasks(String)
         /// How the commands are that ran for this answer.
@@ -444,6 +446,12 @@ extension Talking {
     }
 
     static func changes(from old: [Message], to new: [Message], mine: String? = nil) -> [Change] {
+        let all = steps(from: old, to: new, mine: mine)
+        guard all == [.replaced] else { return all }
+        let writing = Set(old.filter { if case .answer(let answer) = $0.kind { answer.state != .done } else { false } }.map(\.id))
+        return all + new.filter { if case .answer(let answer) = $0.kind { answer.state == .done && writing.contains($0.id) } else { false } }.map { .ended($0.id) }
+    }
+    private static func steps(from old: [Message], to new: [Message], mine: String?) -> [Change] {
         // Nearly always the same messages, with one of the last ones changed or some more at the end.
         if new.count >= old.count, zip(old, new).allSatisfy({ $0.id == $1.id }) {
             var all: [Change] = []

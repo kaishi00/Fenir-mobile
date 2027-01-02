@@ -24,6 +24,8 @@ import Foundation
         case wrote(words: String, chat: String)
         /// It couldn't be, so it is as if it had just been said.
         case notWritten(String, Spoken)
+        /// A message was to be taken back, and was in its chat already.
+        case tooLate
     }
 
     /// How long it waits for what. Tests are faster.
@@ -51,6 +53,8 @@ import Foundation
     private(set) var loading: Set<String> = []
     /// Chats that aren't there, or are someone else's. Nobody says which.
     private(set) var missing: Set<String> = []
+    /// What the person just asked for with messages that wait for a bot, until it is done.
+    var turning: [String: InQueue.Act] = [:]
     /// Called with each change, once it is in `known`.
     var changed: (Change) -> Void = { _ in }
     /// The server says that this phone isn't signed in any more.
@@ -924,10 +928,18 @@ import Foundation
         while true {
             do {
                 let now = try await ask(Wire.OneChat.self, "DELETE", "/v1/chats/\(chat)/waiting/\(message)" + (withFiles ? "?files=drop" : ""))
-                return change { $0.state.apply(.chat(now.chat)) }
-            } catch let no as Refused { throw no } catch {
+                return change {
+                    $0.state.apply(.chat(now.chat))
+                    $0.unsent.removeAll { $0.id == message } // word that it had arrived may never have come
+                }
+            } catch {
+                var wait = pace.send[min(tries, pace.send.count - 1)]
+                if let no = error as? Refused {
+                    guard no.status == 429 || no.status >= 500 else { throw no }
+                    wait = max(.seconds(no.wait), wait)
+                }
+                if !over { await pause(wait) }
                 if over { throw error }
-                await pause(pace.send[min(tries, pace.send.count - 1)])
                 tries += 1
             }
         }

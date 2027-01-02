@@ -5,12 +5,14 @@ import Testing
 /// A bot that is writing, and what waits for it.
 private final class Waiting: Way, @unchecked Sendable {
     private let lock = NSLock()
-    private var _did: [String] = [], _waiting: [[String: Any]] = [], _silent = 0, _refuses = false
+    private var _did: [String] = [], _waiting: [[String: Any]] = [], _silent = 0, _busy = 0, _refuses = false
     private let writes: Bool
     init(writes: Bool = true, waiting: [[String: Any]] = []) { (self.writes, _waiting) = (writes, waiting) }
     var did: [String] { lock.withLock { _did } }
     /// How many more requests get no answer.
     var silent: Int { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
+    /// How many more are told that it is too busy, after it did what was asked.
+    var busy: Int { get { lock.withLock { _busy } } set { lock.withLock { _busy = newValue } } }
     var refuses: Bool { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
 
     private var chat: [String: Any] { ["id": "c", "bot": "b", "kind": "bot-chat", "n": 5 + _did.count, "title": "", "created": 1, "active": 9, "doing": writes ? "writing" : "nothing", "waiting": _waiting] }
@@ -46,6 +48,10 @@ private final class Waiting: Way, @unchecked Sendable {
                     _silent -= 1
                     throw NoAnswer()
                 }
+                if _busy > 0 {
+                    _busy -= 1
+                    return try answer(["error": "Too busy."], 503)
+                }
                 return try answer(["chat": chat])
             default: return try answer(["error": "Not there."], 404)
             }
@@ -63,7 +69,7 @@ private final class Waiting: Way, @unchecked Sendable {
         await until("the bot is there") { feed.household.conversations.count == 1 }
         let talk = try #require(feed.household.conversations.first)
         talk.isOpen = true
-        await until("its answer is there") { !talk.messages.isEmpty }
+        await until("its answer is there") { talk.messages.contains { $0.id == "m" } }
         return (feed, talk)
     }
     private func turn(_ id: String, _ talk: Conversation) -> InQueue? {
@@ -117,6 +123,34 @@ private final class Waiting: Way, @unchecked Sendable {
         way.refuses = true
         #expect(await talk.turn("w6", .edit) == nil, "it went in meanwhile, so its words aren't there twice")
         #expect(turn("w6", talk)?.problem == "It is in the chat already." && turn("w6", talk)?.doing == nil)
+    }
+
+    @Test(.shows("chat.queue")) func takingBackGoesOnUntilAnAnswerButNotForSomeoneWhoSignedOut() async throws {
+        let way = Waiting(waiting: ["w1", "w2"].map { ["id": $0, "text": "Words of \($0)", "how": "queue", "created": 9] }), (feed, talk) = try await feed(way)
+        await until("they are there") { turn("w2", talk) != nil }
+        way.busy = 2
+        #expect(await talk.turn("w1", .edit) == "Words of w1", "it was out already when Fenir was too busy to say so")
+        #expect(way.did.count == 3)
+        way.silent = .max
+        let asked = Task { await talk.turn("w2", .edit) }
+        await until("it is asked again") { way.did.count > 4 }
+        #expect(feed.live.turning["w2"] == .edit, "another page of this chat doesn't offer it again")
+        feed.live.end(forget: true)
+        let count = way.did.count
+        #expect(await asked.value == nil)
+        #expect(way.did.count <= count + 1, "at most the one that was on its way")
+    }
+
+    @Test func anAnswerThatEndsIsSaidAlsoIfWhatWaitsChangesWithIt() {
+        func all(_ state: Answer.State, _ turn: InQueue) -> [Message] {
+            [Message(id: "m", at: .now, kind: .answer(Answer(text: "Done.", state: state))), Message(id: "w", at: .now, kind: .mine(Mine("And this", state: .queued(turn))))]
+        }
+        #expect(Conversation.changes(from: all(.writing, InQueue(ways: [.steer])), to: all(.done, InQueue(isHeld: true))) == [.replaced, .ended("m")])
+        #expect(Conversation.changes(from: all(.done, InQueue(ways: [.steer])), to: all(.done, InQueue(isHeld: true))) == [.replaced])
+    }
+
+    @Test func oneWithoutAnythingLeftSaysSo() {
+        #expect(InQueue(canEdit: false, isEmpty: true).words("Kiko") == "Its files didn’t arrive, so there is nothing to send.")
     }
 
     @Test func eachPersonHasTheirOwnUsualWay() throws {

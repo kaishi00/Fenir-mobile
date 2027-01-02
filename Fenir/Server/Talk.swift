@@ -12,7 +12,6 @@ import Foundation
     private var problems: [String: String] = [:]
     /// Commands that the person wants stopped, by whether they were stopping already: what is asked then is something else.
     private var stopping: [String: Bool] = [:]
-    private var turning: [String: InQueue.Act] = [:]
     private var plans = Plans()
     private let schedules: Schedules?
     private let models: () -> Wire.Models?
@@ -47,7 +46,7 @@ import Foundation
                 for case .command(let it) in message.did where stopping[it.id].map({ $0 != (it.stopping == true) }) == true { stopping[it.id] = nil }
             }
         }
-        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, stopping: stopping, turning: turning, models: models(), bot: bot.name)
+        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, stopping: stopping, turning: live.turning, models: models(), bot: bot.name)
         let isLoading = all.isEmpty && live.loading.contains(chat)
         conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told, ways: Self.ways(chat, in: live.known))
         conversation.show(all, mine: mine)
@@ -119,13 +118,15 @@ import Foundation
     }
 
     func turn(_ message: String, _ act: InQueue.Act) async -> String? {
-        guard turning[message] == nil, let it = live.known.state.chats[chat]?.waiting?.first(where: { $0.id == message }) else { return nil }
-        turning[message] = act
+        func waiting() -> Wire.Waiting? { live.known.state.chats[chat]?.waiting?.first { $0.id == message } }
+        guard live.turning[message] == nil, let it = waiting() else { return nil }
+        live.turning[message] = act
         problems[message] = nil
         again()
         defer {
-            turning[message] = nil
+            live.turning[message] = nil
             again()
+            live.changed(.messages(chat: chat)) // its page can have been opened anew meanwhile
         }
         do {
             switch act {
@@ -139,9 +140,11 @@ import Foundation
                 return it.text
             case .remove: try await live.drop(waiting: message, in: chat, withFiles: true)
             }
-        } catch let no as Refused { problems[message] = no.why } catch {
-            problems[message] = String(localized: "Fenir can’t be reached. Try again when it’s back.")
-        }
+        } catch let no as Refused {
+            problems[message] = no.why
+            // It is in the chat by now, where nothing would say why its words didn't come back.
+            if act == .edit || act == .remove, waiting() == nil { live.changed(.tooLate) }
+        } catch { problems[message] = String(localized: "Fenir can’t be reached. Try again when it’s back.") }
         return nil
     }
     func writeOut(_ spoken: Spoken) { live.writeOut(spoken, for: chat) }
@@ -317,7 +320,7 @@ import Foundation
             let isHeld = message.held == true, steers = message.how == "steer" && !isHeld
             // What nothing is left of can only go away. Files can't go back into the message box yet.
             let isEmpty = message.text.isEmpty && message.files?.allSatisfy { $0.state == "gone" || $0.state == "failed" } != false
-            let turn = InQueue(steers: steers, isHeld: isHeld && !isEmpty, ways: isEmpty ? [] : ways.filter { $0 != (steers ? .steer : .queue) }, canEdit: !message.text.isEmpty && message.files?.isEmpty != false, doing: turning[message.id], problem: problems[message.id])
+            let turn = InQueue(steers: steers, isHeld: isHeld && !isEmpty, ways: isEmpty ? [] : ways.filter { $0 != (steers ? .steer : .queue) }, canEdit: !message.text.isEmpty && message.files?.isEmpty != false, isEmpty: isEmpty, doing: turning[message.id], problem: problems[message.id])
             all.append(Message(id: message.id, at: date(message.created), kind: .mine(mine(message.text, message.files, .queued(turn)))))
         }
         let waits = Set(waiting.map(\.id))

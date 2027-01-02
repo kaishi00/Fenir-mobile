@@ -43,6 +43,8 @@ struct InQueue: Equatable, Sendable {
     /// The ways that it can go instead.
     var ways: [Sending] = []
     var canEdit = true
+    /// None of its files came, and it has no words. It can only go away.
+    var isEmpty = false
     /// What the person just asked for, until it is done.
     var doing: Act?
     var problem: String?
@@ -54,6 +56,7 @@ struct InQueue: Equatable, Sendable {
         case .go(.queue), .send: String(localized: .sending)
         case .edit: String(localized: "Getting it back")
         case .remove: String(localized: "Removing it")
+        case nil where isEmpty: String(localized: "Its files didn’t arrive, so there is nothing to send.")
         case nil where isHeld: String(localized: "\(bot) didn’t get to this. It goes when you send it.")
         case nil where steers: String(localized: "Waits for its files, while \(bot) goes on")
         case nil: String(localized: "Waits until \(bot) is done")
