@@ -28,6 +28,8 @@ import Observation
     private(set) var late: String?
     /// What says at home that it is a Fenir.
     private(set) var nearby: [Nearby] = []
+    /// The one from last time first, then those that wait to be set up.
+    var around: [Nearby] { nearby.filter(knows) + nearby.filter { !knows($0) && $0.isFresh } + nearby.filter { !knows($0) && !$0.isFresh } }
     func tell(_ words: String) { (told, late) = (words, words) }
     /// To the example household.
     let lookAround: () -> Void
@@ -43,7 +45,7 @@ import Observation
     private let way: @Sendable (URL) -> any Way
     private let numbers: @Sendable (String) async -> [String]
     private let patience: Duration
-    private let around: Around
+    private let network: Around
     /// The last one says whether this page is still there.
     private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
     private let remember: (String?) -> Void
@@ -65,7 +67,7 @@ import Observation
         self.way = way
         self.numbers = numbers
         self.patience = patience
-        self.around = around
+        network = around
         self.remember = remember
         self.lookAround = lookAround
         self.done = done
@@ -127,7 +129,7 @@ import Observation
     /// Goes on for as long as the page that shows them is there.
     func lookNearby() async {
         while !Task.isCancelled {
-            for await all in around.look() { nearby = all }
+            for await all in network.look() { nearby = all }
             // Nobody knows by then whether they are still there.
             nearby = []
             // It broke off, such as after the phone slept.
@@ -137,7 +139,7 @@ import Observation
 
     func choose(_ one: Nearby) {
         work(.looking) { [self] in
-            guard let found = one.place(at: await around.at(one)), let address = try? Address(found.absoluteString), found.link?.at.isEmpty == false else {
+            guard let found = one.place(at: await network.at(one)), let address = try? Address(found.absoluteString), found.link?.at.isEmpty == false else {
                 problem = String(localized: "That Fenir doesn’t answer any more. Is its computer still on?")
                 return
             }

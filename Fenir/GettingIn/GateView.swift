@@ -16,6 +16,7 @@ struct GateView: View {
     /// How far, up to where the name above is gone. It goes as a whole, so that it is never seen cut.
     @State private var scrolled: CGFloat = 0
     @State private var scans = false
+    @State private var showsAll = false
     private enum Field { case place, name, password, code, newPassword }
 
     var body: some View {
@@ -66,6 +67,7 @@ struct GateView: View {
                 if gate.step == .place, first != nil { AccessibilityNotification.Announcement(String(localized: "A Fenir is in your network.")).post() }
             }
             .animation(Motion.isCalm ? nil : Motion.normal, value: gate.nearby)
+            .animation(Motion.isCalm ? nil : Motion.normal, value: showsAll)
             // iOS asks for the network at home then, on the page that says what for.
             .task(id: gate.step == .place) { if gate.step == .place { await gate.lookNearby() } }
             .sheet(isPresented: $scans) {
@@ -83,7 +85,7 @@ struct GateView: View {
         case .place:
             title("Where’s your Fenir?")
             if let told = gate.told { words(Text(verbatim: told)).padding(.bottom, 8) }
-            words(Text("It runs on a computer at home. Type its address, or paste the link of an invitation."))
+            words(gate.nearby.isEmpty ? Text("It runs on a computer at home. Type its address, or paste the link of an invitation.") : Text("Choose it here, type its address, or paste the link of an invitation."))
             around
             entry(.address, $gate.place, .place, prompt: "fenir.local", kind: .URL, content: .URL, go: gate.find)
             button(.goOn, .looking, go: gate.find)
@@ -149,7 +151,8 @@ struct GateView: View {
         if !gate.nearby.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("In your network").font(.fenir(.medium, 15)).foregroundStyle(Color.quiet).accessibilityAddTraits(.isHeader)
-                ForEach(gate.nearby) { one in
+                // One that was switched off without a word stays announced for a while. The address below stays in reach.
+                ForEach(showsAll ? gate.around : Array(gate.around.prefix(3))) { one in
                     Button { field = nil; gate.choose(one) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -160,13 +163,16 @@ struct GateView: View {
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.forward").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
                         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                         .background(Color.raised, in: .rect(cornerRadius: 14))
                         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.edge.opacity(0.5), lineWidth: 1) }
                         .contentShape(.rect)
                     }
                     .buttonStyle(Press()).disabled(gate.busy != nil).accessibilityIdentifier("gate-nearby")
+                }
+                if !showsAll, gate.nearby.count > 3 {
+                    quietly("Show all \(gate.nearby.count)") { showsAll = true }
                 }
             }
             .padding(.top, 20)

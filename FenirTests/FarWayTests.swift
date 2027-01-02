@@ -292,8 +292,11 @@ struct HomeAddressTests {
         #expect(first.place == "Ana's computer" && saved.flatMap { URL(string: $0) }?.link?.key == key)
         looks.cancel()
         await until("an old list doesn't stay") { first.nearby.isEmpty }
-        let next = gate(saved)
+        let next = gate(saved), other = try #require(Nearby(service: "z", ["key": String(repeating: "ef", count: 32), "name": "a new one", "fresh": "1"]))
         #expect(next.place == "Ana's computer" && next.knows(one))
+        let all = Around(look: { AsyncStream { $0.yield([gone, other, one]) } }, at: { _ in [] }), last = Gate(before: saved, device: "iPhone", around: all) { _, _, _, _ in }, sees = Task { await last.lookNearby() }
+        await until("the one from last time is first") { last.around == [one, other, gone] }
+        sees.cancel()
         next.find()
         await until("it is found by what stands there") { next.step == .signIn }
     }
