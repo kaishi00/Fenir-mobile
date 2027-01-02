@@ -56,7 +56,7 @@ struct WaitingCard: View {
     }
 
     @ViewBuilder private func buttons(_ approval: Approval) -> some View {
-        ForEach(Array((approval.may + [.declined]).enumerated()), id: \.element.name) { at, decision in
+        ForEach(Array((approval.may + (approval.canDecline ? [.declined] : [])).enumerated()), id: \.element.name) { at, decision in
             CardButton(title: Text(verbatim: approval.says(decision)), bot: bot, atHome: atHome, main: at == 0 && decision != .declined) { decide(decision) }
         }
     }

@@ -214,14 +214,19 @@ struct Gauge: Equatable, Sendable {
 
 /// A bot asks before it does something.
 struct Approval: Equatable, Sendable {
-    /// What it is about changes the words on its buttons.
-    enum Of: Equatable, Sendable { case command, site, doubt, resume, file }
+    /// What it is about changes the words on its buttons. `atBrowser`: the person does something in the bot's browser.
+    /// `older`: a task would begin from older code. `unknown`: something that only a newer app can show.
+    enum Of: String, Equatable, Sendable {
+        case command, site, doubt, resume, file, push, merge, repository, machine, access, browser, older, atBrowser = "at-browser", unknown
+    }
     var title: String
     var about: String
     var command: String?
     var of = Of.command
     /// The kinds of yes there are, the usual one first.
     var may: [Decision] = [.once]
+    /// The bot that it does this for, by its name, if it isn't for the person. An "always" counts only for that one.
+    var giver: String?
     /// What else there is to know before one says yes.
     var more: String?
     /// The answer is on its way.
@@ -229,11 +234,35 @@ struct Approval: Equatable, Sendable {
     /// Why the answer didn't count, if it didn't.
     var problem: String?
 
+    /// A task that would begin from older code waits for the newest anyway, so there is nothing to say no to.
+    var canDecline: Bool { of != .older }
+
     func says(_ decision: Decision) -> String {
         switch decision {
-        case .once: of == .resume ? String(localized: "Go on") : String(localized: "Run once")
+        case .once:
+            switch of {
+            case .resume: String(localized: "Go on")
+            case .atBrowser: String(localized: "It’s done")
+            case .push: String(localized: "Push it")
+            case .merge: String(localized: "Bring it in")
+            case .repository: String(localized: "Add it")
+            case .older: String(localized: "Begin anyway")
+            case .access: String(localized: "Change it")
+            case .command, .site, .doubt, .file, .machine, .browser, .unknown: String(localized: "Run once")
+            }
         case .chat: of == .file ? String(localized: "Give it the file") : String(localized: "For this chat")
-        case .always: of == .command ? String(localized: "Always run exactly this") : String(localized: "Always allow this")
+        case .always:
+            switch (of, giver) {
+            case (.browser, _): String(localized: "Allow from now on")
+            case (.command, nil): String(localized: "Always run exactly this")
+            case (.command, let giver?): String(localized: "Always run exactly this for \(giver)")
+            case (.push, nil): String(localized: "Always for this repository")
+            case (.push, let giver?): String(localized: "Always for this repository, for \(giver)")
+            case (.machine, nil): String(localized: "Always on this machine")
+            case (.machine, let giver?): String(localized: "Always on this machine, for \(giver)")
+            case (_, nil): String(localized: "Always allow this")
+            case (_, let giver?): String(localized: "Always allow this for \(giver)")
+            }
         case .happened: String(localized: "It worked")
         case .again: String(localized: "Run it again")
         case .declined:
@@ -241,7 +270,13 @@ struct Approval: Equatable, Sendable {
             case .resume: String(localized: "Leave it stopped")
             case .doubt: String(localized: "Leave it")
             case .file: String(localized: "Don’t give it")
-            case .command, .site: String(localized: "Don’t run")
+            case .atBrowser: String(localized: "Go on without it")
+            case .browser, .unknown: String(localized: "Don’t allow")
+            case .push: String(localized: "Don’t push")
+            case .merge: String(localized: "Not yet")
+            case .repository: String(localized: "Don’t add it")
+            case .access: String(localized: "Leave it as it is")
+            case .command, .site, .machine, .older: String(localized: "Don’t run")
             }
         case .choice(let choice): choice
         }
@@ -251,19 +286,32 @@ struct Approval: Equatable, Sendable {
     func said(_ answer: Decision?) -> String {
         switch (answer, of) {
         case (.once, .resume): String(localized: "You let it go on.")
+        case (.once, .atBrowser): String(localized: "You said that it’s done.")
+        case (.once, .access): String(localized: "You had it changed.")
         case (.once, _): String(localized: "You allowed it once.")
         case (.chat, _): String(localized: "You allowed it for this chat.")
-        case (.always, _): String(localized: "You allowed it for good.")
+        case (.always, _): giver.map { String(localized: "You allowed it for all work from \($0).") } ?? String(localized: "You allowed it for good.")
         case (.happened, _): String(localized: "You said that it worked.")
         case (.again, _): String(localized: "You had it run again.")
         case (.declined, .resume): String(localized: "You left it stopped.")
         case (.declined, .doubt): String(localized: "You left it at that.")
         case (.declined, .file): String(localized: "You said no, so the site didn’t get it.")
+        case (.declined, .atBrowser): String(localized: "You had it go on without.")
+        case (.declined, .browser): String(localized: "You said no, so it wasn’t used.")
+        case (.declined, .repository): String(localized: "You said no, so it wasn’t added.")
+        case (.declined, .access): String(localized: "You said no, so nothing was changed.")
+        case (.declined, .push), (.declined, .merge), (.declined, .unknown): String(localized: "You said no, so it wasn’t done.")
         case (.declined, _): String(localized: "You said no, so it didn’t run.")
         case (.choice(let choice), _): String(localized: "You said: \(choice)")
         case (nil, .resume): String(localized: "Nobody said yes, so it stayed stopped.")
         case (nil, .doubt): String(localized: "Nobody said, so it didn’t run again.")
         case (nil, .file): String(localized: "Nobody allowed it, so the site didn’t get it.")
+        case (nil, .atBrowser): String(localized: "Nobody said whether it’s done.")
+        case (nil, .browser): String(localized: "Nobody allowed it, so it wasn’t used.")
+        case (nil, .repository): String(localized: "Nobody allowed it, so it wasn’t added.")
+        case (nil, .access): String(localized: "Nobody allowed it, so nothing was changed.")
+        case (nil, .older): String(localized: "Nobody allowed it, so nothing was begun.")
+        case (nil, .push), (nil, .merge), (nil, .unknown): String(localized: "Nobody allowed it, so it wasn’t done.")
         case (nil, _): String(localized: "Nobody allowed it, so it didn’t run.")
         }
     }

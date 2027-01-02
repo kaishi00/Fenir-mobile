@@ -33,6 +33,27 @@ import Testing
         #expect(late.map(\.kind) == [.decided(Decided(title: "Kiko wants to delete a file.", words: "Nobody allowed it, so it didn’t run.", allowed: false))])
     }
 
+    /// Each says what a press does, and what a newer server asks isn't taken for a command.
+    @Test(.shows("commands.ask")) func aCardSaysWhatItIsAbout() throws {
+        func card(_ of: String, _ more: [String: Any] = [:]) throws -> Approval? {
+            let all = Talk.messages(of: "c", in: try known([["id": "m", "did": [approval(["of": of, "value": "there", "may": ["once"]].merging(more) { $1 })]]]))
+            return if case .approval(let asked) = all.last?.kind { asked } else { nil }
+        }
+        for (of, yes, no) in [("push", "Push it", "Don’t push"), ("merge", "Bring it in", "Not yet"), ("repository", "Add it", "Don’t add it"), ("access", "Change it", "Leave it as it is"), ("at-browser", "It’s done", "Go on without it"), ("machine", "Run once", "Don’t run")] {
+            let asked = try #require(try card(of))
+            #expect(asked.may == [.once] && asked.says(.once) == yes && asked.says(.declined) == no && asked.canDecline && asked.more != nil, "\(of)")
+        }
+        // It waits for the newest anyway.
+        let older = try #require(try card("older", ["command": "Its computer is off."]))
+        #expect(older.says(.once) == "Begin anyway" && !older.canDecline && older.command == "Its computer is off." && older.more?.contains("there") == true)
+        #expect(try card("push")?.more?.contains("there") == true)
+        #expect(try card("repository")?.command == "there")
+        let new = try #require(try card("teleport"))
+        #expect(new.may.isEmpty && new.canDecline && new.command == nil && new.says(.declined) == "Don’t allow")
+        #expect(try card("command", ["may": ["always"], "giver": "gone"])?.says(.always) == "Always run exactly this for the other bot")
+        #expect(try card("command", ["boxed": true])?.more != card("command")?.more)
+    }
+
     @Test(.shows("commands.ask")) func whatAYesIsForIsAlwaysThere() throws {
         func more(_ of: String, _ value: String, _ title: String) throws -> String? {
             let all = Talk.messages(of: "c", in: try known([["id": "m", "did": [approval(["of": of, "value": value, "title": title])]]]))
