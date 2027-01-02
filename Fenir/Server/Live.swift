@@ -793,7 +793,7 @@ import Foundation
     /// All that a command printed, the same way. Each time in a place of its own, since it can be asked for again before it came.
     func output(of command: String, in chat: String) async throws -> URL {
         guard let id = Self.part(command) else { throw NoAnswer() }
-        return try await load("/v1/chats/\(chat)/commands/\(id)/output", to: saves.placeToOpen("\(id)-\(UUID().uuidString)", name: "output.txt"))
+        return try await load("/v1/chats/\(chat)/commands/\(id)/output", to: saves.placeToOpen(UUID().uuidString, name: "output.txt"))
     }
     private func load(_ path: String, to: URL) async throws -> URL {
         do {

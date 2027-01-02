@@ -89,18 +89,6 @@ import UIKit
         try await picture(window, "a command that ended")
     }
 
-    /// Whoever signs in next can't paste what was copied before. What another app put there stays.
-    @Test func whatWasCopiedGoesWithThePerson() {
-        Copied.put("Ana’s output")
-        #expect(UIPasteboard.general.string == "Ana’s output")
-        Copied.forget()
-        #expect(!UIPasteboard.general.hasStrings)
-        UIPasteboard.general.string = "from elsewhere"
-        Copied.forget()
-        #expect(UIPasteboard.general.string == "from elsewhere")
-        UIPasteboard.general.items = []
-    }
-
     @Test(.shows("commands.run", "work.output"), arguments: [UIUserInterfaceStyle.dark, .light]) func oneIsThereWithAllThereIsToKnow(look: UIUserInterfaceStyle) async throws {
         let home = MadeUp.household(now: .now, quick: true), talk = home.conversations[1], name = look == .dark ? "dark" : "light"
         talk.show([answer("2", "One of them fails.", [ended, runs])])

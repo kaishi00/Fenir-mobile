@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 import UserNotifications
 @testable import Fenir
 
@@ -18,6 +19,24 @@ import UserNotifications
         try notices.signedIn(server: server, secret: "Ben’s secret")
         #expect(Arrival.of(hers, binding: Keychain.binding(), standing: []) == .unreadable)
         try notices.signedOut()
+    }
+
+    /// Ana copies what a command printed. Once she is signed out, and also if only Ben's sign-in gets that far, he can't paste it.
+    /// What another app put there stays.
+    @Test(.tags(.householdIsolation)) func whatWasCopiedGoesWithThePerson() throws {
+        let notices = Notices.shared, server = URL(string: "https://fenir.example")!, board = UIPasteboard.general
+        defer { board.items = [] }
+        try notices.signedIn(server: server, secret: "Ana’s secret")
+        Copied.put("Ana’s output")
+        #expect(board.string == "Ana’s output")
+        try notices.signedOut()
+        #expect(!board.hasStrings)
+        Copied.put("Ana’s output")
+        try notices.signedIn(server: server, secret: "Ben’s secret")
+        #expect(!board.hasStrings)
+        board.string = "from elsewhere"
+        try notices.signedOut()
+        #expect(board.string == "from elsewhere")
     }
 
     /// The next person on a phone that was allowed to tell someone before isn't asked again, so nothing else would do it.
