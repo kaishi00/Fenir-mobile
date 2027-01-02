@@ -4,6 +4,7 @@ import SwiftUI
 struct BotOrderPage: View {
     let model: AppModel
     @State private var problem: String?
+    @State private var moves = 0
 
     var body: some View {
         List {
@@ -44,6 +45,8 @@ struct BotOrderPage: View {
         chats.move(fromOffsets: from, toOffset: to)
         guard chats != model.conversations.map(\.id) else { return }
         problem = nil
-        Task { do { try await caring.order(chats) } catch is CancellationError {} catch { problem = error.inWords } }
+        moves += 1
+        let mine = moves
+        Task { do { try await caring.order(chats) } catch is CancellationError {} catch { if mine == moves { problem = error.inWords } } }
     }
 }
