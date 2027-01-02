@@ -20,9 +20,13 @@ struct AppLink: Equatable, Codable, Sendable {
     /// its URL, and this one goes over `FarWay`. Nothing without the server's key.
     var place: URL? { link(nil) }
     /// For someone who is invited with the app. What the computer calls itself stays at home.
-    func inviting(_ code: String) -> URL? {
+    func inviting(_ code: String, learned: Learned? = nil) -> URL? {
         var one = self
         one.name = nil
+        if let learned {
+            one.relay = learned.relay
+            one.at += learned.at.filter { !at.contains($0) }
+        }
         return one.link(code)
     }
 
@@ -57,8 +61,10 @@ struct AppLink: Equatable, Codable, Sendable {
         if let key, key.wholeMatch(of: /[0-9a-f]{64}/) == nil { return nil }
         if let relay, URL(string: relay)?.scheme != "https" { return nil }
         if let address, !["https", "http"].contains(URL(string: address)?.scheme) { return nil }
-        if !at.allSatisfy({ $0.wholeMatch(of: /(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}/) != nil }) { return nil }
+        if !at.allSatisfy(Self.isPlace) { return nil }
     }
+
+    static func isPlace(_ at: String) -> Bool { at.wholeMatch(of: /(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}/) != nil }
 }
 
 extension URL {

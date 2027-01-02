@@ -116,6 +116,9 @@ struct SwipeTests {
         #expect(Swipe.finishes(distance: 40, speed: 500, width: 393))
         #expect(!Swipe.finishes(distance: 20, speed: 500, width: 393))
         #expect(!Swipe.finishes(distance: 300, speed: -400, width: 393), "turned around")
+        // Handed over all at once by a busy phone, it is still as long as it was.
+        #expect(Swipe.sinceSeen(11) == 1 && Swipe.sinceSeen(-6) == 0)
+        #expect(Swipe.finishes(distance: -Swipe.sinceSeen(-300), speed: 0, width: 393))
     }
 
     @Test func aSentMessageStartsInTheBoxAndLandsInItsPlace() {

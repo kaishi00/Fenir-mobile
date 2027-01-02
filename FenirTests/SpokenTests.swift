@@ -8,7 +8,7 @@ import Testing
     var isAllowed: Bool? = true
     private var taken: Set<String> = []
     /// How much there is as soon as it listens.
-    enum Much { case enough, little, nothing }
+    enum Much { case enough, little, nothing, refused }
     var much = Much.enough
     /// The system ended it, and nobody has heard of that yet.
     var isCut = false
@@ -42,12 +42,14 @@ import Testing
                 $0.yield(.loud(0.5))
                 if much == .enough { $0.yield(.something) }
                 if much == .nothing { $0.yield(.cut) }
+                if much == .refused { $0.yield(.failed(-50)) }
             }
         }
         func end() async -> Spoken? {
             decided()
-            if much == .nothing { drop() }
-            return much == .nothing ? nil : spoken
+            let isThere = much != .nothing && much != .refused
+            if !isThere { drop() }
+            return isThere ? spoken : nil
         }
         var cut: () -> Bool = { false }, undecided: () -> Void = {}
         var wasCut: Bool { cut() }
@@ -202,6 +204,10 @@ import Testing
         model.talk(to: "c")
         await until("it says so") { stage.told.count == 1 }
         #expect(model.dictation == nil && files().isEmpty)
+        (model.household.microphone as? Hears)?.much = .refused
+        model.talk(to: "c")
+        await until("another app isn't why") { stage.told.count == 2 }
+        #expect(stage.told[1].contains("-50") && model.dictation == nil && files().isEmpty)
         live.end(forget: true)
     }
 

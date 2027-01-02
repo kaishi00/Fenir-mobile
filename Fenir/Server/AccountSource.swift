@@ -3,9 +3,10 @@ import Foundation
 @MainActor final class AccountSource: OwnAccount {
     private let live: Live
     private let home: URL
+    private let learned: () -> Learned?
     var me: Wire.Me { live.me }
 
-    init(live: Live, home: URL) { (self.live, self.home) = (live, home) }
+    init(live: Live, home: URL, learned: @escaping () -> Learned?) { (self.live, self.home, self.learned) = (live, home, learned) }
 
     func about() async throws -> String { try await live.ask(Wire.Profile.self, "GET", "/v1/profile").text }
     func saveAbout(_ text: String, was: String) async throws -> String { try await live.ask(Wire.Profile.self, "PUT", "/v1/profile", ["text": text, "was": was]).text }
@@ -30,8 +31,12 @@ import Foundation
     }
 
     func link(_ code: String) -> URL? {
-        guard let home = home.forBrowsers else { return home.link?.inviting(code) }
-        guard var link = URLComponents(url: home, resolvingAgainstBaseURL: false) else { return nil }
+        // Whoever opens it may be anywhere, so what reaches Fenir from elsewhere goes first. An address at home doesn't.
+        let learned = learned(), known = home.link, browsers = learned?.address ?? home.forBrowsers
+        let relay = if let learned { learned.relay } else { known?.relay }
+        if let known, browsers?.scheme != "https", browsers == nil || relay != nil { return known.inviting(code, learned: learned) }
+        guard let browsers else { return nil }
+        guard var link = URLComponents(url: browsers, resolvingAgainstBaseURL: false) else { return nil }
         (link.path, link.fragment) = ("/join", code)
         return link.url
     }

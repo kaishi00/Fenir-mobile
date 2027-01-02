@@ -14,7 +14,8 @@ import UIKit
     /// The app is in front of the person. What comes in behind it stays unread.
     var isInFront = true { didSet { if isInFront { readOpen() } } }
 
-    init(live: Live, address: URL) {
+    /// `learned`: how Fenir said last that it is reached.
+    init(live: Live, address: URL, learned: @escaping () -> Learned? = { nil }) {
         self.live = live
         let role = live.me.role == "owner" ? String(localized: "Household owner") : live.me.role == "guest" ? String(localized: "Guest of the household") : String(localized: "Member of the household")
         household = Household(person: Person(name: live.me.name, role: role))
@@ -27,7 +28,7 @@ import UIKit
         household.unsent = { [weak live] in live?.waitsHere ?? 0 }
         household.besidesSource = self
         household.caring = self
-        household.account = AccountSource(live: live, home: address)
+        household.account = AccountSource(live: live, home: address, learned: learned)
         household.providers = Providers(live: live)
         household.schedules = schedules
         live.changed = { [weak self] in self?.changed($0) }
@@ -238,9 +239,8 @@ import UIKit
     private func fetch(_ id: String, of bot: String) {
         guard fetching.insert(id).inserted else { return }
         Task { [weak self, live] in
-            let data = await live.picture(id, of: bot)
-            // Larger than any place it is shown in, and decoded before it is drawn.
-            let picture = await data.flatMap { UIImage(data: $0) }?.byPreparingThumbnail(ofSize: CGSize(width: 320, height: 320))
+            // Larger than any place it is shown in.
+            let data = await live.picture(id, of: bot), picture = if let data { await UIImage.small(data, longest: 320) } else { UIImage?.none }
             guard let self else { return }
             guard let picture else {
                 // It is tried again when something of the bots changes.

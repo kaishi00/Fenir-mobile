@@ -307,7 +307,7 @@ import Foundation
                 }
                 for case .approval(let asked) in message.did {
                     let id = name(message.id, asked.id)
-                    all.append(Message(id: id, at: at, kind: approval(asked, isSaying: saying.contains(id), problem: problems[id])))
+                    all.append(Message(id: id, at: at, kind: approval(asked, in: known, isSaying: saying.contains(id), problem: problems[id])))
                 }
                 for case .schedule(let it) in message.did {
                     let id = name(message.id, it.schedule.id)
@@ -407,28 +407,24 @@ import Foundation
         return answer
     }
 
-    private static func approval(_ asked: Wire.Did.Approval, isSaying: Bool, problem: String?) -> Message.Kind {
-        let of: Approval.Of = switch asked.of {
-        case "site": .site
-        case "doubt": .doubt
-        case "resume": .resume
-        case "file": .file
-        default: .command
-        }
-        var approval = Approval(title: asked.title, about: "", command: asked.command ?? (of == .command ? asked.value : nil), of: of,
-                                may: asked.may.compactMap { Decision(name: $0) }, isSaying: isSaying, problem: problem)
+    private static func approval(_ asked: Wire.Did.Approval, in known: Known, isSaying: Bool, problem: String?) -> Message.Kind {
+        let of = Approval.Of(rawValue: asked.of) ?? .unknown
+        var approval = Approval(title: asked.title, about: "", command: asked.command ?? (of == .command ? asked.value : nil), of: of, may: asked.may.compactMap { Decision(name: $0) },
+                                giver: asked.giver.map { known.state.bots[$0]?.name ?? String(localized: "the other bot") }, isSaying: isSaying, problem: problem)
         if asked.answer != "open" {
             let answer = Decision(name: asked.answer)
             return .decided(Decided(title: asked.title, words: approval.said(answer), allowed: answer != nil && answer != .declined))
         }
         switch of {
-        case .command: approval.more = String(localized: "It can do all that your own account on that computer can.")
+        case .command:
+            approval.more = asked.boxed != true ? String(localized: "It can do all that your own account on that computer can.")
+                : asked.web == true ? String(localized: "It changes only its own folder. What it finds can go out to any site.") : String(localized: "It changes only its own folder, and reaches only the sites above, if any.")
         case .site:
             let sites = asked.value.split(whereSeparator: \.isWhitespace).map(String.init)
             if sites.isEmpty {
                 approval.may = []
                 approval.more = String(localized: "This app can’t show which site it is. Look at it in Fenir’s web app.")
-            } else { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))).") }
+            } else if asked.web == true { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))). What it finds there can go out to any site.") } else { approval.more = String(localized: "It reaches \(sites.formatted(.list(type: .and))).") }
         case .file:
             // The site, the file's ID and its name. Without all of them nobody knows what a yes would be for.
             let parts = asked.value.split(separator: " ", maxSplits: 2).map(String.init)
@@ -439,6 +435,20 @@ import Foundation
             }
         case .doubt: approval.more = String(localized: "Look first, if doing it twice would do harm.")
         case .resume: approval.more = String(localized: "Only you can let it go on.")
+        case .machine: approval.more = String(localized: "It can do all that the account there can.")
+        case .push: approval.more = String(localized: "It goes to \(asked.value). Others who can see that repository will see it. If you always allow it, that counts for pull requests there too.")
+        case .merge: approval.more = String(localized: "It’s for exactly the changes that there are now.")
+        case .repository:
+            approval.command = asked.value
+            approval.more = String(localized: "You didn’t write this folder or address here, so it asks. Your bots can then work in copies of it.")
+        case .access: approval.more = String(localized: "It counts for everyone here, and nobody gets in without signing in.")
+        case .browser: approval.more = String(localized: "You are asked only once for these two.")
+        case .atBrowser: approval.more = String(localized: "This app can’t show its browser yet, so do it in Fenir’s web app. The browser is yours until then, and nothing you type is read. It waits for as long as you need.")
+        case .older: approval.more = String(localized: "The newest is at \(asked.value). What changed there since then would be missing. Until you say so, it waits and keeps trying.")
+        case .unknown:
+            // Nobody says yes to something that they can't see.
+            approval.may = []
+            approval.more = String(localized: "This app can’t show what it’s about. Look at it in Fenir’s web app.")
         }
         return .approval(approval)
     }

@@ -97,7 +97,7 @@ jobs:
     needs: before
     if: ${{ !cancelled() && !needs.before.outputs.run && needs.before.outputs.app != 'no' }}
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:

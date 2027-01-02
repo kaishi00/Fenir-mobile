@@ -126,7 +126,8 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
             do {
                 try first()
                 let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.record, mode: .spokenAudio)
+                // A phone refuses a mode that isn't meant for recording, such as the one for spoken audio. A simulator takes any.
+                try session.setCategory(.record, mode: .default)
                 try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
                 try session.setActive(true)
                 // Pieces that stand alone, without a list at the end that would be missing if the app broke off.
@@ -142,8 +143,14 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
                 timer.setEventHandler { [weak self] in self?.look() }
                 timer.activate()
                 self.timer = timer
-            } catch { stop(cut: true) }
+            } catch { stop(cut: true, failed: Self.isTaken(error) ? nil : (error as NSError).code) }
         }
+    }
+
+    /// Something else on the phone has the microphone, or goes first.
+    private static func isTaken(_ error: any Error) -> Bool {
+        let taken: [AVAudioSession.ErrorCode] = [.isBusy, .cannotInterruptOthers, .insufficientPriority, .siriIsRecording]
+        return taken.contains { $0.rawValue == (error as NSError).code }
     }
 
     private func look() {
@@ -158,7 +165,7 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
         }
     }
 
-    private func stop(cut: Bool) {
+    private func stop(cut: Bool, failed: Int? = nil) {
         if isOver { return }
         isOver = true
         // It can have stopped since anyone last looked.
@@ -173,7 +180,7 @@ private final class Recorder: NSObject, AVAudioRecorderDelegate, @unchecked Send
         }
         recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        if cut { into.yield(.cut) }
+        if let failed { into.yield(.failed(failed)) } else if cut { into.yield(.cut) }
         into.finish()
     }
 

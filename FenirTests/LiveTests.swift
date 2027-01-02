@@ -11,7 +11,7 @@ final class PretendFenir: Way, @unchecked Sendable {
     private var _asked: [String] = []
     private var _messages: [[String: Any]] = []
     private var _files: [String: (size: Int, bytes: Data)] = [:]
-    private var _words: String?, _writes = false
+    private var _words: String?, _writes = false, _look: [String: Any] = [:], _pictures: [String: Data] = [:]
     private var n = 10
     private var open: [UUID: AsyncThrowingStream<Piece, any Error>.Continuation] = [:]
     private var _listens: [String] = []
@@ -28,6 +28,9 @@ final class PretendFenir: Way, @unchecked Sendable {
     var words: String? { get { lock.withLock { _words } } set { lock.withLock { _words = newValue } } }
     /// It is still writing out what was said.
     var writes: Bool { get { lock.withLock { _writes } } set { lock.withLock { _writes = newValue } } }
+    /// What its bot has besides, and the bots' pictures by the path that the server knows them under. It knows no other spelling of one.
+    var look: [String: Any] { get { lock.withLock { _look } } set { lock.withLock { _look = newValue } } }
+    var pictures: [String: Data] { get { lock.withLock { _pictures } } set { lock.withLock { _pictures = newValue } } }
     var online: Bool {
         get { lock.withLock { _online } }
         set {
@@ -62,6 +65,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         case .loses:
             _ = answer(method, path, body)
             throw URLError(.networkConnectionLost)
+        case .answers where path.contains("/picture/"): return pictures[path].map { Heard(status: 200, body: $0) } ?? Heard(status: 404, body: Data())
         case .answers: return Heard(status: 200, body: try JSONSerialization.data(withJSONObject: answer(method, path, body)))
         }
     }
@@ -70,7 +74,7 @@ final class PretendFenir: Way, @unchecked Sendable {
         let said = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         return lock.withLock {
             switch (method, path) {
-            case ("GET", "/v1/bots"): return ["bots": [Self.bot]]
+            case ("GET", "/v1/bots"): return ["bots": [Self.bot.merging(_look) { $1 }]]
             case ("GET", "/v1/chats"): return ["chats": [Self.chat], "next": NSNull()]
             case ("GET", "/v1/chats/c/messages"): return ["messages": _messages, "next": NSNull()]
             case ("POST", "/v1/chats/c/messages"):
@@ -297,6 +301,17 @@ private extension PretendFenir {
         await until("it is told") { live.known.reads.isEmpty }
         #expect(live.known.state.chats["c"].map(live.isUnread) == false)
         #expect(fenir.asked.filter { $0.hasPrefix("PUT") }.count == 2)
+        live.end(forget: true)
+    }
+
+    /// IDs have dashes, and the server knows them only as they are.
+    @Test func aBotsOwnPictureIsFetchedOnce() async {
+        let live = open(), id = UUID().uuidString, picture = Data("RIFF".utf8)
+        fenir.pictures = ["/v1/bots/b-1/picture/\(id)": picture]
+        #expect(await live.picture(id, of: "b-1") == picture)
+        #expect(await live.picture(id, of: "b-1") == picture)
+        #expect(fenir.asked.filter { $0.contains("/picture/") }.count == 1)
+        #expect(await live.picture("../me", of: "b-1") == nil)
         live.end(forget: true)
     }
 }

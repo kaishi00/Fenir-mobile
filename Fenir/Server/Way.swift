@@ -10,9 +10,12 @@ protocol Way: Sendable {
     func listen(_ path: String, headers: [String: String]) -> AsyncThrowingStream<Piece, any Error>
     /// A whole file, straight into one of this phone, however large it is. Gives the status. Nothing is written with another than 200.
     func load(_ path: String, headers: [String: String], to file: URL) async throws -> Int
+    /// The part of it that surely leads to the one it was made for. What that says may change where later requests go.
+    var surest: any Way { get }
 }
 
 extension Way {
+    var surest: any Way { self }
     func load(_ path: String, headers: [String: String], to file: URL) async throws -> Int {
         let heard = try await ask("GET", path, headers: headers, body: nil, within: 600)
         if heard.status == 200 { try heard.body.write(to: file) }
@@ -36,6 +39,18 @@ final class AddressWay: Way {
     let address: URL
     private let session: URLSession
     private let listener = Listener()
+
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var last: AddressWay?
+    /// The same one again, whose connections are still open.
+    static func at(_ address: URL) -> AddressWay {
+        lock.withLock {
+            if let last, last.address == address { return last }
+            let new = AddressWay(address)
+            last = new
+            return new
+        }
+    }
 
     init(_ address: URL) {
         self.address = address

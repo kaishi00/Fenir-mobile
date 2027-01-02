@@ -29,6 +29,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 self?.show()
             }
             session.moved = Reach.moved
+            session.learned = { Reach.learn($0, of: $1) }
+            session.lastSaid = { $0.link.flatMap(Reach.learned) }
             session.toldMore = { [weak self] in self?.gate?.tell($0) }
             session.open()
             show()
@@ -56,7 +58,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             page = RootController(model: AppModel(household: household))
         } else {
             let saved = UserDefaults.standard, place = "where" // the address says nothing of who was here
-            let gate = Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, way: Reach.way, around: Browse.around, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
+            let gate = Gate(told: session.told, before: saved.string(forKey: place), device: UIDevice.current.name, way: Reach.keyed, around: Browse.around, remember: { saved.set($0, forKey: place) }, lookAround: { [weak self] in
                 self?.isInExample = true
                 self?.show()
             }, done: { [session] in try await session.signedIn($0, server: $1, secret: $2, isWanted: $3) })
@@ -74,6 +76,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneWillEnterForeground(_: UIScene) {
         Reach.moved()
         session.feed?.live.nudge()
+        session.learn()
     }
 
     func sceneDidBecomeActive(_: UIScene) { session.feed?.isInFront = true }

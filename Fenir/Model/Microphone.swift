@@ -20,6 +20,8 @@ enum Caught: Equatable, Sendable {
     case something
     /// It ended by itself, as when the microphone is lost.
     case cut
+    /// It never began, and no other app is why. The system's number for it is all that says more.
+    case failed(Int)
 }
 
 /// One thing being said, until someone decides what becomes of it.

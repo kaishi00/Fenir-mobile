@@ -212,7 +212,7 @@ enum Wire {
         struct Approval: Codable, Equatable, Identifiable, Sendable {
             var kind = "approval"
             var id: String
-            /// "command", "site", "doubt", "resume" or "file".
+            /// "command", "site", "doubt" and others, see `Fenir.Approval.Of`. A newer server may have more.
             var of: String
             /// What it is for, such as the exact command.
             var value: String
@@ -220,6 +220,12 @@ enum Wire {
             /// The kinds of yes there are.
             var may: [String]
             var command: String?
+            /// It changes only its own folder.
+            var boxed: Bool?
+            /// It can also reach every site outside the home.
+            var web: Bool?
+            /// The bot that it does this for, if it isn't for the person.
+            var giver: String?
             /// "open" until the person or the time has answered.
             var answer: String
         }
@@ -506,6 +512,8 @@ extension Wire {
         var key: String?
         var port: Int?
     }
+    /// How it is reached from elsewhere, as its owner chose.
+    struct Away: Decodable, Sendable { var key: String?; var relay: String?; var address: String?; var at: [String]? }
     struct SignedIn: Decodable { var person: String; var session: String; var secret: String }
     struct Me: Codable, Equatable, Sendable { var person: String; var name: String; var role: String; var session: String }
     /// Where someone is signed in. `seen`: when it was used last.
