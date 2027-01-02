@@ -154,7 +154,7 @@ struct GateView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: one.name).font(.fenir(.strong, 17)).foregroundStyle(Color.ink).lineLimit(2)
-                                if gate.knows(one) { Text("You were signed in there before").font(.fenir(.text, 15)).foregroundStyle(Color.quiet) } else if one.isFresh { Text("New, not set up yet").font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
+                                if gate.knows(one) { Text("The one from last time").font(.fenir(.text, 15)).foregroundStyle(Color.quiet) } else if one.isFresh { Text("New, not set up yet").font(.fenir(.text, 15)).foregroundStyle(Color.quiet) }
                             }
                             .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)

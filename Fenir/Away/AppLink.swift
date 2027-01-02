@@ -19,8 +19,12 @@ struct AppLink: Equatable, Codable, Sendable {
     /// Where the server is, as the app keeps it: the same, without the code. Everything else in the app knows a server by
     /// its URL, and this one goes over `FarWay`. Nothing without the server's key.
     var place: URL? { link(nil) }
-    /// For someone who is invited with the app.
-    func inviting(_ code: String) -> URL? { link(code) }
+    /// For someone who is invited with the app. What the computer calls itself stays at home.
+    func inviting(_ code: String) -> URL? {
+        var one = self
+        one.name = nil
+        return one.link(code)
+    }
 
     private func link(_ code: String?) -> URL? {
         guard let key else { return nil }

@@ -283,7 +283,6 @@ struct HomeAddressTests {
         var saved: String?
         func gate(_ before: String?) -> Gate { Gate(before: before, device: "iPhone", way: { _ in home }, numbers: numbers, patience: .milliseconds(40), around: around, remember: { saved = $0 }) { _, _, _, _ in } }
         let first = gate(nil), looks = Task { await first.lookNearby() }
-        defer { looks.cancel() }
         await until("they are there") { first.nearby == [one, gone] }
         first.choose(gone)
         await until("it is said") { first.problem != nil && first.busy == nil }
@@ -291,6 +290,8 @@ struct HomeAddressTests {
         first.choose(one)
         await until("it asks who they are") { first.step == .signIn }
         #expect(first.place == "Ana's computer" && saved.flatMap { URL(string: $0) }?.link?.key == key)
+        looks.cancel()
+        await until("an old list doesn't stay") { first.nearby.isEmpty }
         let next = gate(saved)
         #expect(next.place == "Ana's computer" && next.knows(one))
         next.find()
@@ -315,6 +316,8 @@ struct HomeAddressTests {
     @Test func aRequestToItKeepsWhereItGoes() throws {
         let place = try #require(AppLink(key: key, at: ["[fd00::1]:9"], address: "http://fenir.local:8420").place), asked = place.appending(path: "v1/approvals/a")
         #expect(place.link?.inviting("abc")?.link?.code == "abc")
+        let named = try #require(AppLink(key: key, at: ["[fd00::1]:9"], name: "Ana's computer").inviting("abc")?.link)
+        #expect(named.name == nil && named.key == key && named.code == "abc")
         #expect(asked.link?.place == place && asked.path() == "/v1/approvals/a")
     }
 

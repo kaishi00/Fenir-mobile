@@ -74,7 +74,7 @@ import Observation
 
     /// Who was at the address that stands there. An address alone doesn't say that, and someone else could answer at it.
     private var known: URL?
-    private static func shown(_ server: URL) -> String { server.forBrowsers?.absoluteString ?? server.link?.name ?? server.absoluteString }
+    private static func shown(_ server: URL) -> String { server.forBrowsers?.absoluteString ?? server.link.map { $0.name ?? "Fenir" } ?? server.absoluteString }
 
     func end() { over = true }
 
@@ -114,7 +114,7 @@ import Observation
         let address: Address
         // One that was found by itself may have only a name, which needn't be an address too.
         let named = known.flatMap { $0.forBrowsers == nil ? $0.absoluteString : nil }
-        do { address = try Address(named ?? place) } catch .unencrypted {
+        do { address = if let named, (try? Address(place)) == nil { try Address(named) } else { try Address(place) } } catch .unencrypted {
             problem = String(localized: "That address isn’t encrypted, so your password could be read on its way. Use one that begins with https.")
             return
         } catch {
@@ -128,6 +128,8 @@ import Observation
     func lookNearby() async {
         while !Task.isCancelled {
             for await all in around.look() { nearby = all }
+            // Nobody knows by then whether they are still there.
+            nearby = []
             // It broke off, such as after the phone slept.
             try? await Task.sleep(for: .seconds(1))
         }
@@ -154,7 +156,7 @@ import Observation
     }
     func cantScan() { problem = String(localized: "The camera can’t be used. You can allow it in the iPhone’s Settings, or type the address.") }
 
-    /// Whether this phone was signed in to it before.
+    /// Whether it is the one that this phone was at last.
     func knows(_ one: Nearby) -> Bool { known?.link?.key == one.key }
 
     private func look(for address: Address, _ known: URL?) async throws {
