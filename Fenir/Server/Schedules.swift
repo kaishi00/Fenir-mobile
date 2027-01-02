@@ -154,8 +154,8 @@ import Observation
             return it
         } catch let no as Refused {
             // It isn't there, so it can be written otherwise. After a lost answer only a no to the reminder itself says so, as the
-            // server looks for it first. One because of too many requests, for example, says nothing about it.
-            if isSecond ? [400, 404, 409, 422].contains(no.status) : no.status < 500 { setting.lost = nil }
+            // server looks for it first. Too many requests, or a "not found" from something on the way, say nothing about it.
+            if isSecond ? [400, 409, 422].contains(no.status) : no.status < 500 { setting.lost = nil }
             throw no
         }
     }

@@ -276,9 +276,11 @@ final class Plans: Way, @unchecked Sendable {
         plans.off = ["/v1/schedules"]
         await #expect(throws: Refused.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
         #expect(setting.mayBeThere, "a server that can't answer now doesn't say that it isn't there")
-        plans.no = 429
-        await #expect(throws: Refused.self) { try await schedules.set(plan("Something else"), with: "c", &setting) }
-        #expect(setting.mayBeThere, "and neither does one that was asked too much")
+        for no in [429, 404, 403] {
+            plans.no = no
+            await #expect(throws: Refused.self) { try await schedules.set(plan("Something else"), with: "c", &setting) }
+            #expect(setting.mayBeThere, "and neither does one that was asked too much, or something on the way: \(no)")
+        }
         plans.off = []
         let one = try await schedules.set(plan("Something else"), with: "c", &setting)
         #expect(one.id == id && one.words == "Call Ben" && one.at == "2027-01-09T10:00" && !setting.mayBeThere)
