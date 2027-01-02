@@ -106,5 +106,16 @@ private final class Three: Way, @unchecked Sendable {
         way.refuses = true
         await #expect(throws: Refused.self) { try await feed.order(["chat-a", "chat-b", "chat-c"]) }
         #expect(shown() == "CBA", "it is back as Fenir has it")
+        // One that failed says nothing once the person has another, and none goes out after they signed out.
+        way.holds = true
+        let failed = order("abc")
+        await until("it is on its way") { way.did.count == 4 }
+        let last = order("bac")
+        await until("the other one shows") { shown() == "BAC" }
+        live.end(forget: true)
+        way.holds = false
+        try await failed.value
+        try await last.value
+        #expect(way.did.count == 4)
     }
 }

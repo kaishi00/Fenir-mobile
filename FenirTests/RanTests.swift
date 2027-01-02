@@ -102,6 +102,7 @@ private final class Runs: Way, @unchecked Sendable {
         #expect(try ran(["output": part, "rest": "lost"]).printed?.contains("wasn’t kept") == true)
         let saved = try #require(try ran(["output": part, "rest": "saved"]).printed)
         #expect(try ran(["output": part, "rest": "saved"]).copied == "begün\nend", "what the app says isn't copied with it")
+        #expect(try ran(["output": ["head": "begün\n", "tail": "end", "bytes": 5009]]).copied == "begün\nend")
         #expect(saved.hasPrefix("begün\n… ") && saved.hasSuffix(" …\nend") && saved.contains("in the whole output"))
         #expect(try ran().silence == "It printed nothing." && ran(["rest": "lost"]).silence == "What it printed isn’t kept anymore.")
         #expect(try ran(["state": "running"]).silence == nil && ran(["state": "unknown"]).silence == nil)

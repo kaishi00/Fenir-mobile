@@ -76,14 +76,15 @@ import UIKit
         lists()
         let mine = orders, task = Task { [weak self] in
             _ = await before?.result
-            guard let self, mine == self.orders else { return }
+            guard let self, mine == self.orders, !self.live.over else { return }
             defer {
                 if mine == self.orders {
                     self.order = nil
                     self.lists()
                 }
             }
-            try await self.live.order(bots: wanted)
+            // How one went that the person has changed since says nothing any more.
+            do { try await self.live.order(bots: wanted) } catch { if mine == self.orders { throw error } }
         }
         ordering = task
         try await task.value

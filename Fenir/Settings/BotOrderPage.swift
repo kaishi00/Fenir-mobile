@@ -20,15 +20,19 @@ struct BotOrderPage: View {
                 // The system's own, which VoiceOver can use too.
                 .onMove(perform: move)
             } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Drag one by its handle. Your other devices show them in this order too, and a new bot comes last.").font(.fenir(.text, 14)).foregroundStyle(Color.quiet)
-                    if let problem { Text(verbatim: problem).font(.fenir(.text, 15)).foregroundStyle(Color.broken) }
-                }
-                .padding(.top, 6)
+                Text("Drag one by its handle. Your other devices show them in this order too, and a new bot comes last.").font(.fenir(.text, 14)).foregroundStyle(Color.quiet).padding(.top, 6)
             }
         }
         .environment(\.editMode, .constant(.active))
         .scrollContentBackground(.hidden)
+        // Wherever the list is, since the bots just went back.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let problem {
+                Text(verbatim: problem).font(.fenir(.text, 15)).foregroundStyle(Color.broken)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 10).background(Color.page)
+            }
+        }
+        .onChange(of: problem) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
         .background(Color.page)
         .navigationTitle(Text("Order of your bots"))
         .navigationBarTitleDisplayMode(.inline)

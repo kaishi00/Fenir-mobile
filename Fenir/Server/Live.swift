@@ -60,7 +60,7 @@ import Foundation
     private let saves: Saves
     private let pace: Pace
     private var begun = false
-    private var over = false
+    private(set) var over = false
     private var connecting: Task<Void, Never>?
     private var listening: Task<Bool, Never>?
     private var waits: [UUID: Task<Void, any Error>] = [:]

@@ -98,7 +98,7 @@ struct Ran: Equatable, Identifiable, Sendable {
         }
     }
     /// Only what it printed itself, to be copied.
-    var copied: String { output.map { $0.head + (gap == nil ? "" : "\n") + $0.tail } ?? "" }
+    var copied: String { output.map { $0.head + (gap == nil || $0.tail.isEmpty || $0.head.hasSuffix("\n") ? "" : "\n") + $0.tail } ?? "" }
     /// What it printed, with what is missing said where it is missing.
     var printed: String? {
         guard let output, output.bytes > 0 else { return nil }
