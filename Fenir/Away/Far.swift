@@ -61,17 +61,21 @@ actor Far: Streams {
         guard let own else { throw Unreachable() }
         let relay = link.relay, last = at
         let connect: @Sendable ([String]) async throws -> Connection = { try await own.connect(addr: EndpointAddr(id: EndpointId.fromString(s: key), relayUrl: relay, addresses: $0), alpn: Data("fenir/1".utf8)) }
-        // Its computer can have another address by now, which the name that someone typed still leads to.
-        let first = First<(Connection, [String])>(of: 2)
+        // Its computer can have another address by now, which the name that someone typed still leads to, or which it says
+        // itself in the network at home. Only a connection to the right one counts, and not where it might be.
+        let first = First<(Connection, [String])>(of: 3)
         // One that comes second is closed again.
         let end: @Sendable (Result<(Connection, [String]), any Error>) -> Void = { if !first.end($0), case .success(let late) = $0 { try? late.0.close(errorCode: 0, reason: Data()) } }
-        let tries = [Task { end(await .of { (try await connect(last), last) }) }, Task { [link] in
-            end(await .of {
-                try await Task.sleep(for: .seconds(1))
-                guard let found = await link.again(), found != last else { throw Unreachable() }
-                return (try await connect(found), found)
-            })
-        }]
+        let again: @Sendable (@escaping @Sendable () async -> [String]?) -> Task<Void, Never> = { look in
+            Task {
+                end(await .of {
+                    try await Task.sleep(for: .seconds(1))
+                    guard let found = await look(), found != last else { throw Unreachable() }
+                    return (try await connect(found), found)
+                })
+            }
+        }
+        let tries = [Task { end(await .of { (try await connect(last), last) }) }, again { [link] in await link.again() }, again { await Browse.at(key: key) }]
         defer { for one in tries { one.cancel() } }
         let found = try await first.value()
         at = found.1

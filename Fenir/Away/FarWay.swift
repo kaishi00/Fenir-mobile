@@ -29,15 +29,24 @@ final class FarWay: Way {
     private nonisolated(unsafe) var heard = ContinuousClock.now
     /// The server says something every 20 seconds while the updates are open.
     private let silence: Duration
+    /// Without anything from a server for so long after a request, it is gone. One that is there confirms it at once.
+    private let gone: Duration
 
-    init(_ streams: any Streams, silence: Duration = .seconds(45)) { (self.streams, self.silence) = (streams, silence) }
+    init(_ streams: any Streams, silence: Duration = .seconds(45), gone: Duration = .seconds(10)) { (self.streams, self.silence, self.gone) = (streams, silence, gone) }
 
     func moved() async { await streams.moved() }
 
     func ask(_ method: String, _ path: String, headers: [String: String], body: Data?, within seconds: TimeInterval) async throws -> Heard {
         let before = await streams.mark()
+        // After Fenir started anew, nothing else says that the connection is dead.
+        let look = before.map { before in
+            Task { [streams, gone] in
+                try await Task.sleep(for: gone)
+                await streams.drop(ifNothingSince: before)
+            }
+        }
+        defer { look?.cancel() }
         do { return try await answer(method, path, headers, body, .seconds(seconds)) } catch where error is Silent || error is NotSent {
-            // After Fenir started anew, nothing else says that the connection is dead.
             if let before { await streams.drop(ifNothingSince: before) }
             throw error
         }
@@ -122,7 +131,8 @@ final class FarWay: Way {
         let work = Task { first.end(await Result.of(f)) }
         let wait = Task {
             try await Task.sleep(for: time)
-            first.end(.failure(Silent()))
+            // What came at the last moment still counts, and so does its connection.
+            guard first.end(.failure(Silent())) else { return }
             // One slow answer says nothing about the connection as long as others come.
             let isDead = lock.withLock {
                 guard ContinuousClock.now - heard > silence / 2 else { return false }

@@ -26,6 +26,13 @@ import Observation
     private(set) var told: String?
     /// What came out since this page is here, on whatever step the person is by now.
     private(set) var late: String?
+    /// What says at home that it is a Fenir.
+    var nearby: [Nearby] { announced.filter { !silent.contains($0) } }
+    private var announced: [Nearby] = []
+    private var silent: Set<Nearby> = []
+    @ObservationIgnored private var checking: Set<Nearby> = []
+    /// The one from last time first, then those that wait to be set up.
+    var around: [Nearby] { nearby.filter(knows) + nearby.filter { !knows($0) && $0.isFresh } + nearby.filter { !knows($0) && !$0.isFresh } }
     func tell(_ words: String) { (told, late) = (words, words) }
     /// To the example household.
     let lookAround: () -> Void
@@ -41,6 +48,9 @@ import Observation
     private let way: @Sendable (URL) -> any Way
     private let numbers: @Sendable (String) async -> [String]
     private let patience: Duration
+    private let network: Around
+    /// How often each one in the network is asked whether it is still there.
+    private let every: Duration
     /// The last one says whether this page is still there.
     private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
     private let remember: (String?) -> Void
@@ -55,13 +65,15 @@ import Observation
         return "\"\(name.map { "\"\\$`".contains($0) ? "\\\($0)" : String($0) }.joined())\""
     }
 
-    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20),
+    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20), around: Around = .nothing, every: Duration = .seconds(5),
          remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void) {
         self.told = told
         self.device = device
         self.way = way
         self.numbers = numbers
         self.patience = patience
+        network = around
+        self.every = every
         self.remember = remember
         self.lookAround = lookAround
         self.done = done
@@ -70,7 +82,7 @@ import Observation
 
     /// Who was at the address that stands there. An address alone doesn't say that, and someone else could answer at it.
     private var known: URL?
-    private static func shown(_ server: URL) -> String { (server.forBrowsers ?? server).absoluteString }
+    private static func shown(_ server: URL) -> String { server.forBrowsers?.absoluteString ?? server.link.map { $0.name ?? "Fenir" } ?? server.absoluteString }
 
     func end() { over = true }
 
@@ -106,51 +118,109 @@ import Observation
     // MARK: Where it is
 
     func find() {
+        let known = known.flatMap { Self.shown($0) == place.trimmingCharacters(in: .whitespacesAndNewlines) ? $0 : nil }
         let address: Address
-        do { address = try Address(place) } catch .unencrypted {
+        // One that was found by itself may have only a name, which needn't be an address too.
+        let named = known.flatMap { $0.forBrowsers == nil ? $0.absoluteString : nil }
+        do { address = if let named, (try? Address(place)) == nil { try Address(named) } else { try Address(place) } } catch .unencrypted {
             problem = String(localized: "That address isn’t encrypted, so your password could be read on its way. Use one that begins with https.")
             return
         } catch {
             problem = place.trimmingCharacters(in: .whitespaces).isEmpty ? String(localized: "Type its address first.") : String(localized: "That doesn’t look like an address.")
             return
         }
-        let known = known.flatMap { Self.shown($0) == place.trimmingCharacters(in: .whitespacesAndNewlines) ? $0 : nil }
+        work(.looking) { [self] in try await look(for: address, known) }
+    }
+
+    /// Goes on for as long as the page that shows them is there.
+    func lookNearby() async {
+        while !Task.isCancelled {
+            for await all in network.look() {
+                // One that crashed stays announced for two minutes. Each shows at once, and goes if it doesn't answer.
+                let new = all.filter { !announced.contains($0) }
+                announced = all
+                for one in new { check(one) }
+            }
+            // Nobody knows by then whether they are still there.
+            announced = []
+            // It broke off, such as after the phone slept.
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// What is announced doesn't change when its computer goes off, so each is asked again for as long as it is listed.
+    /// One that was only slow, or started again, comes back.
+    private func check(_ one: Nearby) {
+        guard checking.insert(one).inserted else { return }
+        Task {
+            defer { checking.remove(one) }
+            while announced.contains(one) {
+                if await network.at(one).isEmpty { silent.insert(one) } else { silent.remove(one) }
+                try? await Task.sleep(for: every)
+            }
+            silent.remove(one)
+        }
+    }
+
+    func choose(_ one: Nearby) {
         work(.looking) { [self] in
-            let found: Address.Found?
-            do { found = try await Address.find((known.map { [$0] } ?? []) + address.places.filter { $0 != known }, way: way, numbers: numbers, key: address.key, patience: patience) } catch {
-                problem = String(localized: "Your Fenir is there, but the app can’t connect to it encrypted. Try again in a moment. If that doesn’t help, a firewall on its computer may hold it back.")
+            guard let found = one.place(at: await network.at(one), before: known?.link), let address = try? Address(found.absoluteString), found.link?.at.isEmpty == false else {
+                problem = String(localized: "That Fenir doesn’t answer any more. Is its computer still on?")
                 return
             }
-            guard let found else {
-                problem = address.needsTailscale
-                    ? String(localized: "No Fenir answers there. Is its computer on, and is Tailscale on, there and on this phone?")
-                    : String(localized: "No Fenir answers there. Is its computer on, and is this phone in the same network? It may only answer at another address, such as its name in Tailscale.")
-                return
-            }
-            if let was = known?.link, found.place.link?.key != was.key {
-                // They were told, so the next time they look, it is their choice.
-                self.known = nil
-                problem = found.place.link == nil
-                    ? String(localized: "A Fenir answers there, but the app can’t tell whether it’s yours. Try again when yours is on. If you look again now, the app takes the one that answers.")
-                    : String(localized: "Another Fenir answers there than before. If you installed yours anew, look again. If you didn’t, don’t type your password.")
-                return
-            }
-            // A password is only ever for the Fenir that it was typed for.
-            if server != found.place { (password, newPassword, code) = ("", "", "") }
-            server = found.place
-            let shown = Self.shown(found.place)
-            self.known = found.place.link == nil ? nil : found.place
-            remember(found.place.absoluteString)
-            if let code = address.code {
-                self.code = code
-                codeCame = true
-                // The link has done its work, and holds a code that nobody has to see again.
-                place = shown
-                if !address.isStart { try await look() } else if found.isSetUp { (self.code, step) = ("", .signIn) } else { step = .yourself }
-            } else {
-                if found.place.link != nil { place = shown }
-                step = found.isSetUp ? .signIn : .new
-            }
+            // They chose this one, whichever it was before.
+            try await look(for: address, nil)
+        }
+    }
+
+    /// What the camera read.
+    func take(_ scanned: String) {
+        guard step == .place, busy == nil else { return }
+        // Any code with an address in it would do for that, and nothing is asked because of one that is for something else.
+        guard let address = try? Address(scanned), address.places.contains(where: { $0.link != nil }) || address.hasFenirsCode else { return problem = String(localized: "That code isn’t from Fenir.") }
+        place = scanned
+        find()
+    }
+    func cantScan() { problem = String(localized: "The camera can’t be used. You can allow it in the iPhone’s Settings, or type the address.") }
+
+    /// Whether it is the one that this phone was at last.
+    func knows(_ one: Nearby) -> Bool { known?.link?.key == one.key }
+
+    private func look(for address: Address, _ known: URL?) async throws {
+        let found: Address.Found?
+        do { found = try await Address.find((known.map { [$0] } ?? []) + address.places.filter { $0 != known }, way: way, numbers: numbers, key: address.key, patience: patience) } catch {
+            problem = String(localized: "Your Fenir is there, but the app can’t connect to it encrypted. Try again in a moment. If that doesn’t help, a firewall on its computer may hold it back.")
+            return
+        }
+        guard let found else {
+            problem = address.needsTailscale
+                ? String(localized: "No Fenir answers there. Is its computer on, and is Tailscale on, there and on this phone?")
+                : String(localized: "No Fenir answers there. Is its computer on, and is this phone in the same network? It may only answer at another address, such as its name in Tailscale.")
+            return
+        }
+        if let was = known?.link, found.place.link?.key != was.key {
+            // They were told, so the next time they look, it is their choice.
+            self.known = nil
+            problem = found.place.link == nil
+                ? String(localized: "A Fenir answers there, but the app can’t tell whether it’s yours. Try again when yours is on. If you look again now, the app takes the one that answers.")
+                : String(localized: "Another Fenir answers there than before. If you installed yours anew, look again. If you didn’t, don’t type your password.")
+            return
+        }
+        // A password is only ever for the Fenir that it was typed for.
+        if server != found.place { (password, newPassword, code) = ("", "", "") }
+        server = found.place
+        let shown = Self.shown(found.place)
+        self.known = found.place.link == nil ? nil : found.place
+        remember(found.place.absoluteString)
+        if let code = address.code {
+            self.code = code
+            codeCame = true
+            // The link has done its work, and holds a code that nobody has to see again.
+            place = shown
+            if !address.isStart { try await look() } else if found.isSetUp { (self.code, step) = ("", .signIn) } else { step = .yourself }
+        } else {
+            if found.place.link != nil { place = shown }
+            step = found.isSetUp ? .signIn : .new
         }
     }
 

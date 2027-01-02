@@ -36,7 +36,7 @@ targets:
         INFOPLIST_FILE: Support/Info.plist # adds to the generated one
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO # iOS's own and iroh's, both standard. Apple wants a French declaration for iroh's before the App Store in France, and nothing for TestFlight.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "While you hold a bot or press the microphone, Fenir records what you say and sends it to your own Fenir."
-        INFOPLIST_KEY_NSCameraUsageDescription: "A photo you take in a chat goes to your own Fenir, for the bot you send it to."
+        INFOPLIST_KEY_NSCameraUsageDescription: "For the code that shows this phone your Fenir, and for photos you send to your bots. They only go to your own Fenir."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your Fenir runs on a computer in your home. The app needs your network to reach it."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -82,3 +82,5 @@ schemes:
         FenirUITests: [test]
     test:
       targets: [FenirTests, FenirUITests]
+      # CI makes one film of everything. A second one by Xcode takes too much of GitHub's Mac (#26).
+      preferredScreenCaptureFormat: screenshots

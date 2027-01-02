@@ -18,7 +18,7 @@ import UIKit
         self.live = live
         let role = live.me.role == "owner" ? String(localized: "Household owner") : live.me.role == "guest" ? String(localized: "Guest of the household") : String(localized: "Member of the household")
         household = Household(person: Person(name: live.me.name, role: role))
-        household.address = address.forBrowsers?.host() ?? String(localized: "At home")
+        household.address = address.forBrowsers?.host() ?? address.link?.name ?? String(localized: "At home")
         let person = live.me.person
         household.usualWay = Sending.usual(of: person)
         household.keepUsualWay = { $0.keep(for: person) }
