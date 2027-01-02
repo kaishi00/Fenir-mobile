@@ -13,26 +13,24 @@ final class GateController: UIHostingController<GateView> {
 struct GateView: View {
     @Bindable var gate: Gate
     @FocusState private var field: Field?
+    /// How far, up to where the name above is gone. It goes as a whole, so that it is never seen cut.
+    @State private var scrolled: CGFloat = 0
     private enum Field { case place, name, password, code, newPassword }
 
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Wordmark(thinks: gate.busy != nil).padding(.top, 12).padding(.bottom, 32)
+                    Wordmark(thinks: gate.busy != nil).opacity(1 - scrolled / 12).padding(.top, 12).padding(.bottom, 32)
                     page
                         .id(name(of: gate.step))
                         .transition(.opacity.combined(with: .offset(y: 10)))
-                    if let problem = gate.problem {
-                        Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
-                            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 16)
-                            .accessibilityIdentifier("gate-problem").id("problem")
-                    }
                 }
                 .frame(maxWidth: 460, alignment: .leading)
                 .padding(.horizontal, 24).padding(.bottom, 40)
                 .frame(maxWidth: .infinity)
             }
+            .onScrollGeometryChange(for: CGFloat.self) { min(12, max(0, $0.contentOffset.y + $0.contentInsets.top)) } action: { scrolled = $1 }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
             .background(Color.page.ignoresSafeArea())
@@ -178,7 +176,13 @@ struct GateView: View {
         .padding(.top, 18)
     }
 
-    private func button(_ title: LocalizedStringResource, _ busy: LocalizedStringResource, go: @escaping () -> Void) -> some View {
+    /// What went wrong stands above it, next to what it is about, and the keyboard leaves room for that.
+    @ViewBuilder private func button(_ title: LocalizedStringResource, _ busy: LocalizedStringResource, go: @escaping () -> Void) -> some View {
+        if let problem = gate.problem {
+            Text(verbatim: problem).font(.fenir(.medium, 15)).foregroundStyle(Color.broken)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 14).padding(.bottom, 8)
+                .accessibilityIdentifier("gate-problem").id("problem")
+        }
         Button(action: go) {
             HStack(spacing: 10) {
                 if gate.busy != nil { Sign(activity: .thinks, size: 16, tint: .page) }

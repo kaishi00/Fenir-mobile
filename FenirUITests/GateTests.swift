@@ -48,7 +48,8 @@ import XCTest
         start()
         picture("31 Where it is")
         // Nothing listens there.
-        type("127.0.0.1:9\n", in: app.textFields["gate-place"])
+        type("127.0.0.1:9", in: app.textFields["gate-place"])
+        app.buttons["gate-go"].tap()
         problem("No Fenir answers there")
         picture("31b Nobody there, with the keyboard")
         app.terminate()
