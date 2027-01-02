@@ -2,6 +2,11 @@ import Foundation
 import Testing
 @testable import Fenir
 
+extension Streams {
+    func mark() async -> Mark? { nil }
+    func drop(ifNothingSince _: Mark) async {}
+}
+
 /// A server at the other end, which answers in parts of any size, or stops in the middle.
 private final class FakeStreams: Streams, @unchecked Sendable {
     private let lock = NSLock()
@@ -11,7 +16,8 @@ private final class FakeStreams: Streams, @unchecked Sendable {
     private let answer: String, size: Int, hangs: Bool
     init(_ answer: String, size: Int = 7, hangs: Bool = false) { (self.answer, self.size, self.hangs) = (answer, size, hangs) }
 
-    func ask(_ request: Data) async throws -> @Sendable () async throws -> Data {
+    func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
+        guard mayGo() else { throw CancellationError() }
         lock.withLock { _asked.append(String(decoding: request, as: UTF8.self)) }
         let rest = Rest(Data(answer.utf8))
         return { [size, hangs] in
@@ -70,8 +76,66 @@ struct FarWayTests {
     }
 
     @Test func whatNeverLeftIsKnown() async throws {
-        final class None: Streams { func ask(_: Data) async throws -> @Sendable () async throws -> Data { throw CocoaError(.fileNoSuchFile) }; func moved() async {}; func drop() async {} }
+        final class None: Streams { func ask(_: Data, mayGo _: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data { throw CocoaError(.fileNoSuchFile) }; func moved() async {}; func drop() async {} }
         await #expect(throws: FarWay.NotSent.self) { _ = try await FarWay(None()).ask("POST", "/v1/approvals/a", headers: [:], body: nil, within: 5) }
+    }
+
+    /// Fenir started anew: the phone finds out with the first request that gets no answer.
+    @Test func aRequestWithoutAnAnswerHasTheConnectionLookedAt() async throws {
+        final class Counted: Streams, @unchecked Sendable {
+            private let inner: FakeStreams, lock = NSLock()
+            private var _since: [Mark] = []
+            var since: [Mark] { lock.withLock { _since } }
+            init(_ inner: FakeStreams) { self.inner = inner }
+            func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data { try await inner.ask(request, mayGo: mayGo) }
+            func moved() async {}
+            func drop() async {}
+            func mark() async -> Mark? { Mark(connection: 3, arrived: 7) }
+            func drop(ifNothingSince mark: Mark) async { lock.withLock { _since.append(mark) } }
+        }
+        let dead = Counted(FakeStreams("", hangs: true)), well = Counted(FakeStreams(chunked))
+        await #expect(throws: FarWay.Silent.self) { _ = try await FarWay(dead).ask("GET", "/", headers: [:], body: nil, within: 0.05) }
+        #expect(dead.since == [Mark(connection: 3, arrived: 7)])
+        _ = try await FarWay(well).ask("GET", "/", headers: [:], body: nil, within: 5)
+        #expect(well.since.isEmpty)
+    }
+
+    /// The connection is there just when nobody waits for it any more. Then it is sent or said not to be, never both.
+    @Test func whatIsSaidNotToBeSentNeverIs() async throws {
+        final class Slow: Streams, @unchecked Sendable {
+            private let lock = NSLock(), opens: Duration, stalls: Duration
+            private var _sent = false, _isOver = false
+            var sent: Bool { lock.withLock { _sent } }
+            var isOver: Bool { lock.withLock { _isOver } }
+            init(opens: Duration, stalls: Duration = .zero) { (self.opens, self.stalls) = (opens, stalls) }
+            // Like a connection that doesn't hear that nobody wants it any more.
+            func ask(_: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
+                await Task.detached { [opens] in try? await Task.sleep(for: opens) }.value
+                let goes = mayGo()
+                lock.withLock { _sent = goes }
+                await Task.detached { [stalls] in try? await Task.sleep(for: stalls) }.value
+                lock.withLock { _isOver = true }
+                return { Data() }
+            }
+            func moved() async {}
+            func drop() async {}
+        }
+        func isSaidNotSent(_ streams: Slow) async -> Bool {
+            do { for try await _ in FarWay(streams, silence: .milliseconds(20)).listen("/x", headers: [:]) {} } catch { return error is FarWay.NotSent }
+            return false
+        }
+        let late = Slow(opens: .milliseconds(200))
+        #expect(await isSaidNotSent(late))
+        await until("it would have gone") { late.isOver }
+        #expect(!late.sent)
+        let begun = Slow(opens: .zero, stalls: .milliseconds(200))
+        #expect(await !isSaidNotSent(begun) && begun.sent)
+        for _ in 0..<60 {
+            let close = Slow(opens: .milliseconds(20))
+            let said = await isSaidNotSent(close)
+            await until("it is over") { close.isOver }
+            #expect(said != close.sent)
+        }
     }
 
     /// A phone that slept doesn't know that its connection is dead, and what reads from it may never say so.
@@ -175,6 +239,22 @@ struct HomeAddressTests {
         gate.find()
         await until("they want the new one") { gate.step == .signIn }
         #expect(saved.flatMap { URL(string: $0) }?.link?.key == key)
+    }
+
+    /// The one that this phone knew is off, and something answers at its address for browsers, without saying who it is.
+    @MainActor @Test func oneThatCantBeToldFromAnotherIsSaid() async throws {
+        let was = try #require(AppLink(key: key, at: ["192.168.1.9:1"], address: "https://fenir.example.com").place)
+        let other = TwoPeople(), gone = TwoPeople()
+        gone.offline = true
+        var saved: String?
+        let gate = Gate(before: was.absoluteString, device: "iPhone", way: { $0.link == nil ? other : gone }, numbers: numbers, patience: .milliseconds(40), remember: { saved = $0 }) { _, _, _, _ in }
+        gate.find()
+        await until("it is said") { gate.problem != nil }
+        #expect(gate.step == .place && saved == nil)
+        gone.offline = false
+        gate.find()
+        await until("they want it anyway") { gate.step == .signIn }
+        #expect(saved == "https://fenir.example.com")
     }
 
     /// The path of a request goes on the server's URL, and its key stays.

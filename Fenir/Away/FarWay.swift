@@ -3,12 +3,20 @@ import Foundation
 /// Streams to one server over a connection that is encrypted from end to end.
 protocol Streams: AnyObject, Sendable {
     /// Sends a request. What it gives reads the answer, part by part, and nothing once that has ended.
-    func ask(_ request: Data) async throws -> @Sendable () async throws -> Data
+    /// `mayGo` is asked right before anything of it is sent, and nothing is if it says no.
+    func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data
     /// The phone is on another network, or was asleep.
     func moved() async
     /// Nothing comes any more. The next request makes a new connection.
     func drop() async
+    /// How much has arrived so far over the connection that there is. Nothing without one.
+    func mark() async -> Mark?
+    /// Like `drop`, if nothing at all arrived since then. A server that is there confirms whatever it gets, however long
+    /// its answer takes and however slow the network is.
+    func drop(ifNothingSince: Mark) async
 }
+
+struct Mark: Equatable, Sendable { var connection: Int, arrived: Int64 }
 
 /// The way to a server that is known by its key, and not by an address that anyone could answer at.
 final class FarWay: Way {
@@ -27,9 +35,18 @@ final class FarWay: Way {
     func moved() async { await streams.moved() }
 
     func ask(_ method: String, _ path: String, headers: [String: String], body: Data?, within seconds: TimeInterval) async throws -> Heard {
-        try await within(.seconds(seconds)) { [self] in
+        let before = await streams.mark()
+        do { return try await answer(method, path, headers, body, .seconds(seconds)) } catch where error is Silent || error is NotSent {
+            // After Fenir started anew, nothing else says that the connection is dead.
+            if let before { await streams.drop(ifNothingSince: before) }
+            throw error
+        }
+    }
+
+    private func answer(_ method: String, _ path: String, _ headers: [String: String], _ body: Data?, _ time: Duration) async throws -> Heard {
+        try await within(time) { [self] in
             var answer: Heard?
-            try await read(method, path, headers, body, silence: .seconds(seconds)) { part in
+            try await read(method, path, headers, body, silence: time) { part in
                 switch part {
                 case .began(let status, let headers): answer = Heard(status: status, headers: headers, body: Data())
                 case .bytes(let data): answer?.body += data
@@ -78,7 +95,14 @@ final class FarWay: Way {
     private func read(_ method: String, _ path: String, _ headers: [String: String], _ body: Data?, silence: Duration? = nil, _ take: (Http.Reader.Part) throws -> Void) async throws {
         let silence = silence ?? self.silence
         let next: @Sendable () async throws -> Data
-        do { next = try await within(silence) { [streams] in try await streams.ask(Http.request(method, path, headers: headers, body: body)) } } catch { throw error is CancellationError ? error : NotSent() }
+        let decided = Once()
+        do {
+            next = try await within(silence) { [streams] in try await streams.ask(Http.request(method, path, headers: headers, body: body)) { decided.isFirst() } }
+        } catch {
+            // Either it was let go or it is held back from now on, so nobody hears that it wasn't sent while it still goes.
+            let isHeldBack = decided.isFirst()
+            throw isHeldBack && !(error is CancellationError) ? NotSent() : error
+        }
         var reader = Http.Reader()
         while !reader.isOver {
             try Task.checkCancellation()
@@ -100,11 +124,24 @@ final class FarWay: Way {
             try await Task.sleep(for: time)
             first.end(.failure(Silent()))
             // One slow answer says nothing about the connection as long as others come.
-            if lock.withLock({ ContinuousClock.now - heard > silence / 2 }) { await streams.drop() }
+            let isDead = lock.withLock {
+                guard ContinuousClock.now - heard > silence / 2 else { return false }
+                // The next connection gets its own time.
+                heard = .now
+                return true
+            }
+            if isDead { await streams.drop() }
         }
         defer { work.cancel(); wait.cancel() }
         return try await withTaskCancellationHandler { try await first.value() } onCancel: { first.end(.failure(CancellationError())) }
     }
+}
+
+/// Of all who ask, one is the first.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isDecided = false
+    func isFirst() -> Bool { lock.withLock { defer { isDecided = true }; return !isDecided } }
 }
 
 /// Whichever of some is there first. Without any, why the last one isn't.

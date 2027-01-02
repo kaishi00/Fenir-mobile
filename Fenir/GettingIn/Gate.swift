@@ -127,9 +127,12 @@ import Observation
                     : String(localized: "No Fenir answers there. Is its computer on, and is this phone in the same network? It may only answer at another address, such as its name in Tailscale.")
                 return
             }
-            if let was = known?.link, let now = found.place.link, now.key != was.key {
+            if let was = known?.link, found.place.link?.key != was.key {
+                // They were told, so the next time they look, it is their choice.
                 self.known = nil
-                problem = String(localized: "Another Fenir answers there than before. If you installed yours anew, look again. If you didn’t, don’t type your password.")
+                problem = found.place.link == nil
+                    ? String(localized: "A Fenir answers there, but the app can’t tell whether it’s yours. Try again when yours is on. If you look again now, the app takes the one that answers.")
+                    : String(localized: "Another Fenir answers there than before. If you installed yours anew, look again. If you didn’t, don’t type your password.")
                 return
             }
             // A password is only ever for the Fenir that it was typed for.

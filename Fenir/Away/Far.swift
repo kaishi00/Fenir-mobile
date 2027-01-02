@@ -75,12 +75,12 @@ actor Far: Streams {
         return found.0
     }
 
-    func ask(_ request: Data) async throws -> @Sendable () async throws -> Data {
+    func ask(_ request: Data, mayGo: @escaping @Sendable () -> Bool) async throws -> @Sendable () async throws -> Data {
         let now = try await connection()
         try Task.checkCancellation()
         let stream = try await now.openBi(), from = stream.recv()
         // Nobody waits for it any more, so it isn't asked.
-        if Task.isCancelled {
+        guard !Task.isCancelled, mayGo() else {
             try? await stream.send().reset(errorCode: 0)
             throw CancellationError()
         }
@@ -132,6 +132,13 @@ actor Far: Streams {
         try? now?.close(errorCode: 0, reason: Data())
         now = nil
     }
+
+    func mark() -> Mark? {
+        guard let now, now.closeReason() == nil else { return nil }
+        return Mark(connection: turn, arrived: now.stats().udpRxDatagrams)
+    }
+
+    func drop(ifNothingSince before: Mark) { if mark() == before { drop() } }
 
     /// Starts over with the next request, as after the app was opened anew.
     func close() async {
