@@ -86,6 +86,8 @@ import UniformTypeIdentifiers
         #expect(frames.count == 5 && frames.allSatisfy { abs($0.ms - 200) < 1 })
         let moving = try #require(await source.made(part, from: 0, long: 0, id: "a") { _ in }.moving), read = try #require(CGImageSourceCreateWithData(moving as CFData, nil))
         #expect(CGImageSourceGetCount(read) == 5 && PickedPicture.time(of: 1, in: read).map { abs($0 - 200) < 1 } == true)
+        func bytes(_ n: Int) -> Data? { CGImageSourceCreateImageAtIndex(read, n, nil)?.dataProvider?.data as Data? }
+        #expect(bytes(0) != nil && bytes(0) != bytes(3)) // which is how the app plays it
         // Nothing moves in its upper corner, so that stands still.
         var corner = part
         corner.move(right: -1, down: -1, closer: 4)
