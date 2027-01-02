@@ -36,7 +36,7 @@ struct Nearby: Hashable, Identifiable, Sendable {
 struct Around: Sendable {
     /// All that are there, again with each change. It ends when looking broke off.
     var look: @Sendable () -> AsyncStream<[Nearby]>
-    /// Where one is now.
+    /// Where one is now, if it answers there.
     var at: @Sendable (Nearby) async -> [String]
     static let nothing = Around(look: { AsyncStream { $0.finish() } }, at: { _ in [] })
 }

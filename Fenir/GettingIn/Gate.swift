@@ -49,6 +49,8 @@ import Observation
     private let numbers: @Sendable (String) async -> [String]
     private let patience: Duration
     private let network: Around
+    /// How often each one in the network is asked whether it is still there.
+    private let every: Duration
     /// The last one says whether this page is still there.
     private let done: (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void
     private let remember: (String?) -> Void
@@ -63,7 +65,7 @@ import Observation
         return "\"\(name.map { "\"\\$`".contains($0) ? "\\\($0)" : String($0) }.joined())\""
     }
 
-    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20), around: Around = .nothing,
+    init(told: String? = nil, before: String? = nil, device: String, way: @escaping @Sendable (URL) -> any Way = { AddressWay($0) }, numbers: @escaping @Sendable (String) async -> [String] = Numbers.of, patience: Duration = .seconds(20), around: Around = .nothing, every: Duration = .seconds(5),
          remember: @escaping (String?) -> Void = { _ in }, lookAround: @escaping () -> Void = {}, done: @escaping (Wire.Me, URL, String, @escaping @MainActor () -> Bool) async throws -> Void) {
         self.told = told
         self.device = device
@@ -71,6 +73,7 @@ import Observation
         self.numbers = numbers
         self.patience = patience
         network = around
+        self.every = every
         self.remember = remember
         self.lookAround = lookAround
         self.done = done
@@ -133,7 +136,7 @@ import Observation
     func lookNearby() async {
         while !Task.isCancelled {
             for await all in network.look() {
-                // One that crashed stays announced for two minutes. Each shows at once, and goes if nothing is where it says.
+                // One that crashed stays announced for two minutes. Each shows at once, and goes if it doesn't answer.
                 let new = all.filter { !announced.contains($0) }
                 announced = all
                 for one in new { check(one) }
@@ -145,15 +148,15 @@ import Observation
         }
     }
 
+    /// What is announced doesn't change when its computer goes off, so each is asked again for as long as it is listed.
     /// One that was only slow, or started again, comes back.
     private func check(_ one: Nearby) {
         guard checking.insert(one).inserted else { return }
         Task {
             defer { checking.remove(one) }
             while announced.contains(one) {
-                if await !network.at(one).isEmpty { silent.remove(one); return }
-                silent.insert(one)
-                try? await Task.sleep(for: .seconds(5))
+                if await network.at(one).isEmpty { silent.insert(one) } else { silent.remove(one) }
+                try? await Task.sleep(for: every)
             }
             silent.remove(one)
         }

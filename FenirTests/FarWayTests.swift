@@ -280,13 +280,13 @@ struct HomeAddressTests {
     @MainActor @Test func oneNearbyIsATapAway() async throws {
         let home = TwoPeople(), one = try #require(Nearby(service: "Fenir abababab", ["key": key, "name": "Ana's computer"])), gone = try #require(Nearby(service: "gone", ["key": String(repeating: "cd", count: 32), "name": "old"]))
         // The other one goes off after it was listed.
-        final class Once: @unchecked Sendable { private let lock = NSLock(); private var was = false; func first() -> Bool { lock.withLock { defer { was = true }; return !was } } }
-        let seen = Once()
-        let around = Around(look: { AsyncStream { $0.yield([one, gone]) } }, at: { $0 == one || seen.first() ? ["192.168.1.20:8420"] : [] })
+        let off = Flag()
+        let around = Around(look: { AsyncStream { $0.yield([one, gone]) } }, at: { $0 == one || !off.isOn ? ["192.168.1.20:8420"] : [] })
         var saved: String?
         func gate(_ before: String?) -> Gate { Gate(before: before, device: "iPhone", way: { _ in home }, numbers: numbers, patience: .milliseconds(40), around: around, remember: { saved = $0 }) { _, _, _, _ in } }
         let first = gate(nil), looks = Task { await first.lookNearby() }
         await until("they are there") { first.nearby == [one, gone] }
+        off.isOn = true
         first.choose(gone)
         await until("it is said") { first.problem != nil && first.busy == nil }
         #expect(first.step == .place && saved == nil && !first.knows(one))
@@ -319,12 +319,19 @@ struct HomeAddressTests {
         }
     }
 
-    /// It crashed, and stays announced for two minutes.
+    private final class Flag: @unchecked Sendable { private let lock = NSLock(); private var on = false; var isOn: Bool { get { lock.withLock { on } } set { lock.withLock { on = newValue } } } }
+
+    /// It crashed, and stays announced for two minutes, without another word.
     @MainActor @Test func oneThatDoesntAnswerLeavesTheList() async throws {
         let all = try ["ab", "cd"].map { try #require(Nearby(service: $0, ["key": String(repeating: $0, count: 32), "name": $0])) }
-        let gate = Gate(device: "iPhone", around: Around(look: { AsyncStream { $0.yield(all) } }, at: { $0 == all[0] ? ["192.168.1.20:8420"] : [] })) { _, _, _, _ in }, looks = Task { await gate.lookNearby() }
+        let off = Flag()
+        let gate = Gate(device: "iPhone", around: Around(look: { AsyncStream { $0.yield(all) } }, at: { $0 == all[0] || !off.isOn ? ["192.168.1.20:8420"] : [] }), every: .milliseconds(5)) { _, _, _, _ in }, looks = Task { await gate.lookNearby() }
         defer { looks.cancel() }
-        await until("only the one that is there is left") { gate.nearby == [all[0]] }
+        await until("both are there") { gate.nearby == all }
+        off.isOn = true
+        await until("only the one that answers is left") { gate.nearby == [all[0]] }
+        off.isOn = false
+        await until("it is back") { gate.nearby == all }
     }
 
     @MainActor @Test func aScannedCodeGoesOnByItself() async throws {

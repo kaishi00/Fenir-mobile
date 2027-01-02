@@ -1,4 +1,5 @@
 import Foundation
+import IrohLib
 import Network
 
 /// Looks in the network at home for what Fenir announces there, see its packages/server/src/away/announce.ts.
@@ -6,7 +7,10 @@ import Network
 enum Browse {
     private static let kind = "_fenir._udp"
 
-    static let around = Around(look: look, at: { await at($0.service) })
+    static let around = Around(look: look, at: { one in
+        let at = await at(one.service)
+        return await answers(one.key, at) ? at : []
+    })
 
     @Sendable private static func look() -> AsyncStream<[Nearby]> {
         AsyncStream { into in
@@ -42,6 +46,24 @@ enum Browse {
         let end = Task { try await Task.sleep(for: time); first.end(.failure(CancellationError())) }
         defer { end.cancel(); connection.stateUpdateHandler = nil; connection.cancel() }
         return await withTaskCancellationHandler { (try? await first.value()).map { [$0] } ?? [] } onCancel: { first.end(.failure(CancellationError())) }
+    }
+
+    /// The system remembers an address for a while after its computer went off, so only a connection tells whether the one
+    /// with this key is there. It is made with a key of its own, which says nothing about this phone, and asks for nothing.
+    private static func answers(_ key: String, _ at: [String], within time: Duration = .seconds(4)) async -> Bool {
+        guard !at.isEmpty, let own = try? await Endpoint.bind(options: EndpointOptions(preset: presetMinimal(), secretKey: Far.newSecret(), relayMode: RelayMode.disabled())) else { return false }
+        let first = First<Bool>()
+        let work = Task {
+            first.end(await .of {
+                let its = try await own.connect(addr: EndpointAddr(id: EndpointId.fromString(s: key), relayUrl: nil, addresses: at), alpn: Data("fenir/1".utf8))
+                try? its.close(errorCode: 0, reason: Data())
+                return true
+            })
+        }
+        let end = Task { try await Task.sleep(for: time); first.end(.failure(CancellationError())) }
+        // That also ends an attempt that still waits, and nobody has to wait for it.
+        defer { work.cancel(); end.cancel(); Task { try? await own.close() } }
+        return await withTaskCancellationHandler { (try? await first.value()) ?? false } onCancel: { first.end(.failure(CancellationError())) }
     }
 
     /// Where the one with this key is now, if it is in the same network.
