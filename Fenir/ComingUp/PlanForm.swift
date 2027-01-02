@@ -110,7 +110,7 @@ struct PlanForm: View {
         // The bots can come after the form.
         .onChange(of: model.conversations.map(\.id), initial: true) { if bot.isEmpty { bot = Self.chat(of: before, in: model) } }
         .onChange(of: zone) {
-            guard before == nil, at == suggested else { return }
+            guard before == nil, at == suggested, !setting.mayBeThere else { return }
             at = PlanTime.soon(in: PlanTime.zone(zone))
             suggested = at
         }

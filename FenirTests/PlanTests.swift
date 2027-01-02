@@ -319,6 +319,26 @@ final class Plans: Way, @unchecked Sendable {
         try await sent.value
         try await schedules.set(early.plan, with: early.bot, &same)
         #expect(plans.ids.count == 6 && schedules.unsure.isEmpty)
+        // The first can't set the time zone, while the second already sent it and hears nothing.
+        plans.own = NSNull()
+        schedules.refresh()
+        await until("no time zone is theirs") { schedules.all?.zone.own == nil }
+        plans.slow = ["/v1/zone"]
+        let held = Task { var setting = Schedules.Setting(); try await schedules.set(daily, with: "c", &setting) }
+        await until("it is on its way") { schedules.unsure[false] != nil }
+        var twin = try #require(schedules.unsure[false]).setting
+        plans.own = "America/New_York"
+        schedules.refresh()
+        await until("another device set it") { schedules.all?.zone.own != nil }
+        plans.lost = 1
+        await #expect(throws: NoAnswer.self) { try await schedules.set(daily, with: "c", &twin) }
+        plans.off = ["/v1/zone"]
+        plans.slow = []
+        await #expect(throws: Refused.self) { try await held.value }
+        var last = try #require(schedules.unsure[false]).setting
+        plans.off = []
+        try await schedules.set(daily, with: "c", &last)
+        #expect(plans.ids.count == 7 && schedules.unsure.isEmpty)
         plans.off = ["/v1/schedules"]
         plans.no = 409
         var refused = Schedules.Setting()
