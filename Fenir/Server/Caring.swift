@@ -6,6 +6,14 @@ extension OwnBot {
     }
 }
 
+extension Wire.Bot {
+    /// As the person put them, and then the oldest first, so that a new one moves none of the others.
+    static func inOrder(_ bots: some Sequence<Wire.Bot>, wanted: [String]? = nil) -> [Wire.Bot] {
+        func at(_ bot: Wire.Bot) -> Int { (wanted.map { $0.firstIndex(of: bot.id) } ?? bot.place) ?? .max }
+        return bots.sorted { (at($0), $0.created ?? 0, $0.id) < (at($1), $1.created ?? 0, $1.id) }
+    }
+}
+
 extension Feed: Caring {
     private func id(of chat: String) throws -> String {
         guard let bot = live.known.state.bots.values.first(where: { $0.chat == chat }) else { throw Refused(status: 404, why: String(localized: "This bot isn’t there any more.")) }

@@ -29,6 +29,7 @@ struct SettingsView: View {
                 .navigationDestination(for: SettingsPlace.self) { place in
                     switch place {
                     case .about: AboutPage(model: model)
+                    case .bots: BotOrderPage(model: model)
                     case .devices: DevicesPage(model: model)
                     case .notifications: NotificationsPage()
                     case .look: LookPage()
@@ -72,6 +73,7 @@ struct SettingsView: View {
     /// Only what is true. More comes here as it is built.
     @ViewBuilder private var real: some View {
         row("About you", "person", go: { path = [.about] }) { EmptyView() }
+        if model.conversations.count > 1 { row("Order of your bots", "arrow.up.arrow.down", line: true, go: { path = [.bots] }) { EmptyView() } }
         row("Devices & password", "iphone", line: true, go: { path = [.devices] }) { EmptyView() }
         section(.preferences)
         row(.notifications, "bell", value: Text(Notices.shared.state == .on ? .notificationsOn : .notificationsOff), go: { path = [.notifications] }) { EmptyView() }

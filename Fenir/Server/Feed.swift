@@ -62,8 +62,35 @@ import UIKit
     /// A card in a chat can name one.
     func modelsCame() { for chat in talks.keys { refresh(chat) } }
 
+    /// As the person wants their bots, while Fenir doesn't have it yet.
+    private var order: [String]?
+    private var ordering: Task<Void, any Error>?
+    private var orders = 0
+
+    /// It shows at once. One after the other goes out, and one that was passed over never does.
+    func order(_ chats: [String]) async throws {
+        let bots = live.known.state.bots.values, before = ordering
+        let wanted = chats.compactMap { chat in bots.first { $0.chat == chat }?.id }
+        order = wanted
+        orders += 1
+        lists()
+        let mine = orders, task = Task { [weak self] in
+            _ = await before?.result
+            guard let self, mine == self.orders else { return }
+            defer {
+                if mine == self.orders {
+                    self.order = nil
+                    self.lists()
+                }
+            }
+            try await self.live.order(bots: wanted)
+        }
+        ordering = task
+        try await task.value
+    }
+
     private func lists() {
-        let bots = live.known.state.bots.values.sorted { ($0.created ?? 0, $0.id) < ($1.created ?? 0, $1.id) }
+        let bots = Wire.Bot.inOrder(live.known.state.bots.values, wanted: order)
         let before = Dictionary(uniqueKeysWithValues: household.conversations.map { ($0.id, $0) })
         var all: [Conversation] = [], facts: [Bot.ID: BotFacts] = [:]
         for bot in bots {

@@ -847,6 +847,11 @@ import Foundation
         let answer = try await ask(Wire.OneBot.self, "PATCH", "/v1/bots/\(bot)", body)
         change { $0.state.apply(.bot(answer.bot)) }
     }
+    /// All of the person's bots, as they want them.
+    func order(bots: [String]) async throws {
+        let answer = try await ask(Wire.Bots.self, "PUT", "/v1/bots/order", ["bots": bots])
+        change { for bot in answer.bots { $0.state.apply(.bot(bot)) } }
+    }
     /// The chat answers with its bot's model again.
     func useBotsModel(in chat: String) async throws {
         try await changing { try await $0.ask(Wire.OneChat.self, "PATCH", "/v1/chats/\(chat)", ["model": String?.none]) }
