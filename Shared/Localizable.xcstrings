@@ -335,6 +335,29 @@
         }
       }
     },
+    "%lld more commands": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One more command"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more commands"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld tasks": {
       "extractionState": "manual",
       "localizations": {

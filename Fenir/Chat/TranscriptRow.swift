@@ -15,6 +15,7 @@ struct TranscriptRow {
         case files([Attached], isMine: Bool, below: String?)
         case note(Note)
         case tasks([TaskLine], isOpen: Bool)
+        case commands(RanBelow)
         case planning(Planning)
         case reminder(Reminder)
         case refused(String)
@@ -26,6 +27,7 @@ struct TranscriptRow {
     var kind: Kind
 
     static let tasks = "tasks"
+    static let commands = "commands"
 
     /// A time stands where the talk starts again after an hour or on another day.
     /// `opened`: the answers whose many tasks the person wants to see one by one.
@@ -46,6 +48,7 @@ struct TranscriptRow {
         case .answer(let answer):
             if !answer.tasks.isEmpty { add(Self.tasks, .tasks(answer.tasks, isOpen: opened.contains(message.id))) }
             add("answer", .answer(answer))
+            if let below = RanBelow(answer) { add(Self.commands, .commands(below)) }
             if let table = answer.table { add("table", .table(table)) }
             if let gauge = answer.gauge { add("gauge", .gauge(gauge)) }
             if !answer.files.isEmpty { add("files", .files(answer.files, isMine: false, below: nil)) }

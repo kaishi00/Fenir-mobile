@@ -159,6 +159,7 @@ final class RootController: UIViewController {
         let chat = ChatController(conversation: conversation, look: { [weak self, weak conversation] file in if let conversation { await self?.model.look(at: file, of: conversation) } }) { [weak self] in self?.goBack() }
         chat.edit = { [weak self] in self?.model.edit($0, in: conversation.id) }
         chat.openTask = { [weak self] in self?.model.openBeside($0) }
+        chat.openCommands = { [weak self] in self?.openCommands(of: $0, at: $1, in: conversation) }
         chat.openComingUp = { [weak self] in self?.openPlan(at: .comingUp) }
         chat.openBot = { [weak self] in self?.openPage(of: conversation) }
         chats[conversation.id] = chat
@@ -174,6 +175,18 @@ final class RootController: UIViewController {
             return CGPoint(x: self.view.way > 0 ? x : self.width - x, y: self.dockSpace.frame.maxY - 6 - 11)
         }
         return chat
+    }
+
+    /// What a bot ran for an answer. It stays current while it is open.
+    private func openCommands(of message: String, at command: String?, in conversation: Conversation) {
+        guard presentedViewController == nil, movement == nil, pull == nil, model.dictation?.phase != .held else { return }
+        view.endEditing(true)
+        let page = UIHostingController(rootView: RanPage(model: model, conversation: conversation, message: message, command: command) { [weak self] in self?.dismiss(animated: true) })
+        page.view.backgroundColor = Look.raised
+        page.sheetPresentationController?.detents = [.medium(), .large()]
+        page.sheetPresentationController?.prefersGrabberVisible = true
+        page.sheetPresentationController?.preferredCornerRadius = 34
+        present(page, animated: true)
     }
 
     /// What belongs to a bot comes up from below, as the system's own sheet, so it follows the finger down again.

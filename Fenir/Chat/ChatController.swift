@@ -50,6 +50,8 @@ final class ChatController: UIViewController {
 
     var openTask: (String) -> Void = { _ in }
     var openComingUp: () -> Void = {}
+    /// Those of an answer, at one of them or at all.
+    var openCommands: (String, String?) -> Void = { _, _ in }
 
     /// Puts words back into the message box.
     var edit: (String) -> Void = { _ in }
@@ -240,7 +242,7 @@ final class ChatController: UIViewController {
         case .mine(let mine):
             height = text.bubble(mine.shown, width: width).height + (mine.below.map { 4 + TranscriptText.size(text.small($0), width: width).height } ?? 0)
         case .answer(let answer): height = AnswerCell.above(answer.workInShort.map(text.small)) + AnswerBody.of(answer.text, in: text, width: width).height
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .planning, .reminder, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .commands, .planning, .reminder, .refused:
             let measure = UIHostingController(rootView: RowCard(kind: row.kind, bot: conversation.bot).environment(\.dynamicTypeSize, DynamicTypeSize(traitCollection.preferredContentSizeCategory) ?? .large))
             measure.safeAreaRegions = []
             height = ceil(measure.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -348,6 +350,7 @@ final class ChatController: UIViewController {
         case .wrote(let id): write(id)
         case .finished(let id): finish(id)
         case .tasks(let id): showTasks(of: id)
+        case .commands(let id): showCommands(of: id)
         case .older:
             // What someone reads stays where it is, also while it still rolls.
             let offset = end - list.contentOffset.y
@@ -473,10 +476,11 @@ final class ChatController: UIViewController {
         if isSeen { roomy = id }
         if let at = row(of: id), let cell = cell(at) as? AnswerCell, let place = cell.facePlace { leftFace = (place, CACurrentMediaTime()) }
         write(id)
+        showCommands(of: id)
         if let at = row(of: id), let message = conversation.messages.last(where: { $0.id == id }) {
-            let start = list.contentOffset.y, more = TranscriptRow.rows(for: message, after: message.at).drop { if case .answer = $0.kind { false } else { true } }.dropFirst()
+            let start = list.contentOffset.y, more = TranscriptRow.rows(for: message, after: message.at).drop { if case .answer = $0.kind { false } else { true } }.dropFirst().filter { !$0.isCommands }
             if !more.isEmpty {
-                insert(Array(more), at: at + 1)
+                insert(more, at: rows.indices.contains(at + 1) && rows[at + 1].isCommands ? at + 2 : at + 1)
                 if follows { glideToEnd(from: start) }
             }
         }
@@ -505,6 +509,40 @@ final class ChatController: UIViewController {
             insert([TranscriptRow(id: "\(id)-\(TranscriptRow.tasks)", message: id, at: rows[answer].at, kind: kind)], at: answer)
         }
         if follows { glideToEnd(from: start) } else if isAbove { list.contentOffset.y = start + layout.height - before }
+    }
+
+    /// The commands under an answer: they come, change and go while it is read, and some go on after it.
+    private func showCommands(of id: String) {
+        guard let it = current(id), let answer = row(of: id) else { return }
+        (cell(answer) as? AnswerCell)?.lead(it)
+        let start = list.contentOffset.y, before = layout.height, kind = RanBelow(it).map(TranscriptRow.Kind.commands), there = rows.firstIndex { $0.message == id && $0.isCommands }
+        let isAbove = layout.tops[there ?? answer] + layout.heights[there ?? answer] < start + list.contentInset.top
+        switch (there, kind) {
+        case (let at?, let kind?):
+            rows[at].kind = kind
+            resize(at)
+            redraw(at)
+        case (let at?, nil): remove(at)
+        case (nil, let kind?): insert([TranscriptRow(id: "\(id)-\(TranscriptRow.commands)", message: id, at: rows[answer].at, kind: kind)], at: answer + 1)
+        case (nil, nil): return
+        }
+        if follows { glideToEnd(from: start) } else if isAbove { list.contentOffset.y = start + layout.height - before }
+    }
+
+    private func remove(_ at: Int) {
+        let isKnown = list.numberOfItems(inSection: 0) == rows.count
+        rows.remove(at: at)
+        layout.set(rows.map(height))
+        guard isKnown else { return reload() }
+        UIView.performWithoutAnimation {
+            let offset = list.contentOffset
+            layout.invalidateLayout()
+            list.deleteItems(at: [IndexPath(item: at, section: 0)])
+            list.layoutIfNeeded()
+            setInsets()
+            list.contentOffset = offset
+        }
+        showJumps()
     }
 
     func unfold(_ id: String) {
@@ -577,6 +615,8 @@ final class ChatController: UIViewController {
         case .plan(let act): conversation.plan(message, act)
         case .comingUp: openComingUp()
         case .unfold: unfold(message)
+        case .commands(let command): openCommands(message, command)
+        case .stopCommand(let command): conversation.stop(command: command, of: message)
         case .edit: if let words = conversation.takeBack(message) { edit(words) }
         }
     }
@@ -612,6 +652,7 @@ final class ChatController: UIViewController {
 
 private extension TranscriptRow {
     var isTasks: Bool { if case .tasks = kind { true } else { false } }
+    var isCommands: Bool { if case .commands = kind { true } else { false } }
     var isMine: Bool { if case .mine = kind { true } else { false } }
     var isSpoken: Bool { if case .mine(let mine) = kind { mine.isSpoken } else { false } }
     var kindName: String {
@@ -628,6 +669,8 @@ private extension TranscriptRow {
         case .files(let files, _, let below): "files\(files)\(below ?? "")"
         case .note: "note"
         case .tasks(let lines, let isOpen): "tasks\(lines)\(isOpen)"
+        // What one printed changes nothing here.
+        case .commands(let below): "commands\(below.more)\(below.shown.map { "\($0.id)\($0.text == nil)\($0.words)\($0.isStopping)\($0.isAsked)\($0.problem ?? "")" })"
         case .planning(let planning): "planning\(planning)"
         case .reminder(let reminder): "reminder\(reminder)"
         case .refused(let why): "refused\(why)"
@@ -656,8 +699,9 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         case .answer(let answer):
             let words = cell(AnswerCell.name, AnswerCell.self)
             words.show(answer, bot: bot, text: text, width: width)
+            words.openCommands = { [weak self] in self?.openCommands(row.message, nil) }
             return words
-        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .planning, .reminder, .refused:
+        case .table, .gauge, .waiting, .decided, .ended, .files, .note, .tasks, .commands, .planning, .reminder, .refused:
             let card = cell("card", UICollectionViewCell.self)
             card.contentConfiguration = UIHostingConfiguration {
                 RowCard(kind: row.kind, bot: bot, acts: fileActs) { [weak self] in self?.act($0, on: row.message) }
@@ -712,7 +756,7 @@ extension ChatController: UICollectionViewDataSource, UICollectionViewDelegate {
         default: return nil
         }
         var actions: [UIAction] = []
-        if !words.isEmpty { actions.append(UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = words }) }
+        if !words.isEmpty { actions.append(UIAction(title: String(localized: .copy), image: UIImage(systemName: "doc.on.doc")) { _ in Copied.put(words) }) }
         if waits {
             actions.append(UIAction(title: String(localized: "Go on without the words"), image: UIImage(systemName: "forward.end")) { [weak self] _ in self?.conversation.goOnWithoutWords(row.message) })
         }

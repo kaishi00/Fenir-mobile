@@ -10,6 +10,8 @@ import Foundation
     /// Answers to approvals that are on their way, and what went wrong with one, or with asking again.
     private var saying: Set<String> = []
     private var problems: [String: String] = [:]
+    /// Commands that the person wants stopped, by whether they were stopping already: what is asked then is something else.
+    private var stopping: [String: Bool] = [:]
     private var plans = Plans()
     private let schedules: Schedules?
     private let models: () -> Wire.Models?
@@ -38,7 +40,7 @@ import Foundation
 
     func show(bot: Bot, mine: String? = nil) {
         guard let conversation else { return }
-        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, models: models(), bot: bot.name)
+        let all = Self.messages(of: chat, in: live.known, isOffline: live.line.told, saying: saying, problems: problems, plans: plans, stopping: stopping, models: models(), bot: bot.name)
         let isLoading = all.isEmpty && live.loading.contains(chat)
         conversation.show(bot: bot, activity: activity(all), hasOlder: live.hasOlder(chat), isLoading: isLoading, isOffline: live.line.told)
         conversation.show(all, mine: mine)
@@ -124,6 +126,29 @@ import Foundation
         }
     }
 
+    func stop(command id: String, of message: String) {
+        guard let it = command(id, of: message), !it.isOver, it.canStop, stopping[id] != it.isStopping else { return }
+        stopping[id] = it.isStopping
+        problems[id] = nil
+        again()
+        Task {
+            // That it stopped comes with the updates, and until then it is stopping here.
+            do { try await live.stop(command: id, in: chat, wait: !it.isStopping) } catch {
+                // It got there all the same, or the person asked for something else since.
+                guard stopping[id] == it.isStopping, command(id, of: message)?.isStopping == it.isStopping else { return }
+                stopping[id] = nil
+                problems[id] = (error as? Refused)?.why ?? String(localized: "Fenir can’t be reached, so the command may go on. Try again when it’s back.")
+            }
+            again()
+        }
+    }
+    private func command(_ id: String, of message: String) -> Ran? {
+        live.known.state.messages[chat]?.first { $0.id == message }?.did.lazy.compactMap { if case .command(let it) = $0, it.id == id { Ran(it) } else { nil } }.first
+    }
+    func output(of command: String) async throws -> URL { try await live.output(of: command, in: chat) }
+    func hasRun() async throws -> Bool { try await live.hasRun(chat) }
+    func clearFiles() async throws { try await live.clearFiles(of: chat) }
+
     func plan(_ message: String, _ act: PlanAct) {
         guard let schedules, !saying.contains(message) else { return }
         let parts = message.split(separator: "/").map(String.init), there = live.known.state.messages[chat]?.first { $0.id == parts.first }
@@ -190,7 +215,7 @@ import Foundation
     private static func date(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(time) / 1000) }
 
     /// The chat as its transcript shows it: what the server has, then what waits there, then what isn't there yet.
-    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
+    static func messages(of chat: String, in known: Known, isOffline: Bool = false, saying: Set<String> = [], problems: [String: String] = [:], plans: Plans = Plans(), stopping: [String: Bool] = [:], models: Wire.Models? = nil, bot: String = "Fenir", now: Int = Live.now()) -> [Message] {
         let there = known.state.messages[chat] ?? [], waiting = known.state.chats[chat]?.waiting ?? []
         var all: [Message] = []
         let placed = Placed(there)
@@ -211,7 +236,8 @@ import Foundation
                 let isLast = message.id == there.last?.id && waiting.isEmpty
                 var answer = answer(message, isLast: isLast && !saying.contains(message.id), problem: problems[message.id])
                 for case .task(let it) in message.did { answer.tasks.append(TaskLine(it, came: placed.within[message.id] ?? [], in: known)) }
-                if answer.state != .done || !answer.text.isEmpty || answer.end != nil || !answer.files.isEmpty || !answer.steps.isEmpty || !answer.tasks.isEmpty {
+                for case .command(let it) in message.did { answer.commands.append(Ran(it, asked: stopping[it.id], problem: problems[it.id])) }
+                if answer.state != .done || !answer.commands.isEmpty || !answer.text.isEmpty || answer.end != nil || !answer.files.isEmpty || !answer.steps.isEmpty || !answer.tasks.isEmpty {
                     all.append(Message(id: message.id, at: at, kind: .answer(answer)))
                 }
                 for case .approval(let asked) in message.did {
@@ -376,6 +402,29 @@ import Foundation
         case "answer": return note(card.title ?? "", String(localized: "It answers this task:"))
         default: return nil
         }
+    }
+}
+
+extension Ran {
+    /// `asked`: the person wants it stopped, and whether it was stopping already when they said so.
+    init(_ it: Wire.Did.Command, asked: Bool? = nil, problem: String? = nil) {
+        let state: State = switch it.state {
+        case "waiting": .waiting
+        case "running": .running
+        // Without its number nobody can say that it went well.
+        case "ended": it.code.map(State.ended) ?? .unknown
+        case "stopped": .stopped
+        case "refused": .refused
+        case "unknown": .unknown
+        default: .other
+        }
+        self.init(id: it.id, text: it.text, state: state, machine: it.machine, isBoxed: it.boxed, sites: it.sites ?? [], anySite: it.web == true, why: it.why)
+        output = it.output.map { Output(head: $0.head, tail: $0.tail, bytes: $0.bytes) }
+        rest = it.rest == "saved" ? .saved : it.rest == "lost" ? .lost : nil
+        isStopping = it.stopping == true
+        guard !isOver else { return }
+        isAsked = asked == isStopping
+        self.problem = problem
     }
 }
 
