@@ -35,6 +35,7 @@ struct Message: Identifiable, Equatable, Sendable {
         case question(Question)
         case decided(Decided)
         case note(Note)
+        case task(TaskLine)
         case planning(Planning)
         case reminder(Reminder)
     }
@@ -86,7 +87,7 @@ struct Mine: Equatable, Sendable {
     }
 }
 
-/// What Fenir itself says in a chat, such as a reminder or what came of a task.
+/// What Fenir itself says in a chat, such as what was passed on to a task.
 struct Note: Equatable, Sendable {
     /// The task that it is about.
     var task: String?
@@ -140,6 +141,8 @@ struct Answer: Equatable, Sendable {
     var end: End?
     /// Those that it made.
     var files: [Attached] = []
+    /// Those that it started, as they are now. They stand above its words, so that what it says comes last.
+    var tasks: [TaskLine] = []
     /// Why it doesn't go on right now, though it will.
     var waitsFor: String?
     var table: [[String]]?
@@ -315,6 +318,8 @@ enum Activity: Equatable, Sendable {
         case worked(String)
         case wrote(String)
         case finished(String)
+        /// How the tasks are that this answer started.
+        case tasks(String)
         /// Older ones, before all that were there.
         case older
         case replaced
@@ -400,7 +405,15 @@ enum Activity: Equatable, Sendable {
         if new.count >= old.count, zip(old, new).allSatisfy({ $0.id == $1.id }) {
             var all: [Change] = []
             for (was, now) in zip(old, new) where was.kind != now.kind {
-                guard case .answer(let before) = was.kind, case .answer(let after) = now.kind, before.state != .done else { return [.replaced] }
+                guard case .answer(var before) = was.kind, case .answer(let after) = now.kind else { return [.replaced] }
+                // How its tasks are changes long after it was written.
+                if before.tasks != after.tasks {
+                    guard !after.tasks.isEmpty else { return [.replaced] }
+                    all.append(.tasks(now.id))
+                    before.tasks = after.tasks
+                    if before == after { continue }
+                }
+                guard before.state != .done else { return [.replaced] }
                 // What it wrote can also be taken back, such as when it begins again.
                 guard after.text.hasPrefix(before.text), before.files == after.files || after.state == .done else { return [.replaced] }
                 if after.state == .done {

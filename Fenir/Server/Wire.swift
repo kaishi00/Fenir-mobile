@@ -96,6 +96,10 @@ enum Wire {
         var last: String?
         var group: String?
         var waits: [String]?
+        /// Of one that never began: what it still needs. An older server doesn't say, and can't begin it after all.
+        var needs: [String]?
+        /// It never began, and now it could.
+        var can: Bool?
         var schedule: String?
     }
 
@@ -159,6 +163,8 @@ enum Wire {
         var work: Work?
         /// Where in `text` each thing that the bot said begins. The last one that is there is the answer.
         var said: [Int]?
+        /// The answer that was still being written when Fenir said this. An older server doesn't say.
+        var during: String?
     }
 
     /// Which kind it is, and what most of them have.
@@ -177,6 +183,12 @@ enum Wire {
         var more: Int?
         /// When the person marked it so.
         var done: Int?
+        /// Its bot says what came of it, once all that it started have ended.
+        var then: Bool?
+        /// What came of a scheduled task, which the person wanted here. An older server doesn't say.
+        var result: Bool?
+        /// Those that a task made.
+        var files: [Did.Made]?
     }
 
     struct Work: Codable, Equatable, Sendable {
@@ -224,6 +236,10 @@ enum Wire {
             var task: String
             var title: String
             var state: String
+            /// An older server doesn't say.
+            var why: String?
+            /// See Job.
+            var can: Bool?
         }
         struct Web: Codable, Equatable, Sendable {
             struct Search: Codable, Equatable, Sendable { var words: String? }

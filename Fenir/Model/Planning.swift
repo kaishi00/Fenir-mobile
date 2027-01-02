@@ -266,18 +266,18 @@ extension Wire.Coming {
         if state == "skipped" { return String(localized: "Left out, since Fenir was off.") }
         guard let run else { return done == nil ? String(localized: "It came.") : String(localized: "It came, and you marked it as done.") }
         var all: [String] = []
-        if run.tried { all.append(String(localized: "You tried it.")) }
+        if run.tried { all.append(String(localized: "You tried it")) }
         switch run.how {
-        case "done": all.append(String(localized: "It is done."))
-        case "partly": all.append(String(localized: "Part of it is done."))
-        case "failed": all.append(String(localized: "It didn’t get to the end."))
-        case "stopped": all.append(String(localized: "It was stopped."))
-        case "nothing": all.append(String(localized: "There was nothing to tell."))
-        default: if run.task != nil { all.append(task.map { $0.state == .needsYou ? String(localized: "It needs you.") : $0.state == .waiting || $0.state == .queued ? String(localized: "It waits.") : String(localized: "It is working on it.") } ?? String(localized: "It is working on it.")) }
+        case "done": all.append(TaskStatus.done.words)
+        case "partly": all.append(TaskStatus.partly.words)
+        case "failed": all.append(TaskStatus.failed.words)
+        case "stopped": all.append(TaskStatus.stopped.words)
+        case "nothing": all.append(String(localized: "Nothing to tell"))
+        default: if run.task != nil { all.append(task?.state == nil ? TaskStatus.running.words : task?.inShort ?? "") }
         }
-        if run.old { all.append(String(localized: "It ran as it was set before you changed it.")) }
-        if run.task == nil { all.append(String(localized: "It was deleted.")) } else if run.used > 0 { all.append(String(localized: "About \(run.used.formatted(.number.notation(.compactName))) tokens.")) }
-        return all.joined(separator: " ")
+        if run.old { all.append(String(localized: "As it was set before you changed it")) }
+        if run.task == nil { all.append(String(localized: .runDeleted)) } else if run.used > 0 { all.append(String(localized: "About \(run.used.formatted(.number.notation(.compactName))) tokens")) }
+        return all.joined(separator: " · ")
     }
 }
 

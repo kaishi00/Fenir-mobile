@@ -117,6 +117,11 @@ import Testing
         #expect(changes([answered("1", "Yes, but", .writing)], [answered("1", "No", .writing)], nil) == [.replaced])
         #expect(changes([said("2"), said("3")], [said("1"), said("2"), said("3")], nil) == [.older])
         #expect(changes([said("1"), said("2")], [said("2")], nil) == [.replaced])
+        // How a task is changes its line alone, also long after the answer that started it.
+        func with(_ status: TaskStatus?, _ text: String = "Yes", _ state: Answer.State = .done) -> Message { Message(id: "1", at: .now, kind: .answer(Answer(text: text, state: state, tasks: status.map { [TaskLine(task: "t", title: "T", status: $0)] } ?? []))) }
+        #expect(changes([with(.running)], [with(.done)], nil) == [.tasks("1")] && changes([with(nil)], [with(.running)], nil) == [.tasks("1")])
+        #expect(changes([with(.running, "", .thinking)], [with(.done, "Ye", .writing)], nil) == [.tasks("1"), .wrote("1")])
+        #expect(changes([with(.running)], [with(nil)], nil) == [.replaced] && changes([with(.running)], [with(.done, "No")], nil) == [.replaced])
         #expect(changes([], [said("1")], nil) == [.replaced] && changes([said("1")], [said("1")], nil).isEmpty)
     }
 

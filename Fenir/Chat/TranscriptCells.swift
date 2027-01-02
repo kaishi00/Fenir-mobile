@@ -437,6 +437,8 @@ private extension UIColor {
 
 /// What someone can press in a transcript.
 enum RowAction {
+    /// Many tasks that are one line, or that one again.
+    case unfold
     case decide(Decision), askAgain, tryAgain, edit
     /// A task.
     case open(String)
@@ -507,6 +509,8 @@ struct RowCard: View {
             PlanningCard(planning: planning, bot: bot, seeAll: { act(.comingUp) }) { act(.plan($0)) }
         case .reminder(let reminder):
             ReminderCard(reminder: reminder, bot: bot) { act(.plan($0)) }
+        case .tasks(let lines, let isOpen):
+            TaskLines(lines: lines, isOpen: isOpen, acts: acts, act: act)
         case .note(let note):
             let words = VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: note.title).font(.fenir(.strong, 16)).foregroundStyle(Color.ink)
