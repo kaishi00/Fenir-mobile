@@ -96,6 +96,10 @@ struct FarWayTests {
         let dead = Counted(FakeStreams("", hangs: true)), well = Counted(FakeStreams(chunked))
         await #expect(throws: FarWay.Silent.self) { _ = try await FarWay(dead).ask("GET", "/", headers: [:], body: nil, within: 0.05) }
         #expect(dead.since == [Mark(connection: 3, arrived: 7)])
+        // Nobody has to wait for the end of a longer one.
+        let long = Counted(FakeStreams("", hangs: true)), asks = Task { try? await FarWay(long, gone: .milliseconds(20)).ask("GET", "/", headers: [:], body: nil, within: 60) }
+        await until("it is looked at") { !long.since.isEmpty }
+        asks.cancel()
         _ = try await FarWay(well).ask("GET", "/", headers: [:], body: nil, within: 5)
         #expect(well.since.isEmpty)
     }
