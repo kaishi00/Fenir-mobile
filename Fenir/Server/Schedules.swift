@@ -141,7 +141,8 @@ import Observation
 
     /// `bot`: its chat. What happens once is meant for where the person is now. What repeats goes by their own time zone.
     @discardableResult func set(_ plan: Wire.Planned, with bot: String, _ setting: inout Setting) async throws -> Wire.Schedule {
-        if setting.lost == nil {
+        let isSecond = setting.lost != nil
+        if !isSecond {
             guard let bot = live.known.state.bots.values.first(where: { $0.chat == bot }) else { throw NoAnswer() }
             if plan.repeat != nil, all == nil { show(try await live.ask(Wire.Schedules.self, "GET", "/v1/schedules")) } // theirs may be there already
             if plan.repeat != nil, all?.zone.own == nil { try await use(zone: TimeZone.current.identifier) }
@@ -152,7 +153,9 @@ import Observation
             setting.lost = nil
             return it
         } catch let no as Refused {
-            if no.status < 500 { setting.lost = nil } // it isn't there, so it can be written otherwise
+            // It isn't there, so it can be written otherwise. After a lost answer only a no to the reminder itself says so, as the
+            // server looks for it first. One because of too many requests, for example, says nothing about it.
+            if isSecond ? [400, 404, 409, 422].contains(no.status) : no.status < 500 { setting.lost = nil }
             throw no
         }
     }

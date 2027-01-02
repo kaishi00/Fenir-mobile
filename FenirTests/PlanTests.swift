@@ -13,10 +13,12 @@ final class Plans: Way, @unchecked Sendable {
     var lost: Int { get { lock.withLock { _lost } } set { lock.withLock { _lost = newValue } } }
     var own: Any { get { lock.withLock { _own } } set { lock.withLock { _own = newValue } } }
     var ids: [String] { lock.withLock { Array(_all.keys) } }
-    private var _off: Set<String> = [], _putOff: Int?
+    private var _off: Set<String> = [], _no = 503, _putOff: Int?
     var putOff: Int? { lock.withLock { _putOff } }
     /// What the server can't give now.
     var off: Set<String> { get { lock.withLock { _off } } set { lock.withLock { _off = newValue } } }
+    /// And how it says so.
+    var no: Int { get { lock.withLock { _no } } set { lock.withLock { _no = newValue } } }
     func elsewhere(_ id: String, _ what: [String: Any]) { lock.withLock { _all[id] = _all[id]!.merging(what) { $1 }.merging(["version": _all[id]!["version"] as! Int + 1]) { $1 } } }
     var here: Any { get { lock.withLock { _here } } set { lock.withLock { _here = newValue } } }
     func all(_ id: String) -> [String: Any]? { lock.withLock { _all[id] } }
@@ -49,7 +51,7 @@ final class Plans: Way, @unchecked Sendable {
     func ask(_ method: String, _ path: String, headers _: [String: String], body: Data?, within _: TimeInterval) async throws -> Heard {
         if isBroken { throw URLError(.notConnectedToInternet) }
         let sent = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        if off.contains(path) { return try says(["error": "Not now."], 503) }
+        if off.contains(path) { return try says(["error": "Not now."], no) }
         let heard = try answer(method, path, sent)
         guard method != "GET" else { return heard }
         return try lock.withLock {
@@ -274,6 +276,9 @@ final class Plans: Way, @unchecked Sendable {
         plans.off = ["/v1/schedules"]
         await #expect(throws: Refused.self) { try await schedules.set(plan("Call Ben"), with: "c", &setting) }
         #expect(setting.mayBeThere, "a server that can't answer now doesn't say that it isn't there")
+        plans.no = 429
+        await #expect(throws: Refused.self) { try await schedules.set(plan("Something else"), with: "c", &setting) }
+        #expect(setting.mayBeThere, "and neither does one that was asked too much")
         plans.off = []
         let one = try await schedules.set(plan("Something else"), with: "c", &setting)
         #expect(one.id == id && one.words == "Call Ben" && one.at == "2027-01-09T10:00" && !setting.mayBeThere)

@@ -17,7 +17,7 @@ struct AddressTests {
 
     @Test func tailscaleIsNamedWhereItIsNeeded() throws {
         for its in ["tower.tail1234.ts.net", "https://tower.tail1234.ts.net", "100.101.102.103"] { #expect(try Address(its).needsTailscale, "\(its)") }
-        for other in ["192.168.1.20", "fenir.local", "100.20.1.1", "ts.net.example.com"] { #expect(try !Address(other).needsTailscale, "\(other)") }
+        for other in ["192.168.1.20", "fenir.local", "100.20.1.1", "ts.net.example.com", "100.101.102.103.example.com"] { #expect(try !Address(other).needsTailscale, "\(other)") }
     }
 
     @Test func noPasswordGoesOverTheInternetUnencrypted() throws {
